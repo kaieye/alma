@@ -11,6 +11,7 @@ import deviceIdentityTest from './pairing/DeviceIdentityTest';
 import deepLinkTest from './pairing/DeepLinkTest';
 import markdownExtrasTest from './markdown/MarkdownExtrasTest';
 import messagePartsTest from './markdown/MessagePartsTest';
+import herdrModelTest from './herdr/HerdrModelTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -39,4 +40,5 @@ export default function testsuite() {
   deepLinkTest();
   markdownExtrasTest();
   messagePartsTest();
+  herdrModelTest();
 }

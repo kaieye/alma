@@ -2,6 +2,7 @@ import { Logger } from '../platform/Logger';
 import { ThreadLedger } from '../core/ledger/ThreadLedger';
 import { HostTransport } from '../core/networking/HostTransport';
 import { ThreadSocket } from '../core/networking/ThreadSocket';
+import { HerdrClient } from '../core/networking/HerdrClient';
 
 /**
  * App-scoped object graph: the one place that holds the long-lived
@@ -22,6 +23,7 @@ export class Dependencies {
 
   private transport: HostTransport | undefined = undefined;
   private socket: ThreadSocket | undefined = undefined;
+  private herdr: HerdrClient | undefined = undefined;
 
   static shared(): Dependencies {
     if (Dependencies.instance === undefined) {
@@ -62,8 +64,21 @@ export class Dependencies {
     this.socket = socket;
   }
 
+  /** The herdr client (`/ws/herdr` + `/api/herdr/*`) for the current host. */
+  getHerdr(): HerdrClient | undefined {
+    return this.herdr;
+  }
+
+  setHerdr(herdr: HerdrClient | undefined): void {
+    if (this.herdr !== undefined && this.herdr !== herdr) {
+      this.herdr.close();
+    }
+    this.herdr = herdr;
+  }
+
   /** Drops the connection and the socket, keeping the ledger. */
   disconnect(): void {
+    this.setHerdr(undefined);
     this.setSocket(undefined);
     this.setTransport(undefined);
   }
