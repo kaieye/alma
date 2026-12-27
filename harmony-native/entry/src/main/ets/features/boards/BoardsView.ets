@@ -5,7 +5,9 @@ import { Palette, Tokens } from '../../design/Tokens';
 /** Boards entry point: one lane at a time keeps all four columns usable on a phone. */
 @Component
 export struct BoardsView {
-  @Prop client: BoardsClient | undefined = undefined;
+  /** The Boards REST client (a plain property: @Prop would deep-copy the
+   *  class instance and lose its methods). */
+  client: BoardsClient | undefined = undefined;
   @Prop themeMode: string = 'system';
   onBack: (() => void) | undefined = undefined;
 
@@ -108,22 +110,49 @@ export struct BoardsView {
     Row({ space: 6 }) {
       Text('Auto-run').fontSize(Tokens.textBody).fontColor(this.fg()).layoutWeight(1)
       Toggle({ type: ToggleType.Switch, isOn: detail.board.parallel > 0 })
-        .selectedColor('#477dce').onChange((on: boolean) => this.setParallel(on))
+        .selectedColor(this.dark() ? Palette.primaryDark : Palette.primary)
+        .onChange((on: boolean) => this.setParallel(on))
       if (detail.board.parallel > 0) {
-        Button('−').width(30).height(30).onClick(() => this.setParallelCount(this.parallelValue - 1))
-        Text(`${this.parallelValue}`).fontSize(Tokens.textBody).fontColor(this.fg()).width(24).textAlign(TextAlign.Center)
-        Button('+').width(30).height(30).onClick(() => this.setParallelCount(this.parallelValue + 1))
+        // The stepper is the app's own: plain glyphs, no filled buttons.
+        Button('−')
+          .fontSize(Tokens.textBody)
+          .width(30)
+          .height(30)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => this.setParallelCount(this.parallelValue - 1))
+        Text(`${this.parallelValue}`)
+          .fontSize(Tokens.textBody)
+          .fontColor(this.fg())
+          .width(24)
+          .textAlign(TextAlign.Center)
+        Button('+')
+          .fontSize(Tokens.textBody)
+          .width(30)
+          .height(30)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => this.setParallelCount(this.parallelValue + 1))
         Text('parallel').fontSize(Tokens.textCaption).fontColor(this.secondary())
       }
     }
     .width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceSm })
     Row({ space: 4 }) {
       ForEach(BOARD_COLUMNS, (column: BoardColumn, index: number) => {
-        Button(`${column.title} ${detail.lane(column.id).length}`)
-          .fontSize(Tokens.textCaption).height(34).layoutWeight(1)
-          .fontColor(this.columnIndex === index ? Palette.primaryForeground : this.secondary())
-          .backgroundColor(this.columnIndex === index ? '#555962' : this.cardBg())
-          .borderRadius(9).onClick(() => { this.columnIndex = index; })
+        Button(`${column.shortTitle} ${detail.lane(column.id).length}`)
+          .fontSize(11)
+          .height(34)
+          .layoutWeight(1)
+          .fontColor(this.columnIndex === index
+            ? (this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
+            : this.secondary())
+          .backgroundColor(this.columnIndex === index
+            ? (this.dark() ? Palette.primaryDark : Palette.primary)
+            : this.cardBg())
+          .borderRadius(9)
+          .onClick(() => {
+            this.columnIndex = index;
+          })
       }, (column: BoardColumn) => column.id)
     }
     .width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceSm, bottom: Tokens.spaceSm })
@@ -131,7 +160,15 @@ export struct BoardsView {
       TextInput({ placeholder: `Add card to ${BOARD_COLUMNS[this.columnIndex].title}`, text: this.newCardTitle })
         .layoutWeight(1).height(40).borderRadius(Tokens.radiusCard)
         .onChange((value: string) => { this.newCardTitle = value; })
-      Button('+ Add card').height(40).onClick(() => this.createCard())
+      Button('+ Add card')
+        .fontSize(Tokens.textBody)
+        .height(40)
+        .borderRadius(10)
+        .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
+        .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
+        .onClick(() => {
+          this.createCard();
+        })
     }
     .width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceSm })
     List() {
@@ -146,8 +183,15 @@ export struct BoardsView {
               Text(card.error).fontSize(Tokens.textCaption).fontColor('#c0392b').maxLines(2)
             }
           }
-          .width('100%').padding(Tokens.spaceMd).borderRadius(Tokens.radiusCard)
-          .backgroundColor(this.cardBg()).onClick(() => { this.selected = card; this.sendText = ''; })
+          .alignItems(HorizontalAlign.Start)
+          .width('100%')
+          .padding(Tokens.spaceMd)
+          .borderRadius(Tokens.radiusCard)
+          .backgroundColor(this.cardBg())
+          .onClick(() => {
+            this.selected = card;
+            this.sendText = '';
+          })
         }
       }, (card: BoardCard) => card.id)
     }

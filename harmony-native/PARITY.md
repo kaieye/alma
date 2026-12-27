@@ -451,7 +451,9 @@ healthy ≥5s session.
         column width and capped; a monospace scroll view, a text field that
         types via `pane.send_text`, and Esc / Ctrl-C / Enter keys via
         `pane.send_keys`; opened from the agent chat header's Terminal button.
-        11 local cases (`entry/src/test/herdr/TerminalScreenTest.ets`)
+        11 local cases (`entry/src/test/herdr/TerminalScreenTest.ets`); the
+        Terminal button is in the agent chat header (shown on the emulator
+        with the live pane)
   - [ ] Not ported: the live `/ws/herdr/chat` chat stream and `/ws/herdr/screen`
         terminal stream (the chat polls `since=` every 2.5s and the terminal
         polls `pane.read` every 1s instead), terminal colours, tabs/workspace
@@ -465,8 +467,15 @@ healthy ≥5s session.
       Agents header and provides board/lane/card management and auto-run
       controls; `entry/src/test/boards/BoardsTest.ets` covers parsing, status,
       needs-you, context folding and pure patches
-- [ ] Boards terminal pane view (the pane terminal is reachable from the
-      agent chat; a card's chat is not opened from the board yet)
+- [x] Boards on the emulator (2026-12-27): Agents → Boards lists the host's
+      boards (`GET /api/boards`), a board page shows the four lanes
+      (`To do` / `Doing` / `Review` / `Done` with counts), the Auto-run switch
+      and `parallel` stepper, the Add-card field and Delete board; a card
+      created on the host appeared in its lane with its title, status
+      ("Error" for a card the host could not start, with the host's reason).
+      Screenshot `docs/snapshots/07-boards.png`. Not done: a card's chat is not
+      opened from the board, and the board page does not poll
+      `board_changed` (re-open to refresh).
 - [x] Settings → Connection: the active host and its state (Connected /
       Connecting… / Offline / Not connected), as the other clients word it
 - [x] Providers list in Settings (`GET /api/providers`): name, type, model

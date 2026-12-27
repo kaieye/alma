@@ -5,16 +5,21 @@ import { AgentStatus, AgentStatuses, Wire } from '../herdr/HerdrModels';
 export class BoardColumn {
   id: string;
   title: string;
+  /** The title as a phone-width tab shows it ("In progress" is too wide). */
+  shortTitle: string;
 
-  constructor(id: string, title: string) {
+  constructor(id: string, title: string, shortTitle?: string) {
     this.id = id;
     this.title = title;
+    this.shortTitle = shortTitle !== undefined && shortTitle.length > 0 ? shortTitle : title;
   }
 }
 
 export const BOARD_COLUMNS: BoardColumn[] = [
-  new BoardColumn('todo', 'To do'), new BoardColumn('doing', 'In progress'),
-  new BoardColumn('review', 'Review'), new BoardColumn('done', 'Done')
+  new BoardColumn('todo', 'To do'),
+  new BoardColumn('doing', 'In progress', 'Doing'),
+  new BoardColumn('review', 'Review'),
+  new BoardColumn('done', 'Done')
 ];
 
 export function boardColumn(id: string): BoardColumn {
