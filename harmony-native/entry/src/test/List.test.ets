@@ -16,6 +16,7 @@ import notificationsTest from './platform/NotificationsTest';
 import markdownExtrasTest from './markdown/MarkdownExtrasTest';
 import messagePartsTest from './markdown/MessagePartsTest';
 import herdrModelTest from './herdr/HerdrModelTest';
+import handoffTest from './handoff/HandoffTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -49,4 +50,5 @@ export default function testsuite() {
   markdownExtrasTest();
   messagePartsTest();
   herdrModelTest();
+  handoffTest();
 }

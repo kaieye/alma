@@ -1,5 +1,7 @@
 import { TunnelHttpResponse } from '../relay/RelayClient';
 import { HostTransport } from './HostTransport';
+import { PendingQuestion, QuestionAnswer } from './HandoffQuestions';
+import { PendingApproval } from './HandoffApprovals';
 import { util } from '@kit.ArkTS';
 import { Logger } from '../../platform/Logger';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
@@ -569,6 +571,133 @@ export class AlmaApi {
       out.push(task);
     }
     return out;
+  }
+
+  // Handoff questions (`HandoffQuestions.ets`)
+
+  /** `GET /api/handoff/user-questions` — questions waiting on the reader. */
+  async pendingQuestions(): Promise<PendingQuestion[]> {
+    const out: PendingQuestion[] = [];
+    const text = await this.request('GET', '/api/handoff/user-questions', undefined);
+    if (text === undefined) {
+      return out;
+    }
+    try {
+      const parsed = JSON.parse(text) as Object;
+      if (!Array.isArray(parsed)) {
+        return out;
+      }
+      for (const raw of parsed as Object[]) {
+        if (raw === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+          continue;
+        }
+        const pending = PendingQuestion.from(raw as Record<string, Object>);
+        if (pending !== undefined) {
+          out.push(pending);
+        }
+      }
+      return out;
+    } catch (e) {
+      return out;
+    }
+  }
+
+  /**
+   * `POST /api/handoff/user-questions` — answer or skip a pending question.
+   * `action` is "accept" with `answers` index-aligned with the request's
+   * questions, or "decline"/"cancel" without them; the body shape matches
+   * `AlmaApi.kt:703-708` / `HandoffQuestions.swift:respond`.
+   */
+  async respondQuestion(requestId: string, action: string, answers: QuestionAnswer[] | undefined): Promise<boolean> {
+    const response: Record<string, Object> = {};
+    response['action'] = action;
+    if (answers !== undefined) {
+      const rows: Record<string, Object>[] = [];
+      for (const a of answers) {
+        rows.push(a.toJson());
+      }
+      response['answers'] = rows;
+    }
+    const body: Record<string, Object> = {};
+    body['requestId'] = requestId;
+    body['response'] = response;
+    const text = await this.request('POST', '/api/handoff/user-questions', JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  // Handoff tool approvals (`HandoffApprovals.ets`)
+
+  /** `GET /api/handoff/tool-approvals` — tools waiting on the reader's OK. */
+  async pendingApprovals(): Promise<PendingApproval[]> {
+    const out: PendingApproval[] = [];
+    const text = await this.request('GET', '/api/handoff/tool-approvals', undefined);
+    if (text === undefined) {
+      return out;
+    }
+    try {
+      const parsed = JSON.parse(text) as Object;
+      if (!Array.isArray(parsed)) {
+        return out;
+      }
+      for (const raw of parsed as Object[]) {
+        if (raw === undefined || raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+          continue;
+        }
+        const approval = PendingApproval.from(raw as Record<string, Object>);
+        if (approval !== undefined) {
+          out.push(approval);
+        }
+      }
+      return out;
+    } catch (e) {
+      return out;
+    }
+  }
+
+  /**
+   * `POST /api/handoff/tool-approvals` — `action`: `allow_once`,
+   * `allow_always` or `deny`. False when the host no longer has the request.
+   */
+  async respondApproval(requestId: string, action: string): Promise<boolean> {
+    const response: Record<string, Object> = {};
+    response['action'] = action;
+    const body: Record<string, Object> = {};
+    body['requestId'] = requestId;
+    body['response'] = response;
+    const text = await this.request('POST', '/api/handoff/tool-approvals', JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  /**
+   * `PUT /api/settings` `{security:{autoApproveToolRequests}}` — Settings ›
+   * General › "Auto-approve all tool requests" on the host: every later tool
+   * runs without a card (`HandoffApprovals.swift:setAutoApproveToolRequests`).
+   */
+  async setAutoApproveToolRequests(on: boolean): Promise<boolean> {
+    const security: Record<string, Object> = {};
+    security['autoApproveToolRequests'] = on;
+    const body: Record<string, Object> = {};
+    body['security'] = security;
+    const text = await this.request('PUT', '/api/settings', JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  /** Reads `security.autoApproveToolRequests` from `GET /api/settings`. */
+  async autoApproveToolRequests(): Promise<boolean> {
+    const text = await this.request('GET', '/api/settings', undefined);
+    if (text === undefined) {
+      return false;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const security = parsed['security'];
+      if (security !== undefined && security !== null && typeof security === 'object') {
+        return AlmaApi.boolField(security as Record<string, Object>, 'autoApproveToolRequests') ?? false;
+      }
+      return false;
+    } catch (e) {
+      return false;
+    }
   }
 
   /** `GET /api/workspaces?includeWorktrees=true` — the host's projects. */

@@ -14,6 +14,9 @@ import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup, FoldedResul
 import { ThreadSocket, ThreadEvent } from '../core/networking/ThreadSocket';
 import { Notifications } from '../platform/Notifications';
 import { HerdrClient, HerdrEvent } from '../core/networking/HerdrClient';
+import { HandoffSocket, HandoffEvent, HandoffEventKind } from '../core/networking/HandoffSocket';
+import { PendingQuestion, QuestionAnswer } from '../core/networking/HandoffQuestions';
+import { PendingApproval } from '../core/networking/HandoffApprovals';
 import { ChatView } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
 import { AgentsView } from '../features/agents/AgentsView';
@@ -74,6 +77,13 @@ export struct AppShell {
   private api: AlmaApi | undefined = undefined;
   /** Unsubscribes from links arriving while the app is running. */
   private deepLinkUnsubscribe: (() => void) | undefined = undefined;
+  /** Pending AskUserQuestion requests and tool approvals from the handoff sockets. */
+  @State private pendingQuestions: PendingQuestion[] = [];
+  @State private pendingApprovals: PendingApproval[] = [];
+  /** Settings › Security › "Auto-approve all tool requests". */
+  @State private autoApproveToolRequests: boolean = false;
+  private unsubscribeQuestions: (() => void) | undefined = undefined;
+  private unsubscribeApprovals: (() => void) | undefined = undefined;
   /** Unsubscribes from the process-wide thread socket's notification feed. */
   private socketUnsubscribe: (() => void) | undefined = undefined;
   /** The threads currently generating (to notice the moment one finishes). */
@@ -196,6 +206,10 @@ export struct AppShell {
           onAddDevice: () => {
             this.addingDevice = true;
           },
+          autoApproveToolRequests: this.autoApproveToolRequests,
+          onSetAutoApproveToolRequests: (on: boolean) => {
+            this.setAutoApproveToolRequests(on);
+          },
           onClose: () => {
             this.showSettings = false;
           }
@@ -218,6 +232,17 @@ export struct AppShell {
           models: this.models,
           onLoadUsage: (id: string, model: string) => this.loadUsage(id, model),
           onUploadImage: (data: Uint8Array, mediaType: string) => this.uploadImage(data, mediaType),
+          pendingQuestions: this.pendingQuestions,
+          pendingApprovals: this.pendingApprovals,
+          onAnswerQuestion: (requestId: string, action: string, answers: QuestionAnswer[] | undefined) => {
+            this.answerQuestion(requestId, action, answers);
+          },
+          onAnswerApproval: (requestId: string, action: string) => {
+            this.answerApproval(requestId, action);
+          },
+          onApproveAllTools: (request: PendingApproval) => {
+            this.approveAllTools(request);
+          },
           onBack: () => {
             this.openThread = undefined;
           }
@@ -643,6 +668,8 @@ export struct AppShell {
           }
           this.watchNotifications(deps.getSocket());
           this.startHerdr(client, device);
+          this.loadAutoApprove(api);
+          this.startHandoffSockets(deps, client);
           Logger.info(`connected: ${threads.length} threads`);
           this.learnHostIdentity(api);
         })
@@ -804,6 +831,242 @@ export struct AppShell {
       })
       .catch(() => {
         Logger.warn('could not read the pairings for supersede check');
+      });
+  }
+
+
+  /**
+   * The two handoff sockets: pending user questions and tool approvals. Each
+   * Connected event (every (re)connect) is answered with a fresh GET so
+   * nothing raised while the socket was down is missed, as Android/iOS do.
+   */
+  private startHandoffSockets(deps: Dependencies, client: HostTransport): void {
+    this.unsubscribeQuestions?.();
+    this.unsubscribeApprovals?.();
+    this.unsubscribeQuestions = undefined;
+    this.unsubscribeApprovals = undefined;
+    let qs = deps.getQuestionSocket();
+    if (qs === undefined) {
+      qs = new HandoffSocket(client, '/ws/handoff/user-questions');
+      deps.setQuestionSocket(qs);
+    }
+    this.unsubscribeQuestions = qs.onEvent((event: HandoffEvent) => {
+      this.onQuestionEvent(event);
+    });
+    qs.start();
+    let aps = deps.getApprovalSocket();
+    if (aps === undefined) {
+      aps = new HandoffSocket(client, '/ws/handoff/tool-approvals');
+      deps.setApprovalSocket(aps);
+    }
+    this.unsubscribeApprovals = aps.onEvent((event: HandoffEvent) => {
+      this.onApprovalEvent(event);
+    });
+    aps.start();
+  }
+
+  private onQuestionEvent(event: HandoffEvent): void {
+    if (event.kind === HandoffEventKind.Connected) {
+      this.refreshQuestions();
+      return;
+    }
+    if (event.kind === HandoffEventKind.Show && event.request !== undefined) {
+      const question = PendingQuestion.from(event.request);
+      if (question === undefined) {
+        return;
+      }
+      const list: PendingQuestion[] = [];
+      let replaced = false;
+      for (const q of this.pendingQuestions) {
+        if (q.requestId === question.requestId) {
+          list.push(question);
+          replaced = true;
+        } else {
+          list.push(q);
+        }
+      }
+      if (!replaced) {
+        list.push(question);
+      }
+      this.pendingQuestions = list;
+      return;
+    }
+    if (event.kind === HandoffEventKind.Resolved) {
+      this.pendingQuestions = this.pendingQuestions.filter((q: PendingQuestion) => q.requestId !== event.requestId);
+    }
+  }
+
+  private onApprovalEvent(event: HandoffEvent): void {
+    if (event.kind === HandoffEventKind.Connected) {
+      this.refreshApprovals();
+      return;
+    }
+    if (event.kind === HandoffEventKind.Show && event.request !== undefined) {
+      const approval = PendingApproval.from(event.request);
+      if (approval === undefined) {
+        return;
+      }
+      const list: PendingApproval[] = [];
+      let replaced = false;
+      for (const a of this.pendingApprovals) {
+        if (a.requestId === approval.requestId) {
+          list.push(approval);
+          replaced = true;
+        } else {
+          list.push(a);
+        }
+      }
+      if (!replaced) {
+        list.push(approval);
+      }
+      this.pendingApprovals = list;
+      return;
+    }
+    if (event.kind === HandoffEventKind.Resolved) {
+      this.pendingApprovals = this.pendingApprovals.filter((a: PendingApproval) => a.requestId !== event.requestId);
+    }
+  }
+
+  private refreshQuestions(): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    api.pendingQuestions()
+      .then((list: PendingQuestion[]) => {
+        if (this.api === api) {
+          this.pendingQuestions = list;
+        }
+      })
+      .catch(() => {
+      });
+  }
+
+  private refreshApprovals(): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    api.pendingApprovals()
+      .then((list: PendingApproval[]) => {
+        if (this.api === api) {
+          this.pendingApprovals = list;
+        }
+      })
+      .catch(() => {
+      });
+  }
+
+  /** Answer or skip one pending question, with rollback if the send fails. */
+  private answerQuestion(requestId: string, action: string, answers: QuestionAnswer[] | undefined): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    let removed: PendingQuestion | undefined = undefined;
+    for (const q of this.pendingQuestions) {
+      if (q.requestId === requestId) {
+        removed = q;
+      }
+    }
+    this.pendingQuestions = this.pendingQuestions.filter((q: PendingQuestion) => q.requestId !== requestId);
+    api.respondQuestion(requestId, action, answers)
+      .then((ok: boolean) => {
+        if (!ok) {
+          this.refreshQuestions();
+        }
+      })
+      .catch(() => {
+        if (this.api === api && removed !== undefined
+          && this.pendingQuestions.every((q: PendingQuestion) => q.requestId !== requestId)) {
+          this.pendingQuestions = this.pendingQuestions.concat([removed]);
+        }
+        this.refreshQuestions();
+      });
+  }
+
+  /** Answer one tool approval (`deny` / `allow_always` / `allow_once`). */
+  private answerApproval(requestId: string, action: string): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    let removed: PendingApproval | undefined = undefined;
+    for (const a of this.pendingApprovals) {
+      if (a.requestId === requestId) {
+        removed = a;
+      }
+    }
+    this.pendingApprovals = this.pendingApprovals.filter((a: PendingApproval) => a.requestId !== requestId);
+    api.respondApproval(requestId, action)
+      .then((ok: boolean) => {
+        if (!ok) {
+          this.refreshApprovals();
+        }
+      })
+      .catch(() => {
+        if (this.api === api && removed !== undefined
+          && this.pendingApprovals.every((a: PendingApproval) => a.requestId !== requestId)) {
+          this.pendingApprovals = this.pendingApprovals.concat([removed]);
+        }
+        this.refreshApprovals();
+      });
+  }
+
+  /**
+   * "Run every tool without asking from now on": turns auto-approve on and
+   * allows this request once, concurrently, as both clients do.
+   */
+  private approveAllTools(request: PendingApproval): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    this.pendingApprovals = this.pendingApprovals.filter((a: PendingApproval) => a.requestId !== request.requestId);
+    this.autoApproveToolRequests = true;
+    api.setAutoApproveToolRequests(true).catch(() => {
+    });
+    api.respondApproval(request.requestId, 'allow_once')
+      .then((ok: boolean) => {
+        if (!ok) {
+          this.refreshApprovals();
+        }
+      })
+      .catch(() => {
+        if (this.api === api
+          && this.pendingApprovals.every((a: PendingApproval) => a.requestId !== request.requestId)) {
+          this.pendingApprovals = this.pendingApprovals.concat([request]);
+        }
+        this.refreshApprovals();
+      });
+  }
+
+  private loadAutoApprove(api: AlmaApi): void {
+    api.autoApproveToolRequests()
+      .then((on: boolean) => {
+        if (this.api === api) {
+          this.autoApproveToolRequests = on;
+        }
+      })
+      .catch(() => {
+      });
+  }
+
+  private setAutoApproveToolRequests(on: boolean): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    const previous = this.autoApproveToolRequests;
+    this.autoApproveToolRequests = on;
+    api.setAutoApproveToolRequests(on)
+      .then((ok: boolean) => {
+        if (!ok) {
+          this.autoApproveToolRequests = previous;
+        }
+      })
+      .catch(() => {
+        this.autoApproveToolRequests = previous;
       });
   }
 

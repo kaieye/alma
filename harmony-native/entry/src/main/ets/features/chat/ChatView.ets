@@ -1,5 +1,7 @@
 import { pasteboard } from '@kit.BasicServicesKit';
 import { ChatMessageDto, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage, ToolCallPart, UploadedImage } from '../../core/networking/AlmaApi';
+import { PendingQuestion, UserQuestion, UserQuestionOption, QuestionAnswer, QuestionDraft } from '../../core/networking/HandoffQuestions';
+import { PendingApproval } from '../../core/networking/HandoffApprovals';
 import { ThreadSocket, ThreadEvent } from '../../core/networking/ThreadSocket';
 import { ThreadLedger } from '../../core/ledger/ThreadLedger';
 import { ChatMessage, ChatMessageMetadata } from '../../core/ledger/ChatModels';
@@ -43,6 +45,16 @@ export struct ChatView {
   onLoadUsage: ((id: string, model: string) => Promise<ContextUsage | undefined>) | undefined = undefined;
   /** Uploads one image to the host (`POST /api/attachments/image`). */
   onUploadImage: ((data: Uint8Array, mediaType: string) => Promise<UploadedImage | undefined>) | undefined = undefined;
+  /** Pending AskUserQuestion requests; the shell pushes them down. */
+  @Prop pendingQuestions: PendingQuestion[] = [];
+  /** Pending tool approvals; the shell pushes them down. */
+  @Prop pendingApprovals: PendingApproval[] = [];
+  /** Answers or skips a question through the host API. */
+  onAnswerQuestion: ((requestId: string, action: string, answers: QuestionAnswer[] | undefined) => void) | undefined = undefined;
+  /** Answers a tool approval (`deny`, `allow_always`, `allow_once`). */
+  onAnswerApproval: ((requestId: string, action: string) => void) | undefined = undefined;
+  /** "Run every tool without asking from now on": auto-approve on + allow once. */
+  onApproveAllTools: ((request: PendingApproval) => void) | undefined = undefined;
   onBack: (() => void) | undefined = undefined;
 
   @State private messages: ChatMessageDto[] = [];
@@ -67,6 +79,12 @@ export struct ChatView {
   @State private dictating: boolean = false;
   /** The message being read aloud, if any (its key for the speaker button). */
   @State private speakingId: string = '';
+  /** In-progress answers for the question cards, keyed by requestId. */
+  @State private questionDrafts: QuestionDraft[] = [];
+  /** The request currently being sent (disables its buttons). */
+  @State private sendingRequestId: string = '';
+  /** The approval action being sent (for the picked style). */
+  @State private pickedAction: string = '';
 
   /** Unsubscribes from the thread socket when the view goes away. */
   private unsubscribe: (() => void) | undefined = undefined;
@@ -120,6 +138,9 @@ export struct ChatView {
         .justifyContent(FlexAlign.Center)
       } else {
         this.messageList()
+      }
+      if (this.visibleQuestions().length > 0 || this.visibleApprovals().length > 0) {
+        this.handoffCards()
       }
       this.composer()
     }
@@ -192,6 +213,388 @@ export struct ChatView {
     }
     .width('100%')
     .layoutWeight(1)
+  }
+
+  /**
+   * The handoff cards for this thread: pending AskUserQuestion requests and
+   * pending tool approvals. A request whose `threadId` is absent shows on
+   * every thread, as both clients do.
+   */
+  @Builder
+  private handoffCards() {
+    Scroll() {
+      Column({ space: 8 }) {
+        ForEach(this.visibleQuestions(), (request: PendingQuestion) => {
+          this.questionCard(request)
+        }, (request: PendingQuestion) => `q-${request.requestId}`)
+        ForEach(this.visibleApprovals(), (request: PendingApproval) => {
+          this.approvalCard(request)
+        }, (request: PendingApproval) => `a-${request.requestId}`)
+      }
+      .width('100%')
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+    }
+    .width('100%')
+    .constraintSize({ maxHeight: 360 })
+  }
+
+  /** AskUserQuestion card: options, custom answer, Submit and Skip. */
+  @Builder
+  private questionCard(request: PendingQuestion) {
+    Column({ space: 8 }) {
+      ForEach(request.questions, (question: UserQuestion, index: number) => {
+        Column({ space: 6 }) {
+          Row({ space: 8 }) {
+            if (question.header.length > 0) {
+              Text(question.header.toUpperCase())
+                .fontSize(10)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.accent())
+                .padding({ left: 7, right: 7, top: 3, bottom: 3 })
+                .borderRadius(10)
+                .backgroundColor(this.inputColor())
+            }
+            Blank()
+            if (request.questions.length > 1) {
+              Text(`${question.id + 1}/${request.questions.length}`)
+                .fontSize(10)
+                .fontColor(this.secondary())
+            }
+          }
+          .width('100%')
+          Text(question.question)
+            .fontSize(Tokens.textBody)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.fg())
+            .width('100%')
+          ForEach(question.options, (option: UserQuestionOption) => {
+            Row({ space: 8 }) {
+              Text(this.selected(request, index, option.label) ? '✓' : '')
+                .fontSize(12)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.selected(request, index, option.label) ? this.primaryFg() : this.secondary())
+                .width(18)
+                .height(18)
+                .textAlign(TextAlign.Center)
+                .borderRadius(question.multiSelect ? 5 : 9)
+                .border({ width: 1.5, color: this.selected(request, index, option.label) ? this.accent() : this.secondary() })
+                .backgroundColor(this.selected(request, index, option.label) ? this.accent() : Color.Transparent)
+              Column({ space: 2 }) {
+                Text(option.label)
+                  .fontSize(Tokens.textBody)
+                  .fontWeight(this.selected(request, index, option.label) ? FontWeight.Medium : FontWeight.Normal)
+                  .fontColor(this.fg())
+                if (option.description !== undefined && option.description.length > 0) {
+                  Text(option.description)
+                    .fontSize(Tokens.textCaption)
+                    .fontColor(this.secondary())
+                }
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+            }
+            .width('100%')
+            .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+            .borderRadius(10)
+            .backgroundColor(this.inputColor())
+            .onClick(() => {
+              this.toggleOption(request, index, question, option.label);
+            })
+          }, (option: UserQuestionOption) => option.label)
+          if (question.allowCustomAnswer) {
+            TextInput({ placeholder: 'Something else…', text: this.answerFor(request, index).custom })
+              .width('100%')
+              .height(38)
+              .borderRadius(10)
+              .backgroundColor(this.inputColor())
+              .fontColor(this.fg())
+              .placeholderColor(this.secondary())
+              .type(question.isSecret ? InputType.Password : InputType.Normal)
+              .onChange((value: string) => {
+                this.setAnswer(request, index, this.answerFor(request, index).withCustom(value, question.multiSelect));
+              })
+          }
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+      }, (question: UserQuestion) => `${question.id}`)
+      Row({ space: 8 }) {
+        Button('Skip')
+          .fontSize(Tokens.textBody)
+          .height(34)
+          .borderRadius(17)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .enabled(this.sendingRequestId !== request.requestId)
+          .onClick(() => {
+            this.submitQuestion(request, false);
+          })
+        Blank()
+        Button('Submit')
+          .fontSize(Tokens.textBody)
+          .fontWeight(FontWeight.Medium)
+          .height(34)
+          .borderRadius(17)
+          .fontColor(this.primaryFg())
+          .backgroundColor(this.questionComplete(request) ? this.accent() : this.disabledColor())
+          .enabled(this.questionComplete(request) && this.sendingRequestId !== request.requestId)
+          .onClick(() => {
+            this.submitQuestion(request, true);
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(Tokens.radiusCard)
+    .backgroundColor(this.cardColor())
+    .border({ width: 1, color: this.accentBorderColor() })
+  }
+
+  /** Tool approval card: Deny, Allow in Chat, Allow, and auto-approve link. */
+  @Builder
+  private approvalCard(request: PendingApproval) {
+    Column({ space: 8 }) {
+      Row({ space: 6 }) {
+        Text(request.danger ? '!' : '?')
+          .fontSize(Tokens.textBody)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(request.danger ? this.danger() : this.waitingColor())
+        Text(request.shownTitle())
+          .fontSize(Tokens.textBody)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.fg())
+          .layoutWeight(1)
+      }
+      .width('100%')
+      if (request.asked() !== undefined) {
+        Text(request.asked() ?? '')
+          .fontSize(Tokens.textCaption)
+          .fontFamily('monospace')
+          .fontColor(this.fg())
+          .maxLines(6)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .padding(10)
+          .borderRadius(10)
+          .backgroundColor(this.inputColor())
+      }
+      if (request.description !== undefined && request.description.length > 0) {
+        Text(request.description)
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+          .width('100%')
+      }
+      Row({ space: 8 }) {
+        Button('Deny')
+          .fontSize(Tokens.textCaption)
+          .fontWeight(FontWeight.Medium)
+          .height(38)
+          .layoutWeight(1)
+          .borderRadius(19)
+          .fontColor(this.fg())
+          .backgroundColor(this.pickedAction === 'deny' ? this.pickedBtnColor() : this.inputColor())
+          .enabled(this.sendingRequestId !== request.requestId)
+          .onClick(() => {
+            this.submitApproval(request, 'deny');
+          })
+        Button('Allow in Chat')
+          .fontSize(Tokens.textCaption)
+          .fontWeight(FontWeight.Medium)
+          .height(38)
+          .layoutWeight(1)
+          .borderRadius(19)
+          .fontColor(this.fg())
+          .backgroundColor(this.pickedAction === 'allow_always' ? this.pickedBtnColor() : this.inputColor())
+          .enabled(this.sendingRequestId !== request.requestId)
+          .onClick(() => {
+            this.submitApproval(request, 'allow_always');
+          })
+        Button('Allow')
+          .fontSize(Tokens.textCaption)
+          .fontWeight(FontWeight.Medium)
+          .height(38)
+          .layoutWeight(1)
+          .borderRadius(19)
+          .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
+          .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
+          .enabled(this.sendingRequestId !== request.requestId)
+          .onClick(() => {
+            this.submitApproval(request, 'allow_once');
+          })
+      }
+      .width('100%')
+      Text('Run every tool without asking from now on')
+        .fontSize(Tokens.textCaption)
+        .fontColor(this.secondary())
+        .width('100%')
+        .textAlign(TextAlign.End)
+        .onClick(() => {
+          if (this.sendingRequestId === request.requestId) {
+            return;
+          }
+          this.sendingRequestId = request.requestId;
+          this.pickedAction = 'allow_all';
+          this.onApproveAllTools?.(request);
+          this.sendingRequestId = '';
+          this.pickedAction = '';
+        })
+    }
+    .width('100%')
+    .padding(12)
+    .borderRadius(Tokens.radiusCard)
+    .backgroundColor(this.cardColor())
+    .border({ width: 1, color: this.pickedAction.length > 0 ? this.secondary() : (request.danger ? this.danger() : this.waitingColor()) })
+  }
+
+  /** Pending questions for the open thread (no threadId -> always shown). */
+  private visibleQuestions(): PendingQuestion[] {
+    const id = this.thread?.id ?? '';
+    const out: PendingQuestion[] = [];
+    for (const q of this.pendingQuestions) {
+      if (q.threadId === undefined || q.threadId.length === 0 || id.length === 0 || q.threadId === id) {
+        out.push(q);
+      }
+    }
+    return out;
+  }
+
+  /** Pending approvals for the open thread (no threadId -> always shown). */
+  private visibleApprovals(): PendingApproval[] {
+    const id = this.thread?.id ?? '';
+    const out: PendingApproval[] = [];
+    for (const a of this.pendingApprovals) {
+      if (a.threadId === undefined || a.threadId.length === 0 || id.length === 0 || a.threadId === id) {
+        out.push(a);
+      }
+    }
+    return out;
+  }
+
+  /** The in-progress answer for one question of a request. */
+  private answerFor(request: PendingQuestion, index: number): QuestionAnswer {
+    for (const draft of this.questionDrafts) {
+      if (draft.requestId === request.requestId) {
+        if (index >= 0 && index < draft.answers.length) {
+          return draft.answers[index];
+        }
+        return new QuestionAnswer();
+      }
+    }
+    return new QuestionAnswer();
+  }
+
+  /** Stores one question's answer, replacing the array so the UI updates. */
+  private setAnswer(request: PendingQuestion, index: number, answer: QuestionAnswer): void {
+    const current: QuestionAnswer[] = [];
+    for (let i = 0; i < request.questions.length; i++) {
+      current.push(i === index ? answer : this.answerFor(request, i).copy());
+    }
+    const next: QuestionDraft[] = [];
+    let replaced = false;
+    for (const draft of this.questionDrafts) {
+      if (draft.requestId === request.requestId) {
+        const copy = new QuestionDraft();
+        copy.requestId = draft.requestId;
+        copy.answers = current;
+        next.push(copy);
+        replaced = true;
+      } else {
+        next.push(draft);
+      }
+    }
+    if (!replaced) {
+      const draft = new QuestionDraft();
+      draft.requestId = request.requestId;
+      draft.answers = current;
+      next.push(draft);
+    }
+    this.questionDrafts = next;
+  }
+
+  private selected(request: PendingQuestion, index: number, label: string): boolean {
+    return this.answerFor(request, index).selected.indexOf(label) >= 0;
+  }
+
+  private toggleOption(request: PendingQuestion, index: number, question: UserQuestion, label: string): void {
+    this.setAnswer(request, index, this.answerFor(request, index).toggle(label, question.multiSelect));
+  }
+
+  private questionComplete(request: PendingQuestion): boolean {
+    if (request.questions.length === 0) {
+      return false;
+    }
+    for (let i = 0; i < request.questions.length; i++) {
+      if (!this.answerFor(request, i).isAnswered()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Sends the answers (accept) or skips the request (decline, no answers). */
+  private submitQuestion(request: PendingQuestion, accept: boolean): void {
+    if (this.sendingRequestId === request.requestId) {
+      return;
+    }
+    this.sendingRequestId = request.requestId;
+    const answers: QuestionAnswer[] | undefined = accept ? this.collectedAnswers(request) : undefined;
+    this.onAnswerQuestion?.(request.requestId, accept ? 'accept' : 'decline', answers);
+    this.sendingRequestId = '';
+    const remaining: QuestionDraft[] = [];
+    for (const draft of this.questionDrafts) {
+      if (draft.requestId !== request.requestId) {
+        remaining.push(draft);
+      }
+    }
+    this.questionDrafts = remaining;
+  }
+
+  private collectedAnswers(request: PendingQuestion): QuestionAnswer[] {
+    const out: QuestionAnswer[] = [];
+    for (let i = 0; i < request.questions.length; i++) {
+      out.push(this.answerFor(request, i).copy());
+    }
+    return out;
+  }
+
+  private submitApproval(request: PendingApproval, action: string): void {
+    if (this.sendingRequestId === request.requestId) {
+      return;
+    }
+    this.sendingRequestId = request.requestId;
+    this.pickedAction = action;
+    this.onAnswerApproval?.(request.requestId, action);
+    this.sendingRequestId = '';
+    this.pickedAction = '';
+  }
+
+  private accent(): string {
+    return this.dark() ? Palette.primaryDark : Palette.primary;
+  }
+
+  private accentBorderColor(): string {
+    return this.dark() ? '#59c6c8ce' : '#5945474e';
+  }
+
+  private primaryFg(): string {
+    return this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground;
+  }
+
+  private cardColor(): string {
+    return this.dark() ? '#232327' : '#f9f9fb';
+  }
+
+  private disabledColor(): string {
+    return this.dark() ? '#8b8b94' : '#d0d0d6';
+  }
+
+  private waitingColor(): string {
+    return this.dark() ? '#cba887' : '#ae7d53';
+  }
+
+  private pickedBtnColor(): string {
+    return this.dark() ? '#2d2d33' : '#e3e3e8';
   }
 
   @Builder
