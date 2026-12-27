@@ -12,6 +12,7 @@ import { systemDark } from '../settings/SettingsTheme';
 import { Logger } from '../../platform/Logger';
 import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
+import { Haptics } from '../../platform/Haptics';
 import { RemoteImage } from '../../design/RemoteImage';
 import { MarkdownSplitter, MarkdownBlock, BlockKind } from '../../core/markdown/MarkdownSplitter';
 import { InlineMarkdown, InlineSpan, InlineStyle } from '../../core/markdown/InlineMarkdown';
@@ -1188,6 +1189,10 @@ export struct ChatView {
   /** Sends the `generate_response` frame and unwinds the optimistic bubble on failure. */
   private sendNow(id: string, text: string, optimisticId: string, model: string | undefined, attachments: MessageAttachment[]): void {
     const sent = this.socket?.sendMessage(id, text, optimisticId, model, attachments, this.effort) ?? false;
+    if (sent) {
+      // A firmer tick on a real send, as the other clients' `.medium`.
+      Haptics.medium();
+    }
     this.sending = false;
     if (!sent) {
       this.error = 'Not connected to your computer — the message was not sent.';

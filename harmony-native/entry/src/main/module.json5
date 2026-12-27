@@ -20,6 +20,11 @@
         "name": "ohos.permission.GET_NETWORK_INFO"
       },
       {
+        // The light touch feedback on taps and sends (platform/Haptics.ets ->
+        // `vibrator`), the same UI "touch" class the other clients use.
+        "name": "ohos.permission.VIBRATE"
+      },
+      {
         // Dictation (ChatView's microphone button -> Core Speech Kit): the
         // engine listens to the microphone; the user is asked at first use.
         "name": "ohos.permission.MICROPHONE",
