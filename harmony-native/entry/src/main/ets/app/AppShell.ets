@@ -9,7 +9,7 @@ import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
-import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo, ThreadLabel, TrashedThread, ProjectThreadOrder } from '../core/networking/AlmaApi';
+import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo, ThreadLabel, TrashedThread, ProjectThreadOrder, ProviderTestResult, UpdateCheckResult } from '../core/networking/AlmaApi';
 import { ThreadGrouping } from '../core/threads/ThreadGrouping';
 import { ThreadListView } from '../features/threads/ThreadListView';
 import { ListPrefs } from '../features/threads/ListPrefs';
@@ -17,6 +17,11 @@ import { RecentlyDeletedView } from '../features/threads/RecentlyDeletedView';
 import { ThreadSocket, ThreadEvent } from '../core/networking/ThreadSocket';
 import { Notifications } from '../platform/Notifications';
 import { HerdrClient, HerdrEvent } from '../core/networking/HerdrClient';
+import { AppSettings, CodingAgent, DesktopUpdate } from '../core/settings/AppSettings';
+import { ConnectionLog } from '../core/logging/ConnectionLog';
+import { SettingsHandlers } from '../features/settings/SettingsHandlers';
+import { SettingsStore } from '../features/settings/SettingsStore';
+import { systemDark } from '../features/settings/SettingsTheme';
 import { HandoffSocket, HandoffEvent, HandoffEventKind } from '../core/networking/HandoffSocket';
 import { PendingQuestion, QuestionAnswer } from '../core/networking/HandoffQuestions';
 import { PendingApproval } from '../core/networking/HandoffApprovals';
@@ -90,6 +95,19 @@ export struct AppShell {
   /** Bumped when the saved list choices arrive, so the list reads them again. */
   @State private prefsRevision: number = 0;
   private api: AlmaApi | undefined = undefined;
+  /** The host's settings document (`GET /api/settings`). */
+  @State private settings: AppSettings = new AppSettings();
+  @State private settingsKnown: boolean = false;
+  /** The computer's own Alma update (`GET /api/update/status`). */
+  @State private update: DesktopUpdate | undefined = undefined;
+  /** The saved theme (`system` | `light` | `dark`), mirrored into @State so a
+   *  change in Settings repaints every screen that calls `dark()`. */
+  @State private themeMode: string = 'system';
+  /** The saved Text Size key, mirrored for the same reason. */
+  @State private textSizeKey: string = 'standard';
+  private handlersObject: SettingsHandlers | undefined = undefined;
+  private appearanceUnsub: (() => void) | undefined = undefined;
+  private logTimer: number = -1;
   /** Unsubscribes from links arriving while the app is running. */
   private deepLinkUnsubscribe: (() => void) | undefined = undefined;
   /** Pending AskUserQuestion requests and tool approvals from the handoff sockets. */
@@ -107,6 +125,28 @@ export struct AppShell {
   aboutToAppear(): void {
     Dependencies.shared().start();
     const context = this.getUIContext().getHostContext();
+    // Phone-local preferences (theme, text size, terminal font/scheme/size,
+    // connection log) load before the first paint so the views resolve the
+    // saved appearance instead of flashing the system default.
+    if (context !== undefined) {
+      SettingsStore.load(context as common.Context).then(() => {
+        this.themeMode = SettingsStore.themeMode();
+        this.textSizeKey = SettingsStore.textSizeKey();
+      }).catch(() => {
+        Logger.warn('could not read the settings preferences');
+      });
+    }
+    this.appearanceUnsub = SettingsStore.onChange(() => {
+      this.themeMode = SettingsStore.themeMode();
+      this.textSizeKey = SettingsStore.textSizeKey();
+    });
+    // Persists the connection log buffer when lines were added.
+    this.logTimer = setInterval(() => {
+      const ctx = this.getUIContext().getHostContext();
+      if (ctx !== undefined) {
+        SettingsStore.persistLogIfChanged(ctx as common.Context);
+      }
+    }, 5000);
     if (context !== undefined) {
       this.listPrefs.load(context as common.Context).then(() => {
         this.listPrefsLoaded = true;
@@ -136,6 +176,12 @@ export struct AppShell {
     this.deepLinkUnsubscribe = undefined;
     this.socketUnsubscribe?.();
     this.socketUnsubscribe = undefined;
+    this.appearanceUnsub?.();
+    this.appearanceUnsub = undefined;
+    if (this.logTimer !== -1) {
+      clearInterval(this.logTimer);
+      this.logTimer = -1;
+    }
   }
 
   /**
@@ -167,6 +213,7 @@ export struct AppShell {
     Column() {
       if (this.pairing === undefined) {
         PairingView({
+          themeMode: this.themeMode,
           onPair: (link: PairingLink) => {
             this.pair(link);
           }
@@ -174,6 +221,7 @@ export struct AppShell {
       } else if (this.showAgents) {
         AgentsView({
           info: this.agentsInfo,
+          themeMode: this.themeMode,
           loadTask: (id: string) => this.loadAgentTask(id),
           onResumeTask: (id: string) => this.resumeAgentTask(id),
           herdr: Dependencies.shared().getHerdr(),
@@ -187,6 +235,7 @@ export struct AppShell {
         // The pairing page opened from Settings: it has a close button and
         // hands back once a host is paired (`PairingView.onDone`).
         PairingView({
+          themeMode: this.themeMode,
           onPair: (link: PairingLink) => {
             this.addingDevice = false;
             this.pair(link);
@@ -208,41 +257,27 @@ export struct AppShell {
         SettingsView({
           pairings: this.pairings,
           activeId: this.pairing?.id,
-          connState: this.connState,
-          hostLabel: this.pairing?.title() ?? '',
-          providers: this.providers,
-          onToggleProvider: (id: string, enabled: boolean) => {
-            this.toggleProvider(id, enabled);
-          },
-          onDeleteProvider: (id: string) => {
-            this.deleteProvider(id);
-          },
-          onAddProvider: (name: string, type: string, apiKey: string, baseURL: string) => {
-            this.addProvider(name, type, apiKey, baseURL);
-          },
-          onSetProviderKey: (id: string, apiKey: string) => {
-            this.setProviderKey(id, apiKey);
-          },
-          onLoadProviderModels: (id: string) => this.loadProviderModels(id),
-          onSetProviderModels: (id: string, modelIds: string[]) => {
-            this.setProviderModels(id, modelIds);
-          },
-          skills: this.skills,
-          onToggleSkill: (id: string, enabled: boolean) => {
-            this.toggleSkill(id, enabled);
-          },
           onForget: (id: string) => {
             this.forget(id);
+          },
+          onClose: () => {
+            this.showSettings = false;
           },
           onAddDevice: () => {
             this.addingDevice = true;
           },
+          connState: this.connState,
+          hostLabel: this.pairing?.title() ?? '',
+          providers: this.providers,
+          skills: this.skills,
+          models: this.models,
+          settings: this.settings,
+          settingsKnown: this.settingsKnown,
+          update: this.update,
+          handlers: this.handlers(),
           autoApproveToolRequests: this.autoApproveToolRequests,
           onSetAutoApproveToolRequests: (on: boolean) => {
             this.setAutoApproveToolRequests(on);
-          },
-          onClose: () => {
-            this.showSettings = false;
           }
         })
       } else if (this.openThread !== undefined) {
@@ -250,6 +285,7 @@ export struct AppShell {
         // ArkTS reuses the component instance across threads otherwise.
         ChatView({
           thread: this.openThread,
+          themeMode: this.themeMode,
           api: (id: string) => this.loadThread(id),
           onDeleteMessage: (id: string) => this.deleteMessage(id),
           onBranchThread: (threadId: string, messageId: string) => {
@@ -292,7 +328,7 @@ export struct AppShell {
       // Header: the actions beside the list (the host's name lives in the list).
       Row() {
         Button('Archived')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -303,7 +339,7 @@ export struct AppShell {
             this.searchResults = [];
           })
         Button('Agents')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -312,7 +348,7 @@ export struct AppShell {
             this.openAgents();
           })
         Button('Settings')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -321,7 +357,7 @@ export struct AppShell {
             this.openSettings();
           })
         Button('+ New')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
@@ -330,7 +366,7 @@ export struct AppShell {
             this.newThread();
           })
         Button('Refresh')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -362,7 +398,7 @@ export struct AppShell {
             .width(32)
             .height(32)
           Text('Connecting to your computer…')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
         }
         .width('100%')
@@ -371,12 +407,12 @@ export struct AppShell {
       } else if (this.connState === 'offline') {
         Column({ space: 10 }) {
           Text(this.connError.length > 0 ? this.connError : 'Could not connect to your computer.')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
             .textAlign(TextAlign.Center)
             .padding({ left: Tokens.spaceLg, right: Tokens.spaceLg })
           Button('Try again')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .height(40)
             .borderRadius(10)
             .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
@@ -391,7 +427,7 @@ export struct AppShell {
       } else if (this.visibleThreads().length === 0) {
         Column({ space: 8 }) {
           Text(this.showArchived ? 'No archived chats.' : 'No conversations yet.')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
         }
         .width('100%')
@@ -482,7 +518,7 @@ export struct AppShell {
       Blank()
       Column({ space: 12 }) {
         Text('Rename conversation')
-          .fontSize(Tokens.textTitle)
+          .fontSize(this.fs(Tokens.textTitle))
           .fontWeight(FontWeight.Bold)
           .fontColor(this.fg())
           .width('100%')
@@ -498,14 +534,14 @@ export struct AppShell {
         Row() {
           Blank()
           Button('Cancel')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.renameOpen = false;
             })
           Button('Rename')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
             .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
@@ -741,15 +777,22 @@ export struct AppShell {
           this.threads = threads;
           this.workspaces = await api.workspaces();
           this.labels = await api.threadLabels();
-          const settings = await api.settings();
-          if (settings !== undefined) {
-            this.projectThreadSort = settings.projectThreadSort;
-            this.projectThreadOrder = settings.projectThreadOrder;
-            this.projectOrder = settings.projectOrder;
+          const listSettings = await api.listSettings();
+          if (listSettings !== undefined) {
+            this.projectThreadSort = listSettings.projectThreadSort;
+            this.projectThreadOrder = listSettings.projectThreadOrder;
+            this.projectOrder = listSettings.projectOrder;
           }
           this.models = await api.models();
           this.providers = await api.providers();
           this.skills = await api.skills();
+          await this.loadSettings(api);
+          api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+            if (update !== undefined) {
+              this.update = update;
+            }
+          }).catch(() => {
+          });
           this.connState = 'online';
           if (deps.getSocket() === undefined) {
             const socket = new ThreadSocket(client);
@@ -1200,7 +1243,7 @@ export struct AppShell {
     if (api === undefined) {
       return Promise.resolve([]);
     }
-    return api.providerModels(id);
+    return api.providerModels(id, []);
   }
 
   /** Saves one provider's enabled models. */
@@ -1327,6 +1370,351 @@ export struct AppShell {
       .catch(() => {
         Logger.warn('could not toggle the skill');
       });
+  }
+
+  /** Loads `GET /api/settings` and keeps the computer's theme names for the
+   *  terminal's "Same as Computer" choice. */
+  private async loadSettings(api: AlmaApi): Promise<void> {
+    const settings = await api.settings();
+    if (settings === undefined) {
+      return;
+    }
+    this.settings = settings;
+    this.settingsKnown = true;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      SettingsStore.noteMacThemes(context as common.Context, settings.darkTheme, settings.lightTheme).catch(() => {
+      });
+    }
+  }
+
+  /** The handlers object the Settings screens call through. Built once and
+   *  cached, so every page talks to the same bound methods. */
+  private handlers(): SettingsHandlers {
+    const existing = this.handlersObject;
+    if (existing !== undefined) {
+      return existing;
+    }
+    const h = new SettingsHandlers();
+    h.loadPairings = () => this.reloadPairings();
+    h.forgetPairing = (id: string) => {
+      this.forget(id);
+    };
+    h.addDevice = () => {
+      this.addingDevice = true;
+    };
+    h.loadProviders = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(this.providers);
+      }
+      return api.providers().then((rows: ProviderConfig[]) => {
+        this.providers = rows;
+        return rows;
+      });
+    };
+    h.createProvider = (name: string, type: string, apiKey: string, baseURL: string) => this.createProviderAsync(name, type, apiKey, baseURL);
+    h.deleteProvider = (id: string) => this.deleteProviderAsync(id);
+    h.updateProvider = (id: string, patch: Record<string, Object>) => this.updateProviderAsync(id, patch);
+    h.setProviderModels = (id: string, modelIds: string[], available?: Record<string, Object>[]) =>
+      this.saveProviderModelsAsync(id, modelIds, available);
+    h.loadProviderModels = (provider: ProviderConfig) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.providerModels(provider.id, provider.models);
+    };
+    h.fetchProviderModels = (id: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.fetchProviderModels(id);
+    };
+    h.testProvider = (id: string, modelId?: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        const failed = new ProviderTestResult();
+        failed.error = 'Not connected';
+        return Promise.resolve(failed);
+      }
+      return api.testProvider(id, modelId);
+    };
+    h.loadSkills = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(this.skills);
+      }
+      return api.skills().then((rows: SkillInfo[]) => {
+        this.skills = rows;
+        return rows;
+      });
+    };
+    h.setSkillEnabled = (id: string, enabled: boolean) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.setSkillEnabled(id, enabled).then((ok: boolean) => {
+        if (ok) {
+          this.applySkillEnabled(id, enabled);
+        }
+        return ok;
+      });
+    };
+    h.loadSettings = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.settings().then((settings: AppSettings | undefined) => {
+        if (settings !== undefined) {
+          this.settings = settings;
+          this.settingsKnown = true;
+        }
+        return settings;
+      });
+    };
+    h.saveSettings = (patch: Record<string, Object>) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.putSettings(patch).then((settings: AppSettings | undefined) => {
+        if (settings !== undefined) {
+          this.settings = settings;
+          this.settingsKnown = true;
+          const context = this.getUIContext().getHostContext();
+          if (context !== undefined) {
+            SettingsStore.noteMacThemes(context as common.Context, settings.darkTheme, settings.lightTheme).catch(() => {
+            });
+          }
+        }
+        return settings;
+      });
+    };
+    h.setSkillExtraction = (key: string, on: boolean) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.setSkillExtraction(key, on);
+    };
+    h.loadCodingAgents = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.codingAgents();
+    };
+    h.updateCodingAgents = (kinds: string[]) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.updateCodingAgents(kinds);
+    };
+    h.loadTrash = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.trashedThreads();
+    };
+    h.restoreThread = (id: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.restoreThread(id).then((thread: ThreadSummary | undefined) => {
+        if (thread !== undefined) {
+          this.threads = [thread].concat(this.threads);
+          return true;
+        }
+        return false;
+      });
+    };
+    h.purgeThread = (id: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.purgeThread(id);
+    };
+    h.loadPrompts = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.prompts();
+    };
+    h.loadPluginCommands = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.pluginCommands();
+    };
+    h.loadDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+        if (update !== undefined) {
+          this.update = update;
+        }
+        return update;
+      });
+    };
+    h.checkDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        const failed = new UpdateCheckResult();
+        failed.status = 'error';
+        return Promise.resolve(failed);
+      }
+      return api.checkDesktopUpdate().then((result: UpdateCheckResult) => {
+        api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+          if (update !== undefined) {
+            this.update = update;
+          }
+        }).catch(() => {
+        });
+        return result;
+      });
+    };
+    h.downloadDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      const before = this.update;
+      if (before !== undefined && before.available()) {
+        const next = new DesktopUpdate();
+        next.current = before.current;
+        next.status = 'downloading';
+        next.supported = before.supported;
+        next.version = before.version;
+        next.percent = 0;
+        this.update = next;
+      }
+      return api.downloadDesktopUpdate().then((ok: boolean) => {
+        api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+          if (update !== undefined) {
+            this.update = update;
+          }
+        }).catch(() => {
+        });
+        return ok;
+      });
+    };
+    h.installDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve('error');
+      }
+      return api.installDesktopUpdate();
+    };
+    this.handlersObject = h;
+    return h;
+  }
+
+  /** Every pairing this phone holds, for the Settings root. */
+  private reloadPairings(): Promise<Pairing[]> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return Promise.resolve(this.pairings);
+    }
+    const store = new PairingStore();
+    return store.loadAll(context as common.Context).then((rows: Pairing[]) => {
+      this.pairings = rows;
+      return rows;
+    });
+  }
+
+  private createProviderAsync(name: string, type: string, apiKey: string, baseURL: string): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    return api.addProvider(name, type, apiKey, baseURL).then((ok: boolean) => {
+      if (ok) {
+        api.providers().then((rows: ProviderConfig[]) => {
+          this.providers = rows;
+        }).catch(() => {
+        });
+      }
+      return ok;
+    });
+  }
+
+  private deleteProviderAsync(id: string): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    return api.deleteProvider(id).then((ok: boolean) => {
+      if (ok) {
+        this.providers = this.providers.filter((p: ProviderConfig) => p.id !== id);
+      }
+      return ok;
+    });
+  }
+
+  private updateProviderAsync(id: string, patch: Record<string, Object>): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    return api.updateProvider(id, patch).then((ok: boolean) => {
+      if (ok) {
+        api.providers().then((rows: ProviderConfig[]) => {
+          this.providers = rows;
+        }).catch(() => {
+        });
+      }
+      return ok;
+    });
+  }
+
+  private saveProviderModelsAsync(id: string, modelIds: string[], available?: Record<string, Object>[]): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    const call = available !== undefined
+      ? api.saveProviderModelsWithAvailable(id, modelIds, available)
+      : api.setProviderModels(id, modelIds);
+    return call.then((ok: boolean) => {
+      if (ok) {
+        api.providers().then((rows: ProviderConfig[]) => {
+          this.providers = rows;
+        }).catch(() => {
+        });
+      }
+      return ok;
+    });
+  }
+
+  /** Applies an already-saved skill toggle to the loaded list. */
+  private applySkillEnabled(id: string, enabled: boolean): void {
+    const updated: SkillInfo[] = [];
+    for (const s of this.skills) {
+      if (s.id === id) {
+        const copy = new SkillInfo();
+        copy.id = s.id;
+        copy.name = s.name;
+        copy.description = s.description;
+        copy.enabled = enabled;
+        copy.source = s.source;
+        updated.push(copy);
+      } else {
+        updated.push(s);
+      }
+    }
+    this.skills = updated;
   }
 
   /** The context-window usage for the open thread. */
@@ -1906,11 +2294,17 @@ export struct AppShell {
     return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
   }
 
+  /** A font size scaled by Settings → Appearance → Text Size (Standard is 1x). */
+  private fs(size: number): number {
+    return Math.round(size * SettingsStore.textSizeScale() * 10) / 10;
+  }
+
+  /** Dark mode: the saved Appearance choice (System / Light / Dark) applied
+   *  over the device's colour mode. Reads `themeMode` so a change in Settings
+   *  repaints this screen too. */
   private dark(): boolean {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return false;
-    }
-    return context.resourceManager.getConfigurationSync().colorMode === 0;
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    const mode = this.themeMode;
+    return mode === 'dark' ? true : (mode === 'light' ? false : systemDark(context));
   }
 }

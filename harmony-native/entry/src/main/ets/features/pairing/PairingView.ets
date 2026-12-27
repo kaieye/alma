@@ -5,6 +5,7 @@ import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { PairingLink } from './PairingLink';
 import { PairingStrings } from './PairingStrings';
 import { Palette, Tokens } from '../../design/Tokens';
+import { SettingsStore } from '../settings/SettingsStore';
 import { Logger } from '../../platform/Logger';
 
 /**
@@ -41,6 +42,8 @@ function preferChinese(): boolean {
  */
 @Component
 export struct PairingView {
+  /** Mirrored from SettingsStore by the shell so a theme change repaints this screen. */
+  themeMode: string = 'system';
   /** Set when opened from Settings to add another host: shows a close button. */
   onDone: (() => void) | undefined = undefined;
   /** Called with a parsed link; the shell owns what happens next. */
@@ -317,8 +320,17 @@ export struct PairingView {
    * Dark mode from the host context, which can be absent while the page is
    * being torn down; a light page is the safe answer then.
    */
+  /** Dark mode: the saved Appearance choice (System / Light / Dark) applied
+   *  over the device's colour mode. */
   private dark(): boolean {
     const context = this.getUIContext().getHostContext();
+    const mode = this.themeMode;
+    if (mode === 'dark') {
+      return true;
+    }
+    if (mode === 'light') {
+      return false;
+    }
     if (context === undefined) {
       return false;
     }

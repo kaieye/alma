@@ -1,15 +1,65 @@
+import { common } from '@kit.AbilityKit';
 import { Pairing } from '../pairing/Pairing';
-import { ProviderConfig, SkillInfo, ProviderModelRow } from '../../core/networking/AlmaApi';
-import { Palette, Tokens } from '../../design/Tokens';
+import { ProvidersPage, ProviderDetailPage } from './ProvidersPages';
+import { AppearanceTextSizePicker, AppearanceThemePicker } from './AppearanceControls';
+import { BackgroundModelPage, CodingAgentsPage, FeaturesPage, RecentlyDeletedPage, SkillsPage } from './SettingsSubPages';
+import { ConnectionLogPage } from './ConnectionLogPage';
+import { TerminalFontPage, TerminalSchemePage, TerminalTextSizeRow } from './TerminalPages';
+import { SettingsHandlers } from './SettingsHandlers';
+import { SettingsStore } from './SettingsStore';
+import {
+  SettingsRow,
+  SettingsSectionFooter,
+  SettingsSectionHeader,
+  SettingsStyle,
+  SettingsToggleRow,
+  systemDark
+} from './SettingsTheme';
+import { AppSettings, BackgroundModelInfo, BackgroundModelKind, DesktopUpdate, Feature, ModelLike } from '../../core/settings/AppSettings';
+import { TerminalFont, TerminalSchemeStore } from '../../design/TerminalPrefs';
+import { ModelInfo, ProviderConfig, SkillInfo } from '../../core/networking/AlmaApi';
+import { ConnectionLog } from '../../core/logging/ConnectionLog';
+import { Tokens } from '../../design/Tokens';
+import { SpeechPrefs } from '../../platform/Speech';
 
 /**
- * Settings: the paired hosts, and forgetting one.
+ * The Settings navigation stack, as the other clients name their pages
+ * (Android's `SettingsPage`: "terminal.font", "connection.log" ...). The root
+ * shows the grouped list; a pushed page replaces it and Back pops to the root.
+ */
+export class SettingsPage {
+  static readonly ROOT: string = '';
+  static readonly FONT: string = 'terminal.font';
+  static readonly SCHEME: string = 'terminal.scheme';
+  static readonly LOG: string = 'connection.log';
+  static readonly FEATURES: string = 'features';
+  static readonly AGENTS: string = 'coding.agents';
+  static readonly SKILLS: string = 'skills';
+  static readonly PROVIDERS: string = 'providers';
+  static readonly PROVIDER_DETAIL: string = 'provider.';
+  static readonly TRASH: string = 'trash';
+  static readonly MODEL_TOOL: string = 'model.tool';
+  static readonly MODEL_TRANSLATION: string = 'model.translation';
+
+  static model(kind: BackgroundModelKind): string {
+    return kind === BackgroundModelKind.Tool ? SettingsPage.MODEL_TOOL : SettingsPage.MODEL_TRANSLATION;
+  }
+
+  static modelKind(path: string): BackgroundModelKind {
+    return path === SettingsPage.MODEL_TRANSLATION ? BackgroundModelKind.Translation : BackgroundModelKind.Tool;
+  }
+}
+
+/**
+ * Settings: the categorized list from iOS's `SettingsView.swift` and
+ * Android's `SettingsView.kt`, plus its pushed pages (Providers, Skills,
+ * Coding Agents, Terminal Font / Color Scheme, Features to Show, Connection
+ * log, Recently Deleted, background models).
  *
- * Behaviour reference: `ios-native/Alma/Settings/SettingsView.swift` and
- * `android-native/.../settings/SettingsView.kt` (the Device section and the
- * Forget confirmation). The full settings surface — providers, agents,
- * skills, appearance — lands with those features; this is the host list the
- * pairing screen feeds.
+ * The phone's own choices (theme, Text Size, terminal font/scheme/size) are
+ * stored locally via `SettingsStore`; everything about the computer (host
+ * theme, hidden features, background models, providers, skills, agents) is
+ * read and written through the shell's `SettingsHandlers`.
  */
 @Component
 export struct SettingsView {
@@ -27,560 +77,769 @@ export struct SettingsView {
   hostLabel: string = '';
   /** The AI providers configured on the host. */
   providers: ProviderConfig[] = [];
-  /** Toggles one provider's enabled flag on the host. */
-  onToggleProvider: ((id: string, enabled: boolean) => void) | undefined = undefined;
-  /** Deletes one provider on the host. */
-  onDeleteProvider: ((id: string) => void) | undefined = undefined;
-  /** Adds one provider on the host: name, type, optional key and base URL. */
-  onAddProvider: ((name: string, type: string, apiKey: string, baseURL: string) => void) | undefined = undefined;
-  /** Sets one provider's API key. */
-  onSetProviderKey: ((id: string, apiKey: string) => void) | undefined = undefined;
-  /** Loads one provider's models. */
-  onLoadProviderModels: ((id: string) => Promise<ProviderModelRow[]>) | undefined = undefined;
-  /** Saves one provider's enabled model ids. */
-  onSetProviderModels: ((id: string, modelIds: string[]) => void) | undefined = undefined;
-
-  @State private addingProvider: boolean = false;
-  @State private newName: string = '';
-  @State private newType: string = '';
-  @State private newKey: string = '';
-  @State private newBaseURL: string = '';
-  /** The API key dialog: which provider and the draft key. */
-  @State private keyProvider: ProviderConfig | undefined = undefined;
-  @State private keyDraft: string = '';
-  @State private keyOpen: boolean = false;
-  /** The model list sheet: which provider and its rows. */
-  @State private modelsProvider: ProviderConfig | undefined = undefined;
-  @State private models: ProviderModelRow[] = [];
-  @State private modelsOpen: boolean = false;
   /** The skills the host has loaded. */
   skills: SkillInfo[] = [];
-  /** Toggles one skill's enabled flag on the host. */
-  onToggleSkill: ((id: string, enabled: boolean) => void) | undefined = undefined;
-  /** Settings › General › "Auto-approve all tool requests" on the host. */
+  /** The models the host offers (`GET /api/models`). */
+  models: ModelInfo[] = [];
+  /** The host's settings document (`GET /api/settings`). */
+  @Prop @Watch('onSettingsChanged') settings: AppSettings = new AppSettings();
+  /** Whether `settings` was actually loaded from the host. */
+  @Prop settingsKnown: boolean = false;
+  /** The computer's update state, when known. */
+  @Prop update: DesktopUpdate | undefined = undefined;
+  /** Everything the pages ask the shell to do. */
+  handlers: SettingsHandlers = new SettingsHandlers();
+  /** Settings › Security › "Auto-approve all tool requests" on the host. */
   autoApproveToolRequests: boolean = false;
-  /** Sets `security.autoApproveToolRequests` on the host. */
   onSetAutoApproveToolRequests: ((on: boolean) => void) | undefined = undefined;
+
+  /** The pushed page path (SettingsPage.*), or '' for the root. */
+  @State private path: string = SettingsPage.ROOT;
+  /** The provider whose detail page is open. */
+  @State private openProviderId: string = '';
+  /** Host theme (general.theme) shown while the PUT is in flight. */
+  @State private hostTheme: string = 'system';
+  /** Local theme (appearance) and text size. */
+  @State private themeMode: string = 'system';
+  @State private textSizeKey: string = 'standard';
+  /** Local terminal preference revision, to re-read the pickers. */
+  @State private terminalRevision: number = 0;
+  /** The selected colour scheme's Settings-row title. */
+  @State private schemeTitle: string = 'Same as Computer';
+  @State private fontTitle: string = 'JetBrains Mono';
+
+  // --- forget confirmation dialog state --------------------------------
+  @State private forgetTarget: Pairing | undefined = undefined;
+  /** Voice prefs (read replies aloud / dictation), mirrored for the toggles. */
+  @State private readReplies: boolean = SpeechPrefs.readReplies;
+  @State private dictationEnabled: boolean = SpeechPrefs.dictationEnabled;
+
+  private appearanceUnsub: (() => void) | undefined = undefined;
+
+  aboutToAppear(): void {
+    this.themeMode = SettingsStore.themeMode();
+    this.textSizeKey = SettingsStore.textSizeKey();
+    this.hostTheme = this.settingsKnown ? this.settings.theme : 'system';
+    this.refreshTerminalTitles();
+    this.appearanceUnsub = SettingsStore.onChange(() => {
+      this.themeMode = SettingsStore.themeMode();
+      this.textSizeKey = SettingsStore.textSizeKey();
+      this.refreshTerminalTitles();
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.appearanceUnsub?.();
+    this.appearanceUnsub = undefined;
+  }
+
+  /** The shell loaded or saved the settings document: keep the host-theme row
+   *  in step with it. */
+  onSettingsChanged(): void {
+    if (this.settingsKnown) {
+      this.hostTheme = this.settings.theme;
+    }
+  }
+
+  /** Re-read the local terminal picks after a push changed them. */
+  private refreshTerminalTitles(): void {
+    const choice = SettingsStore.terminalSchemeChoice();
+    this.schemeTitle = TerminalSchemeStore.title(choice);
+    this.fontTitle = TerminalFont.title(SettingsStore.terminalFontKey());
+  }
 
   build() {
     Column() {
+      if (this.path === SettingsPage.FONT) {
+        TerminalFontPage({
+          revision: this.terminalRevision,
+          onBack: () => {
+            this.refreshTerminalTitles();
+            this.terminalRevision++;
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else if (this.path === SettingsPage.SCHEME) {
+        TerminalSchemePage({
+          revision: this.terminalRevision,
+          onBack: () => {
+            this.refreshTerminalTitles();
+            this.terminalRevision++;
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else if (this.path === SettingsPage.LOG) {
+        ConnectionLogPage({
+          dark: this.dark(),
+          header: this.logHeader(),
+          onBack: () => {
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else if (this.path === SettingsPage.FEATURES) {
+        FeaturesPage({
+          dark: this.dark(),
+          handlers: this.handlers,
+          initial: this.settings,
+          onBack: () => {
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else if (this.path === SettingsPage.AGENTS) {
+        CodingAgentsPage({
+          dark: this.dark(),
+          handlers: this.handlers,
+          onBack: () => {
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else if (this.path === SettingsPage.SKILLS) {
+        SkillsPage({
+          dark: this.dark(),
+          handlers: this.handlers,
+          initialSettings: this.settings,
+          onBack: () => {
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else if (this.path === SettingsPage.PROVIDERS) {
+        ProvidersPage({
+          dark: this.dark(),
+          handlers: this.handlers,
+          initial: this.providers,
+          onBack: () => {
+            this.path = SettingsPage.ROOT;
+          },
+          onOpenProvider: (provider: ProviderConfig) => {
+            this.openProviderId = provider.id;
+            this.path = SettingsPage.PROVIDER_DETAIL + provider.id;
+          }
+        })
+      } else if (this.path.startsWith(SettingsPage.PROVIDER_DETAIL)) {
+        ProviderDetailPage({
+          dark: this.dark(),
+          provider: this.providerById(this.openProviderId),
+          handlers: this.handlers,
+          onBack: () => {
+            this.path = SettingsPage.PROVIDERS;
+          },
+          onDeleted: () => {
+            this.openProviderId = '';
+          }
+        })
+      } else if (this.path === SettingsPage.TRASH) {
+        RecentlyDeletedPage({
+          dark: this.dark(),
+          handlers: this.handlers,
+          onBack: () => {
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else if (this.path === SettingsPage.MODEL_TOOL || this.path === SettingsPage.MODEL_TRANSLATION) {
+        BackgroundModelPage({
+          dark: this.dark(),
+          kind: SettingsPage.modelKind(this.path),
+          models: this.models,
+          handlers: this.handlers,
+          initialSettings: this.settings,
+          onBack: () => {
+            this.path = SettingsPage.ROOT;
+          }
+        })
+      } else {
+        this.rootPage()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(SettingsStyle.bg(this.dark()))
+  }
+
+  // ------------------------------------------------------------------ root
+
+  @Builder
+  private rootPage() {
+    Column() {
       Row({ space: 8 }) {
         Button('‹')
-          .fontSize(22)
+          .fontSize(SettingsStyle.text(22))
           .width(36)
           .height(36)
           .borderRadius(18)
-          .fontColor(this.fg())
+          .fontColor(SettingsStyle.fg(this.dark()))
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.onClose?.();
           })
         Text('Settings')
-          .fontSize(Tokens.textBody)
+          .fontSize(SettingsStyle.text(Tokens.textBody))
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.fg())
+          .fontColor(SettingsStyle.fg(this.dark()))
           .layoutWeight(1)
+        Button('Done')
+          .fontSize(SettingsStyle.text(Tokens.textBody))
+          .fontColor(SettingsStyle.accent(this.dark()))
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.onClose?.();
+          })
       }
       .width('100%')
       .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
 
-      Row() {
-        Text('Providers')
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .layoutWeight(1)
-        Button('+ Add')
-          .fontSize(Tokens.textCaption)
-          .height(28)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.addingProvider = true;
-          })
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: 4 })
-
-      if (this.addingProvider) {
-        Column({ space: 8 }) {
-          TextInput({ placeholder: 'Name', text: this.newName })
-            .width('100%')
-            .height(40)
-            .borderRadius(10)
-            .backgroundColor(this.inputColor())
-            .fontColor(this.fg())
-            .onChange((v: string) => {
-              this.newName = v;
-            })
-          TextInput({ placeholder: 'Type (openai, anthropic, ...)', text: this.newType })
-            .width('100%')
-            .height(40)
-            .borderRadius(10)
-            .backgroundColor(this.inputColor())
-            .fontColor(this.fg())
-            .onChange((v: string) => {
-              this.newType = v;
-            })
-          TextInput({ placeholder: 'API key (optional)', text: this.newKey })
-            .width('100%')
-            .height(40)
-            .borderRadius(10)
-            .backgroundColor(this.inputColor())
-            .fontColor(this.fg())
-            .type(InputType.Password)
-            .onChange((v: string) => {
-              this.newKey = v;
-            })
-          TextInput({ placeholder: 'Base URL (optional)', text: this.newBaseURL })
-            .width('100%')
-            .height(40)
-            .borderRadius(10)
-            .backgroundColor(this.inputColor())
-            .fontColor(this.fg())
-            .onChange((v: string) => {
-              this.newBaseURL = v;
-            })
-          Row() {
-            Blank()
-            Button('Cancel')
-              .fontSize(Tokens.textBody)
-              .fontColor(this.secondary())
-              .backgroundColor(Color.Transparent)
-              .onClick(() => {
-                this.addingProvider = false;
-              })
-            Button('Add')
-              .fontSize(Tokens.textBody)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
-              .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-              .borderRadius(10)
-              .margin({ left: Tokens.spaceSm })
-              .enabled(this.newName.trim().length > 0 && this.newType.trim().length > 0)
-              .onClick(() => {
-                this.onAddProvider?.(this.newName.trim(), this.newType.trim(), this.newKey.trim(), this.newBaseURL.trim());
-                this.addingProvider = false;
-                this.newName = '';
-                this.newType = '';
-                this.newKey = '';
-                this.newBaseURL = '';
-              })
-          }
-          .width('100%')
-        }
-        .width('100%')
-        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 4, bottom: 8 })
-      }
-
-      if (this.providers.length > 0) {
-        ForEach(this.providers, (provider: ProviderConfig) => {
-          Row({ space: 8 }) {
-            Column({ space: 2 }) {
-              Text(provider.name)
-                .fontSize(Tokens.textBody)
-                .fontColor(this.fg())
-              Text(`${provider.type} · ${provider.modelCount} models${provider.hasKey ? '' : ' · no key'}`)
-                .fontSize(Tokens.textCaption)
-                .fontColor(this.secondary())
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Button(provider.enabled ? 'On' : 'Off')
-              .fontSize(Tokens.textCaption)
-              .height(26)
-              .borderRadius(8)
-              .fontColor(this.secondary())
-              .backgroundColor(Color.Transparent)
-              .onClick(() => {
-                this.onToggleProvider?.(provider.id, !provider.enabled);
-              })
-          }
-          .width('100%')
-          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 8, bottom: 8 })
-          .onClick(() => {
-            this.providerActions(provider);
-          })
-          .gesture(LongPressGesture().onAction(() => {
-            this.confirmDeleteProvider(provider);
-          }))
-        }, (provider: ProviderConfig) => provider.id)
-      }
-
-      if (this.skills.length > 0) {
-        Row() {
-          Text('Skills')
-            .fontSize(Tokens.textCaption)
-            .fontColor(this.secondary())
-            .layoutWeight(1)
-        }
-        .width('100%')
-        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
-        ForEach(this.skills, (skill: SkillInfo) => {
-          Row({ space: 8 }) {
-            Column({ space: 2 }) {
-              Text(skill.name)
-                .fontSize(Tokens.textBody)
-                .fontColor(this.fg())
-              Text(skill.description.length > 0 ? skill.description : skill.source)
-                .fontSize(Tokens.textCaption)
-                .fontColor(this.secondary())
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-            Button(skill.enabled ? 'On' : 'Off')
-              .fontSize(Tokens.textCaption)
-              .height(26)
-              .borderRadius(8)
-              .fontColor(this.secondary())
-              .backgroundColor(Color.Transparent)
-              .onClick(() => {
-                this.onToggleSkill?.(skill.id, !skill.enabled);
-              })
-          }
-          .width('100%')
-          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 8, bottom: 8 })
-        }, (skill: SkillInfo) => skill.id)
-      }
-
-      // Security: the same auto-approve switch the Mac's Settings › General
-      // has (`security.autoApproveToolRequests`); turning it on makes every
-      // later tool run without a card.
-      Row() {
-        Text('Security')
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text('Auto-approve all tool requests')
-            .fontSize(Tokens.textBody)
-            .fontColor(this.fg())
-          Text('Run every tool without asking from now on')
-            .fontSize(Tokens.textCaption)
-            .fontColor(this.secondary())
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.autoApproveToolRequests })
-          .selectedColor(this.dark() ? Palette.primaryDark : Palette.primary)
-          .onChange((isOn: boolean) => {
-            if (isOn !== this.autoApproveToolRequests) {
-              this.onSetAutoApproveToolRequests?.(isOn);
-            }
-          })
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
-
-      // Connection: what the host is, as the other clients show it in
-      // Settings → Connection.
-      Row() {
-        Text('Connection')
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .layoutWeight(1)
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text(this.hostLabel.length > 0 ? this.hostLabel : 'No host')
-            .fontSize(Tokens.textBody)
-            .fontColor(this.fg())
-          Text(this.connLabel())
-            .fontSize(Tokens.textCaption)
-            .fontColor(this.secondary())
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
-
-      Row() {
-        Text('Your devices')
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .layoutWeight(1)
-        // The same "Add a Device" entry the other clients put in Settings.
-        Button('Add a Device')
-          .fontSize(Tokens.textCaption)
-          .height(28)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.onAddDevice?.();
-          })
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: 4 })
-
       List() {
-        ForEach(this.pairings, (pairing: Pairing) => {
+        // --- Your devices / Your Device --------------------------------
+        ListItemGroup({ header: this.header(this.pairings.length > 1 ? 'Your Devices' : 'Your Device') }) {
+          ForEach(this.pairings, (pairing: Pairing) => {
+            ListItem() {
+              Row({ space: 8 }) {
+                Column({ space: 2 }) {
+                  Text(pairing.title())
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.fg(this.dark()))
+                    .maxLines(1)
+                  Text(pairing.id === this.activeId ? this.connLabel() : this.pairedLabel(pairing))
+                    .fontSize(SettingsStyle.text(Tokens.textCaption))
+                    .fontColor(SettingsStyle.secondary(this.dark()))
+                    .maxLines(1)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+                if (pairing.id === this.activeId) {
+                  Text('✓')
+                    .fontSize(SettingsStyle.text(15))
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(SettingsStyle.accent(this.dark()))
+                }
+                Button('Forget')
+                  .fontSize(SettingsStyle.text(Tokens.textCaption))
+                  .height(30)
+                  .borderRadius(8)
+                  .fontColor(SettingsStyle.danger(this.dark()))
+                  .backgroundColor(Color.Transparent)
+                  .onClick(() => {
+                    this.confirmForget(pairing);
+                  })
+              }
+              .width('100%')
+              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+            }
+          }, (pairing: Pairing) => pairing.id)
           ListItem() {
-            Row() {
-              Column({ space: 2 }) {
-                Text(pairing.title())
-                  .fontSize(Tokens.textBody)
-                  .fontColor(this.fg())
-                Text(pairing.link.e2e ? 'End-to-end encrypted' : 'Not end-to-end encrypted')
-                  .fontSize(Tokens.textCaption)
-                  .fontColor(this.secondary())
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-
-              if (pairing.id === this.activeId) {
-                Text('In use')
-                  .fontSize(Tokens.textCaption)
-                  .fontColor(this.secondary())
-              }
-              Button('Forget')
-                .fontSize(Tokens.textCaption)
-                .height(30)
-                .borderRadius(8)
-                .fontColor(this.danger())
-                .backgroundColor(Color.Transparent)
-                .onClick(() => {
-                  this.confirmForget(pairing);
-                })
+            Row({ space: 8 }) {
+              Text('+ Add a Device')
+                .fontSize(SettingsStyle.text(Tokens.textBody))
+                .fontColor(SettingsStyle.accent(this.dark()))
+              Blank()
             }
             .width('100%')
-            .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: 12, bottom: 12 })
+            .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+            .onClick(() => {
+              this.onAddDevice?.();
+            })
           }
-        }, (pairing: Pairing) => pairing.id)
+        }
+        if (this.pairings.length > 1) {
+          ListItem() {
+            SettingsSectionFooter({
+              text: 'Alma shows one device at a time; notifications arrive from all of them; tapping one opens its device.',
+              dark: this.dark()
+            })
+          }
+        }
+
+        // --- Connection -------------------------------------------------
+        if (this.activeId !== undefined) {
+          ListItemGroup({ header: this.header(this.pairings.length > 1 ? this.hostLabel : 'Connection') }) {
+            ListItem() {
+              this.labelled('Host', this.hostLabel)
+            }
+            ListItem() {
+              this.labelled('Encryption', this.e2e() ? 'End-to-end' : 'Transport only')
+            }
+            ListItem() {
+              this.labelled('Paired', this.pairedDate())
+            }
+            if (this.update !== undefined && this.update.current !== undefined) {
+              ListItem() {
+                this.labelled('Alma on the Computer', this.update.current ?? '')
+              }
+            }
+            if (this.update !== undefined && this.update.ready()) {
+              ListItem() {
+                Row() {
+                  Text('Restart to Update')
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.accent(this.dark()))
+                  Blank()
+                  Text(this.update.version ?? '')
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.secondary(this.dark()))
+                }
+                .width('100%')
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+                .onClick(() => {
+                  this.installUpdate();
+                })
+              }
+            } else if (this.update !== undefined && this.update.available()) {
+              ListItem() {
+                Row() {
+                  Text('Download Update')
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.accent(this.dark()))
+                  Blank()
+                  Text(this.update.version ?? '')
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.secondary(this.dark()))
+                }
+                .width('100%')
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+                .onClick(() => {
+                  this.downloadUpdate();
+                })
+              }
+            } else if (this.update !== undefined && this.update.downloading()) {
+              ListItem() {
+                Row() {
+                  Text('Downloading Update')
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.fg(this.dark()))
+                  Blank()
+                  Text(this.update.percent !== undefined ? `${Math.floor(this.update.percent ?? 0)}%` : '')
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.secondary(this.dark()))
+                }
+                .width('100%')
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+              }
+            } else if (this.update !== undefined && this.update.canCheck()) {
+              ListItem() {
+                Row() {
+                  Text('Check for Updates')
+                    .fontSize(SettingsStyle.text(Tokens.textBody))
+                    .fontColor(SettingsStyle.accent(this.dark()))
+                  Blank()
+                  if (this.update.checking()) {
+                    LoadingProgress()
+                      .width(16)
+                      .height(16)
+                  } else if (this.update.upToDate()) {
+                    Text('Up to date')
+                      .fontSize(SettingsStyle.text(Tokens.textBody))
+                      .fontColor(SettingsStyle.secondary(this.dark()))
+                  }
+                }
+                .width('100%')
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+                .onClick(() => {
+                  this.checkUpdate();
+                })
+              }
+            }
+            ListItem() {
+              Row() {
+                Text('Forget This Device')
+                  .fontSize(SettingsStyle.text(Tokens.textBody))
+                  .fontColor(SettingsStyle.danger(this.dark()))
+              }
+              .width('100%')
+              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+              .onClick(() => {
+                const active = this.activePairing();
+                if (active !== undefined) {
+                  this.confirmForget(active);
+                }
+              })
+            }
+          }
+        }
+
+        // --- Features to Show / Providers / Coding Agents / Tool Model ---
+        ListItemGroup({ header: this.header('') }) {
+          ListItem() {
+            SettingsRow({
+              title: 'Features to Show',
+              value: this.settingsKnown ? Feature.summary(this.settings.hiddenFeatures) : '',
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.FEATURES;
+              }
+            })
+          }
+          ListItem() {
+            SettingsRow({
+              title: 'Providers',
+              value: `${this.models.length} models`,
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.PROVIDERS;
+              }
+            })
+          }
+          ListItem() {
+            SettingsRow({
+              title: 'Coding Agents',
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.AGENTS;
+              }
+            })
+          }
+          ListItem() {
+            SettingsRow({
+              title: BackgroundModelInfo.of(BackgroundModelKind.Tool).title,
+              value: BackgroundModelInfo.value(BackgroundModelKind.Tool, this.settings, this.modelLikes()),
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.MODEL_TOOL;
+              }
+            })
+          }
+          ListItem() {
+            SettingsRow({
+              title: 'Skills',
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.SKILLS;
+              }
+            })
+          }
+          ListItem() {
+            SettingsRow({
+              title: 'Recently Deleted',
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.TRASH;
+              }
+            })
+          }
+        }
+
+        // --- Appearance ------------------------------------------------
+        ListItemGroup({ header: this.header('Appearance') }) {
+          ListItem() {
+            AppearanceThemePicker({
+              dark: this.dark(),
+              mode: this.themeMode,
+              onPick: (mode: string) => {
+                this.pickTheme(mode);
+              }
+            })
+          }
+          ListItem() {
+            Column({ space: 4 }) {
+              Text('Text Size')
+                .fontSize(SettingsStyle.text(Tokens.textBody))
+                .fontColor(SettingsStyle.fg(this.dark()))
+                .width('100%')
+              AppearanceTextSizePicker({
+                dark: this.dark(),
+                selected: this.textSizeKey,
+                onPick: (key: string) => {
+                  this.pickTextSize(key);
+                }
+              })
+            }
+          }
+          ListItem() {
+            SettingsRow({
+              title: 'Theme on Computer',
+              subtitle: 'The host\'s own general.theme (system, light or dark)',
+              value: HostThemeTitle.of(this.hostTheme),
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                const next = HostThemeTitle.next(this.hostTheme);
+                this.pickHostTheme(next);
+              }
+            })
+          }
+        }
+
+        // --- Terminal --------------------------------------------------
+        ListItemGroup({ header: this.header('Terminal') }) {
+          ListItem() {
+            SettingsRow({
+              title: 'Font',
+              value: this.fontTitle,
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.FONT;
+              }
+            })
+          }
+          ListItem() {
+            SettingsRow({
+              title: 'Color scheme',
+              value: this.schemeTitle,
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.SCHEME;
+              }
+            })
+          }
+          ListItem() {
+            TerminalTextSizeRow({
+              dark: this.dark()
+            })
+          }
+        }
+        ListItem() {
+          SettingsSectionFooter({
+            text: 'Type a whole line on the phone and send it with Return, for slow connections. Off, every key goes to the computer as you press it, for programs like vim.',
+            dark: this.dark()
+          })
+        }
+
+        // --- About -----------------------------------------------------
+        ListItemGroup({ header: this.header('About') }) {
+          ListItem() {
+            this.labelled('Version', AppVersion.display())
+          }
+          ListItem() {
+            SettingsRow({
+              title: 'Connection log',
+              showChevron: true,
+              dark: this.dark(),
+              onTap: () => {
+                this.path = SettingsPage.LOG;
+              }
+            })
+          }
+        }
+
+        // --- Voice -------------------------------------------------------
+        ListItemGroup({ header: this.header('Voice') }) {
+          ListItem() {
+            SettingsToggleRow({
+              title: "Read Alma's replies aloud",
+              subtitle: 'When a turn finishes, read the reply out loud (Core Speech Kit).',
+              checked: this.readReplies,
+              dark: this.dark(),
+              onToggle: (on: boolean) => {
+                this.readReplies = on;
+                SpeechPrefs.readReplies = on;
+              }
+            })
+          }
+          ListItem() {
+            SettingsToggleRow({
+              title: 'Dictation',
+              subtitle: 'The composer microphone button fills the box with what you say.',
+              checked: this.dictationEnabled,
+              dark: this.dark(),
+              onToggle: (on: boolean) => {
+                this.dictationEnabled = on;
+                SpeechPrefs.dictationEnabled = on;
+              }
+            })
+          }
+        }
+        ListItem() {
+          SettingsSectionFooter({
+            text: "On, her reply to each message you send is read out. Her speaker reads any reply.",
+            dark: this.dark()
+          })
+        }
+        // --- Security ----------------------------------------------------
+        ListItemGroup({ header: this.header('Security') }) {
+          ListItem() {
+            SettingsToggleRow({
+              title: 'Auto-approve all tool requests',
+              subtitle: 'Run every tool without asking from now on (host setting).',
+              checked: this.autoApproveToolRequests,
+              dark: this.dark(),
+              onToggle: (on: boolean) => {
+                this.onSetAutoApproveToolRequests?.(on);
+              }
+            })
+          }
+        }
+
+        // --- About footer ----------------------------------------------
+        ListItem() {
+          Text('Alma for HarmonyOS')
+            .fontSize(SettingsStyle.text(Tokens.textCaption))
+            .fontColor(SettingsStyle.secondary(this.dark()))
+            .width('100%')
+            .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: Tokens.spaceMd, bottom: Tokens.spaceMd })
+        }
       }
       .width('100%')
       .layoutWeight(1)
-      .divider({ strokeWidth: 0.5, color: this.dark() ? Palette.borderDark : Palette.border })
-
-      // About: what this build is.
-      Text('Alma for HarmonyOS')
-        .fontSize(Tokens.textCaption)
-        .fontColor(this.secondary())
-        .width('100%')
-        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceMd })
+      .divider({ strokeWidth: 0.5, color: SettingsStyle.border(this.dark()) })
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
-    .bindContentCover(this.keyOpen, this.keySheet(), { modalTransition: ModalTransition.DEFAULT })
-    .bindContentCover(this.modelsOpen, this.modelsSheet(), { modalTransition: ModalTransition.DEFAULT })
   }
 
-  /** Tap a provider: set its key or pick its models. */
-  private providerActions(provider: ProviderConfig): void {
-    this.getUIContext().showActionSheet({
-      title: provider.name,
-      message: 'Choose an action',
-      autoCancel: true,
-      confirm: {
-        value: 'Cancel',
-        action: () => {
-        }
-      },
-      sheets: [
-        {
-          title: 'Set API key',
-          action: () => {
-            this.keyProvider = provider;
-            this.keyDraft = '';
-            this.keyOpen = true;
-          }
-        },
-        {
-          title: 'Models',
-          action: () => {
-            this.openModels(provider);
-          }
-        }
-      ]
-    });
+  @Builder
+  private header(title: string) {
+    if (title.length > 0) {
+      SettingsSectionHeader({
+        title: title,
+        dark: this.dark()
+      })
+    } else {
+      Row()
+        .width('100%')
+        .height(4)
+    }
   }
 
-  /** Opens the model list for one provider. */
-  private openModels(provider: ProviderConfig): void {
-    const load = this.onLoadProviderModels;
-    if (load === undefined) {
+  @Builder
+  private labelled(title: string, value: string) {
+    Row({ space: 8 }) {
+      Text(title)
+        .fontSize(SettingsStyle.text(Tokens.textBody))
+        .fontColor(SettingsStyle.fg(this.dark()))
+        .layoutWeight(1)
+      Text(value)
+        .fontSize(SettingsStyle.text(Tokens.textBody))
+        .fontColor(SettingsStyle.secondary(this.dark()))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+    .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+  }
+
+  // ------------------------------------------------------------ actions
+
+  private pickTheme(mode: string): void {
+    this.themeMode = mode;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      SettingsStore.setTheme(context as common.Context, mode);
+    }
+  }
+
+  private pickTextSize(key: string): void {
+    this.textSizeKey = key;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      SettingsStore.setTextSize(context as common.Context, key);
+    }
+  }
+
+  private pickHostTheme(theme: string): void {
+    const save = this.handlers.saveSettings;
+    if (save === undefined) {
       return;
     }
-    this.modelsProvider = provider;
-    this.models = [];
-    load(provider.id)
-      .then((rows: ProviderModelRow[]) => {
-        this.models = rows;
-        this.modelsOpen = true;
+    const before = this.hostTheme;
+    this.hostTheme = theme;
+    const patch: Record<string, Object> = {};
+    const general: Record<string, Object> = {};
+    general['theme'] = theme;
+    patch['general'] = general;
+    save(patch)
+      .then((settings: AppSettings | undefined) => {
+        if (settings === undefined) {
+          this.hostTheme = before;
+          return;
+        }
+        this.hostTheme = settings.theme;
       })
       .catch(() => {
-        this.modelsOpen = true;
+        this.hostTheme = before;
       });
   }
 
-  /** Toggles one model and saves the provider's model list. */
-  private toggleModel(row: ProviderModelRow): void {
-    const provider = this.modelsProvider;
-    if (provider === undefined) {
+  private checkUpdate(): void {
+    const check = this.handlers.checkDesktopUpdate;
+    if (check === undefined) {
       return;
     }
-    const next: ProviderModelRow[] = [];
-    for (const m of this.models) {
-      const copy = new ProviderModelRow();
-      copy.id = m.id;
-      copy.name = m.name;
-      copy.isManual = m.isManual;
-      copy.enabled = m.id === row.id ? !m.enabled : m.enabled;
-      next.push(copy);
-    }
-    this.models = next;
-    const enabledIds: string[] = [];
-    for (const m of next) {
-      if (m.enabled) {
-        enabledIds.push(m.id);
-      }
-    }
-    this.onSetProviderModels?.(provider.id, enabledIds);
-  }
-
-  /** The models sheet: each model with its enabled state. */
-  @Builder
-  private modelsSheet() {
-    Column() {
-      Row({ space: 8 }) {
-        Text(`Models · ${this.modelsProvider?.name ?? ''}`)
-          .fontSize(Tokens.textTitle)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.fg())
-          .layoutWeight(1)
-        Button('Done')
-          .fontSize(Tokens.textBody)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.modelsOpen = false;
-          })
-      }
-      .width('100%')
-      .padding({ bottom: Tokens.spaceSm })
-      List() {
-        ForEach(this.models, (row: ProviderModelRow) => {
-          ListItem() {
-            Row({ space: 8 }) {
-              Text(row.name.length > 0 ? row.name : row.id)
-                .fontSize(Tokens.textBody)
-                .fontColor(this.fg())
-                .layoutWeight(1)
-              Button(row.enabled ? '✓' : '○')
-                .fontSize(Tokens.textBody)
-                .width(36)
-                .height(32)
-                .borderRadius(8)
-                .fontColor(row.enabled ? this.fg() : this.secondary())
-                .backgroundColor(Color.Transparent)
-                .onClick(() => {
-                  this.toggleModel(row);
-                })
-            }
-            .width('100%')
-            .padding({ top: 8, bottom: 8 })
-          }
-        }, (row: ProviderModelRow) => row.id)
-      }
-      .layoutWeight(1)
-      .width('100%')
-    }
-    .width('100%')
-    .height('100%')
-    .padding(Tokens.spaceMd)
-    .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
-  }
-
-  /** The API key sheet: a password field and Cancel/Save. */
-  @Builder
-  private keySheet() {
-    Column() {
-      Blank()
-      Column({ space: 12 }) {
-        Text(`API key for ${this.keyProvider?.name ?? ''}`)
-          .fontSize(Tokens.textTitle)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.fg())
-          .width('100%')
-        TextInput({ placeholder: 'Paste the key', text: this.keyDraft })
-          .width('100%')
-          .height(44)
-          .borderRadius(Tokens.radiusCard)
-          .backgroundColor(this.inputColor())
-          .fontColor(this.fg())
-          .type(InputType.Password)
-          .onChange((v: string) => {
-            this.keyDraft = v;
-          })
-        Row() {
-          Blank()
-          Button('Cancel')
-            .fontSize(Tokens.textBody)
-            .fontColor(this.secondary())
-            .backgroundColor(Color.Transparent)
-            .onClick(() => {
-              this.keyOpen = false;
-            })
-          Button('Save')
-            .fontSize(Tokens.textBody)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
-            .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-            .borderRadius(10)
-            .margin({ left: Tokens.spaceSm })
-            .enabled(this.keyDraft.trim().length > 0)
-            .onClick(() => {
-              const provider = this.keyProvider;
-              if (provider !== undefined) {
-                this.onSetProviderKey?.(provider.id, this.keyDraft.trim());
-              }
-              this.keyOpen = false;
-              this.keyProvider = undefined;
-              this.keyDraft = '';
-            })
-        }
-        .width('100%')
-      }
-      .width('100%')
-      .padding(Tokens.spaceLg)
-      .borderRadius({ topLeft: Tokens.radiusCard, topRight: Tokens.radiusCard })
-      .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  /** Long press a provider: confirm before deleting it. */
-  private confirmDeleteProvider(provider: ProviderConfig): void {
-    this.getUIContext().showAlertDialog({
-      title: `Delete ${provider.name}?`,
-      message: 'Its models will stop being available until you add it again.',
-      autoCancel: true,
-      primaryButton: {
-        value: 'Cancel',
-        action: () => {
-        }
-      },
-      secondaryButton: {
-        value: 'Delete',
-        action: () => {
-          this.onDeleteProvider?.(provider.id);
-        }
-      }
+    check().catch(() => {
+      // The shell refreshes `update` with whatever the host answered.
     });
   }
 
-  /** What the connection line says, as the other clients word it. */
+  private downloadUpdate(): void {
+    const download = this.handlers.downloadDesktopUpdate;
+    if (download === undefined) {
+      return;
+    }
+    download().catch(() => {
+    });
+  }
+
+  private installUpdate(): void {
+    const install = this.handlers.installDesktopUpdate;
+    if (install === undefined) {
+      return;
+    }
+    install().catch(() => {
+    });
+  }
+
+  private providerById(id: string): ProviderConfig {
+    for (const provider of this.providers) {
+      if (provider.id === id) {
+        return provider;
+      }
+    }
+    return new ProviderConfig();
+  }
+
+  private modelLikes(): ModelLike[] {
+    const out: ModelLike[] = [];
+    for (const model of this.models) {
+      out.push(new ModelLike(model.id, model.name.length > 0 ? model.name : model.id));
+    }
+    return out;
+  }
+
+  private activePairing(): Pairing | undefined {
+    for (const pairing of this.pairings) {
+      if (pairing.id === this.activeId) {
+        return pairing;
+      }
+    }
+    return undefined;
+  }
+
+  private e2e(): boolean {
+    const active = this.activePairing();
+    return active !== undefined && active.link.e2e;
+  }
+
+  private pairedLabel(pairing: Pairing): string {
+    if (pairing.id === this.activeId) {
+      return this.connLabel();
+    }
+    return `Paired ${this.pairedDate()}`;
+  }
+
+  private pairedDate(): string {
+    const active = this.activePairing();
+    if (active === undefined) {
+      return '';
+    }
+    const d = new Date(active.pairedAt);
+    return `${d.getFullYear()}-${SettingsView.pad(d.getMonth() + 1)}-${SettingsView.pad(d.getDate())}`;
+  }
+
+  private static pad(value: number): string {
+    return value < 10 ? `0${value}` : `${value}`;
+  }
+
+  /** The header line for the copied connection log: device · status · now. */
+  private logHeader(): string {
+    const status = this.connState === 'online' ? 'connected' : (this.connState === 'connecting' ? 'connecting' : (this.connState === 'offline' ? 'offline' : 'unpaired'));
+    return ConnectionLog.header('Alma HarmonyOS', status, Date.now());
+  }
+
   private connLabel(): string {
     if (this.connState === 'online') {
       return 'Connected';
@@ -614,27 +873,63 @@ export struct SettingsView {
     });
   }
 
-  private inputColor(): string {
-    return this.dark() ? Palette.borderDark : '#f1f1f4';
-  }
-
-  private fg(): string {
-    return this.dark() ? Palette.foregroundDark : Palette.foreground;
-  }
-
-  private secondary(): string {
-    return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
-  }
-
-  private danger(): string {
-    return this.dark() ? '#f28b82' : '#d64545';
-  }
-
+  /** Dark mode from the saved Appearance choice over the device colour mode. */
   private dark(): boolean {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return false;
-    }
-    return context.resourceManager.getConfigurationSync().colorMode === 0;
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    return SettingsStyle.dark(systemDark(context));
   }
 }
+
+/** The build's version string, as both clients' `versionString` shows it:
+ *  "1.0.0 (1000000)" from AppScope/app.json5. */
+export class AppVersion {
+  static readonly NAME: string = '1.0.0';
+  static readonly CODE: string = '1000000';
+
+  static display(): string {
+    return `${AppVersion.NAME} (${AppVersion.CODE})`;
+  }
+}
+
+/** The label for the host theme (`general.theme`) row. */
+class HostThemeTitle {
+  static of(mode: string): string {
+    if (mode === 'light') {
+      return 'Light';
+    }
+    if (mode === 'dark') {
+      return 'Dark';
+    }
+    return 'System';
+  }
+
+  static next(mode: string): string {
+    if (mode === 'system') {
+      return 'light';
+    }
+    if (mode === 'light') {
+      return 'dark';
+    }
+    return 'system';
+  }
+}
+
+/** The Settings-row value for the terminal color scheme choice. */
+class TerminalSchemeTitle {
+  static title(raw: string): string {
+    if (raw === 'mac') {
+      return 'Same as Computer';
+    }
+    if (raw === 'alma') {
+      return 'Alma';
+    }
+    const id = raw.startsWith('scheme:') ? raw.substring(7) : '';
+    for (const scheme of TerminalSchemeStore.base46()) {
+      if (scheme.id === id) {
+        return scheme.title;
+      }
+    }
+    return 'Alma';
+  }
+}
+

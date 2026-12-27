@@ -6,6 +6,9 @@ import { Frame } from './Frame';
 import { Logger } from '../../platform/Logger';
 import { HostTransport } from '../networking/HostTransport';
 
+/** The relay tunnel's own lane in the connection log. */
+const RELAY_LOG = Logger.lane('relay');
+
 /** What a tunneled HTTP call needs to answer. */
 export class TunnelHttpResponse {
   status: number = 200;
@@ -206,6 +209,7 @@ export class RelayClient implements HostTransport {
         return;
       }
       this.setState('ready');
+      RELAY_LOG.info('Tunnel ready (encrypted relay)');
       for (const waiter of this.readyWaiters) {
         waiter.resolve();
       }
@@ -441,13 +445,16 @@ export class RelayClient implements HostTransport {
     }
     this.bridges.clear();
     if (this.state !== 'error') {
+      if (this.state !== 'closed') {
+        RELAY_LOG.info(`Tunnel closed: ${reason}`);
+      }
       this.setState('closed');
     }
   }
 
   private fail(message: string): void {
     this.setState('error');
-    Logger.warn(`relay client: ${message}`);
+    RELAY_LOG.error(`Relay failed: ${message}`);
     for (const waiter of this.readyWaiters) {
       waiter.reject(new Error(message));
     }

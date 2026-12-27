@@ -18,6 +18,9 @@ import {
 } from '../../core/herdr/HerdrModels';
 import { AgentAttention, AgentStatusView, HomeOrder, NeedsYouRow, WorkspaceGroup } from '../../core/herdr/HerdrModel';
 import { Palette, Tokens } from '../../design/Tokens';
+import { SettingsStore } from '../settings/SettingsStore';
+import { systemDark } from '../settings/SettingsTheme';
+import { common } from '@kit.AbilityKit';
 import { AgentChatView } from './AgentChatView';
 import { Logger } from '../../platform/Logger';
 
@@ -38,6 +41,8 @@ import { Logger } from '../../platform/Logger';
  */
 @Component
 export struct AgentsView {
+  /** Mirrored from SettingsStore by the shell so a theme change repaints this screen. */
+  themeMode: string = 'system';
   /** The `/api/agents` answer; shown when the host has no herdr. */
   info: AgentsInfo = new AgentsInfo();
   onClose: (() => void) | undefined = undefined;
@@ -169,7 +174,7 @@ export struct AgentsView {
           }
         })
       Text(this.headerTitle())
-        .fontSize(Tokens.textBody)
+        .fontSize(this.fs(Tokens.textBody))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.fg())
         .maxLines(1)
@@ -177,7 +182,7 @@ export struct AgentsView {
         .layoutWeight(1)
       if (this.herdrAvailable === true && this.openPane.length === 0) {
         Button(this.byWorkspace ? 'Sections' : 'Spaces')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(28)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -186,7 +191,7 @@ export struct AgentsView {
             this.byWorkspace = !this.byWorkspace;
           })
         Button(this.sort === AgentSort.Status ? 'Needs You First' : 'As on Computer')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(28)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -224,11 +229,11 @@ export struct AgentsView {
     if (this.herdrOnline === false) {
       Column({ space: 8 }) {
         Text('herdr is offline on your computer')
-          .fontSize(Tokens.textBody)
+          .fontSize(this.fs(Tokens.textBody))
           .fontColor(this.fg())
         Text(this.herdr?.offlineReason !== undefined && this.herdr.offlineReason.length > 0
           ? this.herdr.offlineReason : 'Start herdr on your computer, then come back.')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.secondary())
           .textAlign(TextAlign.Center)
       }
@@ -301,10 +306,10 @@ export struct AgentsView {
           ListItem() {
             Column({ space: 4 }) {
               Text('No agents yet')
-                .fontSize(Tokens.textBody)
+                .fontSize(this.fs(Tokens.textBody))
                 .fontColor(this.fg())
               Text('Start an agent in herdr on your computer and it shows here.')
-                .fontSize(Tokens.textCaption)
+                .fontSize(this.fs(Tokens.textCaption))
                 .fontColor(this.secondary())
                 .textAlign(TextAlign.Center)
             }
@@ -325,7 +330,7 @@ export struct AgentsView {
       Row({ space: 8 }) {
         this.dot(row.pane)
         Text(this.tabTitle(row.tab))
-          .fontSize(Tokens.textBody)
+          .fontSize(this.fs(Tokens.textBody))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.fg())
           .maxLines(1)
@@ -334,7 +339,7 @@ export struct AgentsView {
       }
       .width('100%')
       Text(this.subtitleForPane(row.pane))
-        .fontSize(Tokens.textCaption)
+        .fontSize(this.fs(Tokens.textCaption))
         .fontColor(this.secondary())
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -361,14 +366,14 @@ export struct AgentsView {
           this.statusDot(tab.agentStatus)
         }
         Text(this.tabTitle(tab))
-          .fontSize(Tokens.textBody)
+          .fontSize(this.fs(Tokens.textBody))
           .fontColor(this.fg())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
         if (this.tabAgents(tab).length > 0) {
           Text(this.tabAgents(tab))
-            .fontSize(Tokens.textCaption)
+            .fontSize(this.fs(Tokens.textCaption))
             .fontColor(this.secondary())
             .maxLines(1)
         }
@@ -376,7 +381,7 @@ export struct AgentsView {
       .width('100%')
       Row({ space: 6 }) {
         Text(this.tabSubtitle(tab))
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.secondary())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -473,12 +478,23 @@ export struct AgentsView {
     return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
   }
 
+  /** A font size scaled by Settings → Appearance → Text Size (Standard is 1x). */
+  private fs(size: number): number {
+    return Math.round(size * SettingsStore.textSizeScale() * 10) / 10;
+  }
+
+  /** Dark mode: the saved Appearance choice (System / Light / Dark) applied
+   *  over the device's colour mode. */
   private dark(): boolean {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    const mode = this.themeMode;
+    if (mode === 'dark') {
+      return true;
+    }
+    if (mode === 'light') {
       return false;
     }
-    return context.resourceManager.getConfigurationSync().colorMode === 0;
+    return systemDark(context);
   }
 
   /** The pre-herdr view: installed CLIs and subagent tasks from `/api/agents`. */
@@ -515,10 +531,10 @@ export struct AgentsView {
                     .fontSize(18)
                   Column({ space: 2 }) {
                     Text(agent.name)
-                      .fontSize(Tokens.textBody)
+                      .fontSize(this.fs(Tokens.textBody))
                       .fontColor(this.fg())
                     Text(agent.installed ? (agent.version ?? 'installed') : 'not installed')
-                      .fontSize(Tokens.textCaption)
+                      .fontSize(this.fs(Tokens.textCaption))
                       .fontColor(this.secondary())
                   }
                   .alignItems(HorizontalAlign.Start)
@@ -553,12 +569,12 @@ export struct AgentsView {
         Column({ space: 4 }) {
           Row({ space: 8 }) {
             Text(`Status: ${this.detail?.status ?? ''}`)
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(this.secondary())
               .layoutWeight(1)
             if (this.detail !== undefined && this.canResume(this.detail.status)) {
               Button('Resume')
-                .fontSize(Tokens.textCaption)
+                .fontSize(this.fs(Tokens.textCaption))
                 .height(28)
                 .borderRadius(8)
                 .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
@@ -571,7 +587,7 @@ export struct AgentsView {
           .width('100%')
           if (this.detail !== undefined && this.detail.prompt.length > 0) {
             Text(this.detail.prompt)
-              .fontSize(Tokens.textBody)
+              .fontSize(this.fs(Tokens.textBody))
               .fontColor(this.fg())
           }
         }
@@ -583,10 +599,10 @@ export struct AgentsView {
         ListItem() {
           Column({ space: 2 }) {
             Text(message.role)
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(this.secondary())
             Text(message.content)
-              .fontSize(Tokens.textBody)
+              .fontSize(this.fs(Tokens.textBody))
               .fontColor(this.fg())
               .width('100%')
           }
@@ -655,13 +671,13 @@ export struct AgentsView {
   private workspaceHeader(workspace: HerdrWorkspace) {
     Column({ space: 0 }) {
       Text(workspace.title())
-        .fontSize(Tokens.textBody)
+        .fontSize(this.fs(Tokens.textBody))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.fg())
         .width('100%')
       if (workspace.shortFolder().length > 0) {
         Text(workspace.shortFolder())
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.secondary())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -676,7 +692,7 @@ export struct AgentsView {
   @Builder
   private section(title: string) {
     Text(title)
-      .fontSize(Tokens.textCaption)
+      .fontSize(this.fs(Tokens.textCaption))
       .fontColor(this.secondary())
       .width('100%')
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
@@ -686,12 +702,12 @@ export struct AgentsView {
   private taskRow(task: AgentTask) {
     Column({ space: 2 }) {
       Text(task.description.length > 0 ? task.description : task.id)
-        .fontSize(Tokens.textBody)
+        .fontSize(this.fs(Tokens.textBody))
         .fontColor(this.fg())
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       Text(`${task.type.length > 0 ? task.type : 'task'} · ${task.status}`)
-        .fontSize(Tokens.textCaption)
+        .fontSize(this.fs(Tokens.textCaption))
         .fontColor(this.secondary())
     }
     .alignItems(HorizontalAlign.Start)

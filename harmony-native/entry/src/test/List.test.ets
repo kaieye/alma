@@ -19,6 +19,10 @@ import markdownExtrasTest from './markdown/MarkdownExtrasTest';
 import messagePartsTest from './markdown/MessagePartsTest';
 import herdrModelTest from './herdr/HerdrModelTest';
 import handoffTest from './handoff/HandoffTest';
+import appearanceTest from './design/AppearanceTest';
+import terminalPrefsTest from './design/TerminalPrefsTest';
+import connectionLogTest from './logging/ConnectionLogTest';
+import appSettingsTest from './settings/AppSettingsTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -55,4 +59,8 @@ export default function testsuite() {
   messagePartsTest();
   herdrModelTest();
   handoffTest();
+  appearanceTest();
+  terminalPrefsTest();
+  connectionLogTest();
+  appSettingsTest();
 }

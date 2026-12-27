@@ -2,6 +2,9 @@ import { HostTransport, SocketLike } from './HostTransport';
 import { MessageAttachment } from './AlmaApi';
 import { Logger } from '../../platform/Logger';
 
+/** The thread socket's own lane in the connection log. */
+const SOCKET_LOG = Logger.lane('socket');
+
 /**
  * The `/ws/threads` socket over the encrypted tunnel: every thread event, plus
  * the send calls (`generate_response`).
@@ -63,7 +66,8 @@ export class ThreadSocket {
     socket.onopen = (): void => {
       this.state = 'open';
       this.openedAt = Date.now();
-      Logger.info('threads socket open');
+      this.redialMs = 1000;
+      SOCKET_LOG.info('Threads socket open');
     };
     socket.onmessage = (data: string | ArrayBuffer): void => {
       if (typeof data !== 'string') {
@@ -79,13 +83,13 @@ export class ThreadSocket {
     socket.onclose = (code: number, reason: string): void => {
       this.state = 'closed';
       this.socket = undefined;
-      Logger.info(`threads socket closed: ${code} ${reason}`);
+      SOCKET_LOG.info(`Threads socket closed: ${code} ${reason}`);
       if (!this.closedByUser) {
         this.scheduleRedial();
       }
     };
     socket.onerror = (message: string): void => {
-      Logger.warn(`threads socket error: ${message}`);
+      SOCKET_LOG.error(`Threads socket error: ${message}`);
     };
   }
 
@@ -116,6 +120,7 @@ export class ThreadSocket {
     }
     const delay = this.redialMs;
     this.redialMs = Math.min(this.redialMs * 2, ThreadSocket.MAX_REDIAL_MS);
+    SOCKET_LOG.info(`Redialling threads socket in ${delay} ms`);
     this.redialTimer = setTimeout(() => {
       this.redialTimer = -1;
       if (!this.closedByUser) {
@@ -140,7 +145,7 @@ export class ThreadSocket {
   sendMessage(threadId: string, text: string, optimisticId: string, model?: string, attachments?: MessageAttachment[]): boolean {
     const socket = this.socket;
     if (socket === undefined || socket.state() !== 1) {
-      Logger.warn('send: no open thread socket');
+      SOCKET_LOG.error('Send failed: no open thread socket');
       return false;
     }
     const parts: Record<string, Object>[] = [];
@@ -182,7 +187,7 @@ export class ThreadSocket {
     envelope['type'] = 'generate_response';
     envelope['data'] = data;
     socket.send(JSON.stringify(envelope));
-    Logger.info(`sent generate_response to ${threadId}`);
+    SOCKET_LOG.info(`Sent generate_response to ${threadId}`);
     return true;
   }
 
