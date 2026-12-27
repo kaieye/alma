@@ -4,6 +4,7 @@ import { PairingView } from '../features/pairing/PairingView';
 import { Pairing } from '../features/pairing/Pairing';
 import { PairingLink } from '../features/pairing/PairingLink';
 import { PairingStore } from '../features/pairing/PairingStore';
+import { DeviceIdentity, DeviceHeaders } from '../features/pairing/DeviceIdentity';
 import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
@@ -594,29 +595,59 @@ export struct AppShell {
     if (client === undefined) {
       return;
     }
-    client.connect()
-      .then(async () => {
-        const api = new AlmaApi(client);
-        this.api = api;
-        const threads = await api.threads();
-        this.threads = threads;
-        this.workspaces = await api.workspaces();
-        this.models = await api.models();
-        this.providers = await api.providers();
-        this.skills = await api.skills();
-        this.connState = 'online';
-        if (deps.getSocket() === undefined) {
-          const socket = new ThreadSocket(client);
-          deps.setSocket(socket);
-          socket.connect();
-        }
-        Logger.info(`connected: ${threads.length} threads`);
-      })
-      .catch((e: Error) => {
-        this.connState = 'offline';
-        this.connError = e.message;
-        Logger.warn(`connect failed: ${e.message}`);
-      });
+    this.openWithIdentity(link).then((device: DeviceHeaders) => {
+      client.connect()
+        .then(async () => {
+          const api = new AlmaApi(client, device);
+          this.api = api;
+          const threads = await api.threads();
+          this.threads = threads;
+          this.workspaces = await api.workspaces();
+          this.models = await api.models();
+          this.providers = await api.providers();
+          this.skills = await api.skills();
+          this.connState = 'online';
+          if (deps.getSocket() === undefined) {
+            const socket = new ThreadSocket(client);
+            deps.setSocket(socket);
+            socket.connect();
+          }
+          Logger.info(`connected: ${threads.length} threads`);
+        })
+        .catch((e: Error) => {
+          this.connState = 'offline';
+          this.connError = e.message;
+          Logger.warn(`connect failed: ${e.message}`);
+        });
+    });
+  }
+
+  /**
+   * The device identity for the current pairing: stable in the platform
+   * keystore, so the host lists this phone once. When the host refuses the
+   * phone (`403 device_revoked`), forget the pairing and the id — scanning the
+   * code again pairs as a new phone, as iOS does (`PARITY.md` §"Divergence
+   * that changes behaviour").
+   */
+  private async openWithIdentity(link: PairingLink): Promise<DeviceHeaders> {
+    const id = await DeviceIdentity.id(link.target, link.code);
+    const pairingId = this.pairing?.id;
+    return new DeviceHeaders(id, () => {
+      this.onDeviceRevoked(pairingId);
+    });
+  }
+
+  /** The host removed this phone from its Remote Access list. */
+  private onDeviceRevoked(pairingId: string | undefined): void {
+    const link = this.pairing?.link;
+    if (link === undefined) {
+      return;
+    }
+    Logger.warn('forgetting a revoked pairing');
+    DeviceIdentity.forget(link.target, link.code);
+    if (pairingId !== undefined) {
+      this.forget(pairingId);
+    }
   }
 
   /** Toggles one provider and updates the row. */

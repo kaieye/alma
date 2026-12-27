@@ -2,6 +2,7 @@ import { TunnelHttpResponse } from '../relay/RelayClient';
 import { HostTransport } from './HostTransport';
 import { util } from '@kit.ArkTS';
 import { Logger } from '../../platform/Logger';
+import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
 
 /**
  * The Alma host's HTTP API, over the encrypted relay tunnel.
@@ -12,12 +13,42 @@ import { Logger } from '../../platform/Logger';
  *
  * Every call is a tunneled request (`RelayClient.fetch`), so the relay only
  * ever sees ciphertext.
+ *
+ * When the host paired this phone with a device identity, every request
+ * carries `x-alma-device` and a `403 {"error":"device_revoked"}` calls
+ * `onRevoked` so the shell can forget the pairing (iOS behaviour,
+ * `PARITY.md` §"Divergence that changes behaviour").
  */
 export class AlmaApi {
   private readonly client: HostTransport;
+  private readonly device: DeviceHeaders | undefined;
+  private revoked: boolean = false;
 
-  constructor(client: HostTransport) {
+  constructor(client: HostTransport, device?: DeviceHeaders) {
     this.client = client;
+    this.device = device;
+  }
+
+  /**
+   * Checks a response for `403 device_revoked` and tells the owner once; the
+   * device identity is spent after that (the shell forgets the pairing and
+   * the id, so scanning the code again pairs as a fresh phone).
+   */
+  private inspect(response: TunnelHttpResponse): void {
+    if (this.device === undefined || this.revoked) {
+      return;
+    }
+    let body = '';
+    try {
+      body = decodeUtf8(response.body);
+    } catch (e) {
+      return;
+    }
+    if (DeviceHeaders.isRevoked(response.status, body)) {
+      this.revoked = true;
+      Logger.warn('the host says this phone was removed');
+      this.device.onRevoked?.();
+    }
   }
 
   /** `GET /api/health` — the host's own name and id. */
@@ -247,7 +278,9 @@ export class AlmaApi {
   async deleteMessage(messageId: string): Promise<boolean> {
     const headers = new Map<string, string>();
     headers.set('accept', 'application/json');
+    this.device?.apply(headers);
     const response = await this.client.fetch('DELETE', `/api/messages/${encodeURIComponent(messageId)}`, headers);
+    this.inspect(response);
     return response.status >= 200 && response.status <= 299;
   }
 
@@ -318,7 +351,9 @@ export class AlmaApi {
   async deleteProvider(id: string): Promise<boolean> {
     const headers = new Map<string, string>();
     headers.set('accept', 'application/json');
+    this.device?.apply(headers);
     const response = await this.client.fetch('DELETE', `/api/providers/${encodeURIComponent(id)}`, headers);
+    this.inspect(response);
     return response.status >= 200 && response.status <= 299;
   }
 
@@ -600,7 +635,9 @@ export class AlmaApi {
   async deleteThread(id: string): Promise<boolean> {
     const headers = new Map<string, string>();
     headers.set('accept', 'application/json');
+    this.device?.apply(headers);
     const response = await this.client.fetch('DELETE', `/api/threads/${encodeURIComponent(id)}`, headers);
+    this.inspect(response);
     return response.status >= 200 && response.status <= 299;
   }
 
@@ -613,12 +650,14 @@ export class AlmaApi {
   private async request(method: string, path: string, jsonBody: string | undefined): Promise<string | undefined> {
     const headers = new Map<string, string>();
     headers.set('accept', 'application/json');
+    this.device?.apply(headers);
     let body: Uint8Array | undefined = undefined;
     if (jsonBody !== undefined) {
       headers.set('content-type', 'application/json');
       body = new util.TextEncoder().encodeInto(jsonBody);
     }
     const response: TunnelHttpResponse = await this.client.fetch(method, path, headers, body);
+    this.inspect(response);
     if (response.status < 200 || response.status > 299) {
       Logger.warn(`api ${method} ${path} -> ${response.status}`);
       return undefined;

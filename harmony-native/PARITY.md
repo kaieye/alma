@@ -372,7 +372,21 @@ healthy ≥5s session.
       mid-session at ~00:45 and never came back; nothing network-facing has
       been measured on a phone since.
 
-**Divergence that changes behaviour, decide explicitly before porting:**
+- [x] Device revocation follows iOS: `x-alma-device` on every REST request
+      (`features/pairing/DeviceIdentity.ets` + `core/networking/AlmaApi.ets`),
+      the id kept in the platform keystore under the same
+      `deviceId.<sha256("target|code")[:24]>` alias; a
+      `403 {"error":"device_revoked"}` forgets the pairing and the id so
+      scanning the code again pairs as a new phone. 8 local cases cover the
+      pure SHA-256 key derivation and the 403 test. (Tunneled `/ws/*` bridges
+      travel the `wopen` frame, which carries only a path — the same limit
+      iOS/Android have; the first REST call after a socket closes sees the
+      refusal.)
+- [ ] Re-pairing supersedes a stale row (Android's `isSameMac` + repair rule):
+      the same-host check exists in `PairingStore.save`; the "host proves the
+      code was replaced, retire the old row" half is not ported yet.
+
+**Divergence that changes behaviour, decided:**
 
 - Device revocation: iOS sends `x-alma-device` on every REST and socket request
   and, on a `403 {"error":"device_revoked"}"`, forgets the pairing

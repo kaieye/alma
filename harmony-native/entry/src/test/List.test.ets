@@ -7,6 +7,7 @@ import utf8Test from './markdown/Utf8Test';
 import innerFrameTest from './relay/InnerFrameTest';
 import threadGroupingTest from './threads/ThreadGroupingTest';
 import tableParserTest from './markdown/TableParserTest';
+import deviceIdentityTest from './pairing/DeviceIdentityTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -31,4 +32,5 @@ export default function testsuite() {
   innerFrameTest();
   threadGroupingTest();
   tableParserTest();
+  deviceIdentityTest();
 }
