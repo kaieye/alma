@@ -39,14 +39,11 @@ export class AlmaApi {
   }
 
   /**
-   * `GET /api/threads` — the thread list.
-   *
-   * The desktop returns an array of thread rows (the phone's `fields=list`
-   * delta form is an optimisation the other clients use; the plain route is
-   * the same data and is what a first cut needs).
+   * `GET /api/threads?fields=list` — the thread list, without each chat's
+   * active path (the same trim the desktop sidebar and Android ask for).
    */
   async threads(): Promise<ThreadSummary[]> {
-    const body = await this.getText('/api/threads');
+    const body = await this.getText('/api/threads?fields=list');
     if (body === undefined) {
       return [];
     }
@@ -173,6 +170,7 @@ export class AlmaApi {
           label.id = id;
           label.name = AlmaApi.stringField(raw, 'name') ?? '';
           label.color = AlmaApi.stringField(raw, 'color') ?? '';
+          label.sortOrder = AlmaApi.numberField(raw, 'sortOrder') ?? 0;
           out.push(label);
         }
       }
@@ -604,6 +602,120 @@ export class AlmaApi {
     return response.status >= 200 && response.status <= 299;
   }
 
+  /** `PUT /api/threads/:id` — set the GTD status (`metadata.gtdStatus`). */
+  async setThreadGtdStatus(id: string, status: string): Promise<boolean> {
+    const metadata: Record<string, Object> = {};
+    metadata['gtdStatus'] = status;
+    const body: Record<string, Object> = {};
+    body['metadata'] = metadata;
+    const text = await this.request('PUT', `/api/threads/${encodeURIComponent(id)}`, JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  /** `PUT /api/threads/:id` — set a chat's labels (`metadata.labelIds`). */
+  async setThreadLabels(id: string, labelIds: string[]): Promise<boolean> {
+    const metadata: Record<string, Object> = {};
+    metadata['labelIds'] = labelIds;
+    const body: Record<string, Object> = {};
+    body['metadata'] = metadata;
+    const text = await this.request('PUT', `/api/threads/${encodeURIComponent(id)}`, JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  /** `GET /api/trash/threads` — Recently Deleted, newest deleted first. */
+  async trashedThreads(): Promise<TrashedThread[]> {
+    const text = await this.request('GET', '/api/trash/threads', undefined);
+    if (text === undefined) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const rows = AlmaApi.arrayField(parsed, 'threads');
+      if (rows === undefined) {
+        return [];
+      }
+      const out: TrashedThread[] = [];
+      for (const raw of rows) {
+        const row = TrashedThread.from(raw);
+        if (row !== undefined) {
+          out.push(row);
+        }
+      }
+      return out;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** `POST /api/trash/threads/:id/restore` — back on the list. */
+  async restoreThread(id: string): Promise<ThreadSummary | undefined> {
+    const text = await this.request('POST', `/api/trash/threads/${encodeURIComponent(id)}/restore`, '{}');
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const thread = parsed['thread'];
+      if (thread !== undefined && typeof thread === 'object') {
+        return ThreadSummary.from(thread as Record<string, Object>);
+      }
+      return undefined;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `DELETE /api/trash/threads/:id` — out of Recently Deleted for good. */
+  async purgeThread(id: string): Promise<boolean> {
+    const headers = new Map<string, string>();
+    headers.set('accept', 'application/json');
+    const response = await this.client.fetch('DELETE', `/api/trash/threads/${encodeURIComponent(id)}`, headers);
+    return response.status >= 200 && response.status <= 299;
+  }
+
+  /** `GET /api/settings` — the host's settings (ui.projectThreadSort / Order etc.). */
+  async settings(): Promise<HostSettings | undefined> {
+    const text = await this.request('GET', '/api/settings', undefined);
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      return HostSettings.from(JSON.parse(text) as Record<string, Object>);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `PUT /api/settings` — how chats inside each project sort (`ui.projectThreadSort`). */
+  async setProjectThreadSort(mode: string): Promise<boolean> {
+    const ui: Record<string, Object> = {};
+    ui['projectThreadSort'] = mode;
+    const body: Record<string, Object> = {};
+    body['ui'] = ui;
+    const text = await this.request('PUT', '/api/settings', JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  /**
+   * `PUT /api/settings` — the per-project drag order
+   * (`ui.projectThreadOrder = {projectId: [threadId, ...]}`).
+   */
+  async setProjectThreadOrder(order: ProjectThreadOrder): Promise<boolean> {
+    const map: Record<string, Object> = {};
+    for (const projectId of order.projectIds()) {
+      const ids = order.idsFor(projectId);
+      if (ids.length > 0) {
+        map[projectId] = ids;
+      }
+    }
+    const ui: Record<string, Object> = {};
+    ui['projectThreadOrder'] = map;
+    const body: Record<string, Object> = {};
+    body['ui'] = ui;
+    const text = await this.request('PUT', '/api/settings', JSON.stringify(body));
+    return text !== undefined;
+  }
+
   /** A GET returning the response body as text, or undefined on a non-2xx. */
   private async getText(path: string): Promise<string | undefined> {
     return this.request('GET', path, undefined);
@@ -734,6 +846,7 @@ export class ThreadLabel {
   id: string = '';
   name: string = '';
   color: string = '';
+  sortOrder: number = 0;
 }
 
 /** One project on the host (`GET /api/workspaces`). */
@@ -789,10 +902,39 @@ export class ThreadSummary {
   model: string | undefined = undefined;
   /** The GTD status: "archived" keeps a chat off the list (metadata.gtdStatus). */
   gtdStatus: string = '';
+  /** Labels the chat carries (`metadata.labelIds`). */
+  labelIds: string[] = [];
+  /** Pinned among the favorites (`isFavoritePinned` / `favoritePinnedOrder`). */
+  isFavoritePinned: boolean = false;
+  favoritePinnedOrder: number = 0;
+  /** Persisted Lead parent (`metadata.leadParentId`), for nesting. */
+  leadParentId: string | undefined = undefined;
+  /** Desktop sidebar pin slot (1..3). */
+  sidebarPinSlot: number | undefined = undefined;
 
   /** True when the chat is archived on the host. */
   isArchived(): boolean {
     return this.gtdStatus === 'archived';
+  }
+
+  /** A copy of this row with `changes` applied, for in-place updates. */
+  copy(): ThreadSummary {
+    const copy = new ThreadSummary();
+    copy.id = this.id;
+    copy.title = this.title;
+    copy.isGenerating = this.isGenerating;
+    copy.isFavorited = this.isFavorited;
+    copy.workspaceId = this.workspaceId;
+    copy.updatedAt = this.updatedAt;
+    copy.createdAt = this.createdAt;
+    copy.model = this.model;
+    copy.gtdStatus = this.gtdStatus;
+    copy.isFavoritePinned = this.isFavoritePinned;
+    copy.favoritePinnedOrder = this.favoritePinnedOrder;
+    copy.leadParentId = this.leadParentId;
+    copy.sidebarPinSlot = this.sidebarPinSlot;
+    copy.labelIds = this.labelIds.slice();
+    return copy;
   }
 
   static from(raw: Record<string, Object> | undefined): ThreadSummary | undefined {
@@ -812,11 +954,162 @@ export class ThreadSummary {
     thread.updatedAt = AlmaApi.stringField(raw, 'updatedAt') ?? '';
     thread.createdAt = AlmaApi.stringField(raw, 'createdAt') ?? '';
     thread.model = AlmaApi.stringField(raw, 'model');
+    thread.isFavoritePinned = AlmaApi.boolField(raw, 'isFavoritePinned') ?? false;
+    thread.favoritePinnedOrder = AlmaApi.numberField(raw, 'favoritePinnedOrder') ?? 0;
+    const pinSlot = AlmaApi.numberField(raw, 'sidebarPinSlot');
+    thread.sidebarPinSlot = pinSlot !== undefined ? pinSlot : undefined;
     const metadata = raw['metadata'];
     if (metadata !== undefined && typeof metadata === 'object') {
-      thread.gtdStatus = AlmaApi.stringField(metadata as Record<string, Object>, 'gtdStatus') ?? '';
+      const meta = metadata as Record<string, Object>;
+      thread.gtdStatus = AlmaApi.stringField(meta, 'gtdStatus') ?? '';
+      const labels = AlmaApi.arrayField(meta, 'labelIds');
+      if (labels !== undefined) {
+        for (const entry of labels) {
+          if (typeof entry === 'string') {
+            thread.labelIds.push(entry as string);
+          }
+        }
+      }
+      const lead = AlmaApi.stringField(meta, 'leadParentId');
+      if (lead !== undefined && lead.length > 0 && lead !== id) {
+        thread.leadParentId = lead;
+      }
     }
     return thread;
+  }
+}
+
+/** One chat in Recently Deleted (`GET /api/trash/threads`). */
+export class TrashedThread {
+  /** How long a deleted chat waits on the host before it goes for good. */
+  static readonly RETENTION_DAYS: number = 30;
+
+  id: string = '';
+  title: string = '';
+  deletedAt: string = '';
+  expiresAt: string = '';
+  messageCount: number = 0;
+
+  displayTitle(): string {
+    const t = this.title.trim();
+    return t.length === 0 || t === 'New Chat' ? 'New chat' : t;
+  }
+
+  /** Whole days until it goes for good, rounded up: never under one. */
+  daysLeft(now: number = Date.now()): number {
+    const end = this.expiresAt.length > 0
+      ? Date.parse(this.expiresAt)
+      : (this.deletedAt.length > 0 ? Date.parse(this.deletedAt) + TrashedThread.RETENTION_DAYS * 86400000 : NaN);
+    if (Number.isNaN(end)) {
+      return TrashedThread.RETENTION_DAYS;
+    }
+    const day = 86400000;
+    const days = Math.ceil((end - now) / day);
+    return days < 1 ? 1 : days;
+  }
+
+  static daysLeftLabel(days: number): string {
+    return days === 1 ? '1 day left' : `${days} days left`;
+  }
+
+  static from(raw: Record<string, Object>): TrashedThread | undefined {
+    const id = AlmaApi.stringField(raw, 'id');
+    if (id === undefined || id.length === 0) {
+      return undefined;
+    }
+    const row = new TrashedThread();
+    row.id = id;
+    row.title = AlmaApi.stringField(raw, 'title') ?? '';
+    row.deletedAt = AlmaApi.stringField(raw, 'deletedAt') ?? '';
+    row.expiresAt = AlmaApi.stringField(raw, 'expiresAt') ?? '';
+    row.messageCount = AlmaApi.numberField(raw, 'messageCount') ?? 0;
+    return row;
+  }
+}
+
+/** The host's settings fields the thread list reads (`GET /api/settings`). */
+export class HostSettings {
+  /** `ui.projectThreadSort`: "recent" or "manual". */
+  projectThreadSort: string = 'recent';
+  /** `ui.projectThreadOrder`: per-project dragged chat order. */
+  projectThreadOrder: ProjectThreadOrder = new ProjectThreadOrder();
+  /** `ui.projectSidebarOrder`: project ids in the sidebar's order. */
+  projectOrder: string[] = [];
+
+  static from(parsed: Record<string, Object>): HostSettings {
+    const settings = new HostSettings();
+    const ui = parsed['ui'];
+    if (ui === undefined || typeof ui !== 'object') {
+      return settings;
+    }
+    const obj = ui as Record<string, Object>;
+    const sort = AlmaApi.stringField(obj, 'projectThreadSort');
+    if (sort === 'manual') {
+      settings.projectThreadSort = 'manual';
+    }
+    const order = obj['projectThreadOrder'];
+    if (order !== undefined && typeof order === 'object') {
+      const map = order as Record<string, Object>;
+      for (const projectId of Object.keys(map)) {
+        const value = map[projectId];
+        if (Array.isArray(value)) {
+          const ids: string[] = [];
+          for (const entry of value as Object[]) {
+            if (typeof entry === 'string') {
+              ids.push(entry as string);
+            }
+          }
+          if (ids.length > 0) {
+            settings.projectThreadOrder.put(projectId, ids);
+          }
+        }
+      }
+    }
+    const sidebar = AlmaApi.arrayField(obj, 'projectSidebarOrder');
+    if (sidebar !== undefined) {
+      for (const entry of sidebar) {
+        if (typeof entry === 'string') {
+          settings.projectOrder.push(entry as string);
+        }
+      }
+    }
+    return settings;
+  }
+}
+
+/**
+ * Per-project chat order dragged on the computer
+ * (`settings.ui.projectThreadOrder`, `{projectId: [threadId, ...]}`).
+ */
+export class ProjectThreadOrder {
+  private readonly map: Map<string, string[]> = new Map<string, string[]>();
+
+  put(projectId: string, ids: string[]): void {
+    this.map.set(projectId, ids.slice());
+  }
+
+  idsFor(projectId: string): string[] {
+    return this.map.get(projectId) ?? [];
+  }
+
+  /** The project id the order knows, if any. */
+  known(projectId: string): boolean {
+    return this.map.has(projectId);
+  }
+
+  projectIds(): string[] {
+    return Array.from(this.map.keys());
+  }
+
+  clone(): ProjectThreadOrder {
+    const copy = new ProjectThreadOrder();
+    for (const key of this.map.keys()) {
+      const ids = this.map.get(key);
+      if (ids !== undefined) {
+        copy.put(key, ids);
+      }
+    }
+    return copy;
   }
 }
 

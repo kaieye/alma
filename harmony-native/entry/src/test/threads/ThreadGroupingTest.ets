@@ -1,5 +1,14 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup } from '../../main/ets/core/threads/ThreadGrouping';
+import {
+  ThreadGrouping,
+  GroupableThread,
+  WorkspaceRef,
+  ThreadGroup,
+  NestedThread,
+  GtdSection,
+  ThreadLabelRef
+} from '../../main/ets/core/threads/ThreadGrouping';
+import { ChatListSort } from '../../main/ets/core/threads/ChatSort';
 
 /**
  * Project grouping, from the behaviour the desktop sidebar and Android list
@@ -29,6 +38,42 @@ function groupIds(groups: ThreadGroup[]): string {
   const out: string[] = [];
   for (const g of groups) {
     out.push(g.id);
+  }
+  return out.join(',');
+}
+
+function gtdThread(id: string, updatedAt: string, workspaceId?: string, status?: string, labels?: string[],
+  favorited: boolean = false): GroupableThread {
+  const t = thread(id, workspaceId, favorited, updatedAt);
+  if (status !== undefined) {
+    t.gtdStatus = status;
+  }
+  if (labels !== undefined) {
+    t.labelIds = labels;
+  }
+  return t;
+}
+
+function threadIds(rows: GroupableThread[]): string {
+  const out: string[] = [];
+  for (const t of rows) {
+    out.push(t.id);
+  }
+  return out.join(',');
+}
+
+function sectionIds(sections: GtdSection[]): string {
+  const out: string[] = [];
+  for (const s of sections) {
+    out.push(s.id);
+  }
+  return out.join(',');
+}
+
+function nestedIds(items: NestedThread[]): string {
+  const out: string[] = [];
+  for (const n of items) {
+    out.push(`${n.thread.id}:${n.depth}:${n.kids}`);
   }
   return out.join(',');
 }
@@ -170,6 +215,192 @@ export default function threadGroupingTest() {
       map.set('b', workspace('b', 'B', '/b', 'a'));
       map.set('c', workspace('c', 'C', '/c', 'b'));
       expect(ThreadGrouping.rootId('c', map)).assertEqual('a');
+    });
+
+    it('Pinned puts stars first in projects and No project; Recent goes by time alone', 0, () => {
+      const workspaces = [workspace('p', 'Proj', '/p')];
+      const threads = [
+        gtdThread('a', '2026-01-05', 'p'),
+        gtdThread('b', '2026-01-01', 'p', undefined, undefined, true),
+        gtdThread('c', '2026-01-04', 'p'),
+        gtdThread('x', '2026-01-02', undefined, undefined, undefined, true),
+        gtdThread('y', '2026-01-06', undefined)
+      ];
+      const pinned = ThreadGrouping.groups(threads, workspaces, [], undefined, 'recent', ChatListSort.Pinned);
+      expect(threadIds(pinned[0].threads)).assertEqual('b,a,c');
+      expect(pinned[1].id).assertEqual(ThreadGrouping.UNCATEGORIZED);
+      expect(threadIds(pinned[1].threads)).assertEqual('x,y');
+
+      const recent = ThreadGrouping.groups(threads, workspaces, [], undefined, 'recent', ChatListSort.Recent);
+      expect(threadIds(recent[0].threads)).assertEqual('a,c,b');
+      expect(threadIds(recent[1].threads)).assertEqual('y,x');
+
+      // No pick keeps the old order: stars first in a project, No project newest first.
+      const none = ThreadGrouping.groups(threads, workspaces, []);
+      expect(threadIds(none[0].threads)).assertEqual('b,a,c');
+      expect(threadIds(none[1].threads)).assertEqual('y,x');
+    });
+
+    it('Manual sort follows the dragged order, default Recent ignores it', 0, () => {
+      const workspaces = [workspace('p', 'Proj', '/p')];
+      const threads = [
+        gtdThread('a', '2026-01-05', 'p'),
+        gtdThread('b', '2026-01-04', 'p'),
+        gtdThread('c', '2026-01-03', 'p'),
+        gtdThread('n', '2026-01-09', 'p')
+      ];
+      const order = new Map<string, string[]>();
+      order.set('p', ['c', 'a', 'b']);
+      const recent = ThreadGrouping.groups(threads, workspaces, [], order, 'recent');
+      expect(threadIds(recent[0].threads)).assertEqual('n,a,b,c');
+
+      const manual = ThreadGrouping.groups(threads, workspaces, [], order, 'manual');
+      expect(threadIds(manual[0].threads)).assertEqual('n,c,a,b');
+    });
+
+    it('dragOrdered puts unknown chats first, starred first, then the dragged order', 0, () => {
+      const threads = [
+        thread('a', 'w1', false, '2026-01-01'),
+        thread('b', 'w1', true, '2026-01-02'),
+        thread('c', 'w1', false, '2026-01-03')
+      ];
+      // b is unknown and starred: leads; then c, a in the dragged order.
+      const ordered = ThreadGrouping.dragOrdered(threads, ['c', 'a']);
+      expect(threadIds(ordered)).assertEqual('b,c,a');
+      const noStars = ThreadGrouping.dragOrdered(threads, ['c', 'a'], false);
+      expect(threadIds(noStars)).assertEqual('b,c,a');
+    });
+
+    it('nests Lead children under their parent, cycle-safe', 0, () => {
+      const lead = thread('lead', 'p', false, '2026-01-03');
+      const kid1 = thread('k1', 'p', false, '2026-01-02');
+      kid1.leadParentId = 'lead';
+      const sub = thread('sub', 'p', false, '2026-01-01');
+      sub.leadParentId = 'k1';
+      const k2 = thread('k2', 'p', false, '2026-01-01');
+      k2.leadParentId = 'lead';
+      const other = thread('other', 'p', false, '2026-01-01');
+      const items = ThreadGrouping.nested([lead, kid1, sub, k2, other]);
+      expect(nestedIds(items)).assertEqual('lead:0:2,k1:1:1,sub:2:0,k2:1:0,other:0:0');
+    });
+
+    it('foldLeads hides folded children but keeps the open chat and its Leads', 0, () => {
+      const lead = thread('lead', 'p', false, '2026-01-03');
+      const kid1 = thread('k1', 'p', false, '2026-01-02');
+      kid1.leadParentId = 'lead';
+      const sub = thread('sub', 'p', false, '2026-01-01');
+      sub.leadParentId = 'k1';
+      const k2 = thread('k2', 'p', false, '2026-01-01');
+      k2.leadParentId = 'lead';
+      const other = thread('other', 'p', false, '2026-01-01');
+      const items = ThreadGrouping.nested([lead, kid1, sub, k2, other]);
+      const folded = ThreadGrouping.foldLeads(items, (id: string) => true, undefined);
+      expect(nestedIds(folded)).assertEqual('lead:0:2,other:0:0');
+      const unfolded = ThreadGrouping.foldLeads(items, (id: string) => false, undefined);
+      expect(nestedIds(unfolded)).assertEqual(nestedIds(items));
+      const openSub = ThreadGrouping.foldLeads(items, (id: string) => true, 'sub');
+      expect(nestedIds(openSub)).assertEqual('lead:0:2,k1:1:1,sub:2:0,other:0:0');
+      const openK2 = ThreadGrouping.foldLeads(items, (id: string) => true, 'k2');
+      expect(nestedIds(openK2)).assertEqual('lead:0:2,k2:1:0,other:0:0');
+    });
+
+    it('gtdSections mirror the desktop sidebar: favorites, statuses, labels', 0, () => {
+      const a = gtdThread('a', '2026-01-01T00:00:00Z');
+      const b = gtdThread('b', '2026-01-05T00:00:00Z', undefined, 'done', ['l1']);
+      const c = gtdThread('c', '2026-01-03T00:00:00Z', undefined, 'todo', undefined, true);
+      const d = gtdThread('d', '2026-01-02T00:00:00Z', undefined, 'todo', ['l1', 'gone'], true);
+      d.isFavoritePinned = true;
+      d.favoritePinnedOrder = 1;
+      const e = gtdThread('e', '2026-01-04T00:00:00Z', undefined, undefined, undefined, true);
+      e.isFavoritePinned = true;
+      e.favoritePinnedOrder = 2;
+      const l2 = new ThreadLabelRef();
+      l2.id = 'l2';
+      l2.name = 'Two';
+      l2.color = '#00ff00';
+      l2.sortOrder = 2;
+      const l1 = new ThreadLabelRef();
+      l1.id = 'l1';
+      l1.name = 'One';
+      l1.color = '#ff0000';
+      l1.sortOrder = 1;
+      const sections = ThreadGrouping.gtdSections([a, b, c, d, e], [l2, l1]);
+      expect(sectionIds(sections)).assertEqual('favorites,status-inbox,status-todo,status-done,label-l1,label-l2');
+      expect(threadIds(sections[0].threads)).assertEqual('e,d,c');
+      expect(threadIds(sections[1].threads)).assertEqual('e,a');
+      expect(threadIds(sections[2].threads)).assertEqual('c,d');
+      expect(threadIds(sections[4].threads)).assertEqual('b,d');
+      expect(sections[5].threads.length).assertEqual(0);
+    });
+
+    it('gtdSections sort by Pinned (favorites first) within status and label', 0, () => {
+      const gtd = [
+        gtdThread('a', '2026-01-05T00:00:00Z', undefined, 'todo', ['l']),
+        gtdThread('b', '2026-01-01T00:00:00Z', undefined, 'todo', ['l'], true),
+        gtdThread('c', '2026-01-04T00:00:00Z', undefined, 'todo'),
+        gtdThread('d', '2026-01-09T00:00:00Z', undefined, 'todo', ['l'])
+      ];
+      const label = new ThreadLabelRef();
+      label.id = 'l';
+      label.name = 'Work';
+      const byId = (sections: GtdSection[], id: string): string => {
+        for (const s of sections) {
+          if (s.id === id) {
+            return threadIds(s.threads);
+          }
+        }
+        return '';
+      };
+      const recent = ThreadGrouping.gtdSections(gtd, [label], ChatListSort.Recent);
+      const pinned = ThreadGrouping.gtdSections(gtd, [label], ChatListSort.Pinned);
+      expect(byId(recent, 'status-todo')).assertEqual('d,a,c,b');
+      expect(byId(pinned, 'status-todo')).assertEqual('b,d,a,c');
+      expect(byId(recent, 'label-l')).assertEqual('d,a,b');
+      expect(byId(pinned, 'label-l')).assertEqual('b,d,a');
+    });
+
+    it('a live inbox chat shows under In Progress, and its Lead child follows', 0, () => {
+      const run = gtdThread('run', '2026-01-06T00:00:00Z');
+      run.isGenerating = true;
+      const k1 = gtdThread('k1', '2026-01-05T00:00:00Z');
+      k1.leadParentId = 'lead';
+      const kTodo = gtdThread('kTodo', '2026-01-04T00:00:00Z', undefined, 'todo');
+      kTodo.leadParentId = 'lead';
+      const lead = gtdThread('lead', '2026-01-03T00:00:00Z');
+      const idle = gtdThread('idle', '2026-01-01T00:00:00Z');
+      const active = new Set<string>();
+      active.add('lead');
+      const sections = ThreadGrouping.gtdSections([run, k1, kTodo, lead, idle], [], ChatListSort.Recent, active);
+      expect(sectionIds(sections)).assertEqual('status-inbox,status-todo,status-in_progress');
+      expect(threadIds(sections[0].threads)).assertEqual('idle');
+      expect(threadIds(sections[1].threads)).assertEqual('kTodo');
+      const nested = ThreadGrouping.nested(sections[2].threads);
+      expect(nestedIds(nested)).assertEqual('run:0:0,lead:0:1,k1:1:0');
+    });
+
+    it('a working subagent stays In Progress; a persisted status is respected', 0, () => {
+      const sub = gtdThread('sub', '2026-01-05T00:00:00Z');
+      const subDone = gtdThread('subDone', '2026-01-04T00:00:00Z', undefined, 'done');
+      const kid = gtdThread('kidOfSub', '2026-01-03T00:00:00Z');
+      kid.leadParentId = 'sub';
+      const idle = gtdThread('idle', '2026-01-01T00:00:00Z');
+      const working = new Set<string>();
+      working.add('sub');
+      working.add('subDone');
+      const sections = ThreadGrouping.gtdSections([sub, subDone, kid, idle], [], ChatListSort.Recent, undefined, working);
+      expect(sectionIds(sections)).assertEqual('status-inbox,status-in_progress,status-done');
+      expect(threadIds(sections[0].threads)).assertEqual('idle');
+      expect(threadIds(sections[1].threads)).assertEqual('sub,kidOfSub');
+      expect(threadIds(sections[2].threads)).assertEqual('subDone');
+    });
+
+    it('pinned lists sidebar pin slots 1..3 in slot order', 0, () => {
+      const a = thread('a', 'p', false, '2026-01-01');
+      const b = thread('b', 'p', false, '2026-01-01');
+      b.sidebarPinSlot = 1;
+      const c = thread('c', 'p', false, '2026-01-01');
+      c.sidebarPinSlot = 2;
+      expect(threadIds(ThreadGrouping.pinned([a, c, b]))).assertEqual('b,c');
     });
   });
 }

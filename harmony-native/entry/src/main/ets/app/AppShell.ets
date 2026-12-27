@@ -8,8 +8,12 @@ import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
-import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow } from '../core/networking/AlmaApi';
-import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup, FoldedResult } from '../core/threads/ThreadGrouping';
+import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, ThreadLabel, TrashedThread, HostSettings, ProjectThreadOrder } from '../core/networking/AlmaApi';
+import { ThreadListView } from '../features/threads/ThreadListView';
+import { ThreadGrouping, GroupableThread } from '../core/threads/ThreadGrouping';
+import { ChatListSort } from '../core/threads/ChatSort';
+import { ListPrefs } from '../features/threads/ListPrefs';
+import { RecentlyDeletedView } from '../features/threads/RecentlyDeletedView';
 import { ThreadSocket } from '../core/networking/ThreadSocket';
 import { ChatView } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
@@ -63,11 +67,30 @@ export struct AppShell {
   @State private openThread: ThreadSummary | undefined = undefined;
   @State private showSettings: boolean = false;
   @State private addingDevice: boolean = false;
+  @State private showTrash: boolean = false;
   @State private pairings: Pairing[] = [];
+  /** The host's labels (`GET /api/thread-labels`), for the GTD layout. */
+  @State private labels: ThreadLabel[] = [];
+  /** The host's settings the list reads (`GET /api/settings`). */
+  @State private projectThreadSort: string = 'recent';
+  @State private projectThreadOrder: ProjectThreadOrder = new ProjectThreadOrder();
+  @State private projectOrder: string[] = [];
+  /** This phone's list choices, loaded from preferences before the first list. */
+  private listPrefs: ListPrefs = new ListPrefs();
+  private listPrefsLoaded: boolean = false;
+  /** Bumped when the saved list choices arrive, so the list reads them again. */
+  @State private prefsRevision: number = 0;
   private api: AlmaApi | undefined = undefined;
 
   aboutToAppear(): void {
     Dependencies.shared().start();
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      this.listPrefs.load(context as common.Context).then(() => {
+        this.listPrefsLoaded = true;
+        this.prefsRevision = this.prefsRevision + 1;
+      });
+    }
     this.restore();
     // The host unit-test previewer has no crypto modules, so the tunnel's
     // primitives can only be checked on a device. One line per primitive in
@@ -132,6 +155,15 @@ export struct AppShell {
           },
           onDone: () => {
             this.addingDevice = false;
+          }
+        })
+      } else if (this.showTrash) {
+        RecentlyDeletedView({
+          loadTrash: () => this.loadTrash(),
+          onRestore: (id: string) => this.restoreFromTrash(id),
+          onPurge: (id: string) => this.purgeFromTrash(id),
+          onClose: () => {
+            this.showTrash = false;
           }
         })
       } else if (this.showSettings) {
@@ -203,21 +235,9 @@ export struct AppShell {
   @Builder
   private hostPage() {
     Column() {
-      // Header: the host's name and the link state.
+      // Header: the actions beside the list (the host's name lives in the list).
       Row() {
-        Column({ space: 2 }) {
-          Text(this.pairing?.title() ?? '')
-            .fontSize(20)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.fg())
-          Text(this.connLabel())
-            .fontSize(Tokens.textCaption)
-            .fontColor(this.secondary())
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        Button(this.showArchived ? 'Chats' : 'Archived')
+        Button('Archived')
           .fontSize(Tokens.textCaption)
           .height(32)
           .borderRadius(8)
@@ -266,7 +286,7 @@ export struct AppShell {
           })
       }
       .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceMd, bottom: Tokens.spaceSm })
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
 
       // Search: a plain field; an empty query shows the whole list again.
       TextInput({ placeholder: 'Search conversations…', text: this.searchQuery })
@@ -324,31 +344,75 @@ export struct AppShell {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        List() {
-          ForEach(this.groups(), (group: ThreadGroup) => {
-            ListItemGroup({ header: this.groupHeader(group) }) {
-              ForEach(this.foldedRows(group), (row: GroupableThread) => {
-                ListItem() {
-                  this.threadRow(row)
-                }
-              }, (row: GroupableThread) => row.id)
-              if (this.hiddenCount(group) > 0) {
-                ListItem() {
-                  Text(`Show all (${this.hiddenCount(group)} more)`)
-                    .fontSize(Tokens.textCaption)
-                    .fontColor(this.secondary())
-                    .width('100%')
-                    .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 8, bottom: 8 })
-                    .onClick(() => {
-                      this.revealedGroups = this.revealedGroups.concat([group.id]);
-                    })
-                }
-              }
+        ThreadListView({
+          threads: this.showArchived ? this.visibleThreads() : this.threads,
+          showArchivedOnly: this.showArchived,
+          workspaces: this.workspaces,
+          labels: this.labels,
+          searchResults: this.searchResults,
+          searchQuery: this.searchQuery,
+          openThreadId: this.openThread?.id,
+          pairings: this.pairings,
+          activePairingId: this.pairing?.id,
+          hostName: this.pairing?.title() ?? '',
+          connLabel: this.connLabel(),
+          online: this.connState === 'online',
+          projectThreadSort: this.projectThreadSort,
+          projectThreadOrder: this.projectThreadOrder,
+          projectOrder: this.projectOrder,
+          initialLayout: this.listPrefs.layout,
+          initialProjectsSort: this.listPrefs.projectsSort,
+          initialGtdSort: this.listPrefs.gtdSort,
+          initialCollapsed: this.listPrefs.collapsed,
+          onOpen: (id: string) => {
+            const t = this.findThread(id);
+            if (t !== undefined) {
+              this.openThread = t;
             }
-          }, (group: ThreadGroup) => group.id)
-        }
-        .width('100%')
-        .layoutWeight(1)
+          },
+          onToggleFavorite: (thread: ThreadSummary) => {
+            this.toggleFavorite(thread);
+          },
+          onThreadActions: (thread: ThreadSummary) => {
+            this.threadActions(thread);
+          },
+          onLayoutPicked: (key: string) => {
+            const context = this.getUIContext().getHostContext();
+            if (context !== undefined) {
+              this.listPrefs.setLayout(context as common.Context, key);
+            }
+          },
+          onProjectsSortPicked: (raw: string) => {
+            const context = this.getUIContext().getHostContext();
+            if (context !== undefined) {
+              this.listPrefs.setProjectsSort(context as common.Context, raw);
+            }
+          },
+          onGtdSortPicked: (raw: string) => {
+            const context = this.getUIContext().getHostContext();
+            if (context !== undefined) {
+              this.listPrefs.setGtdSort(context as common.Context, raw);
+            }
+          },
+          onMacSortPicked: (mode: string) => {
+            this.setProjectThreadSort(mode);
+          },
+          onCollapsedChanged: (ids: string[]) => {
+            const context = this.getUIContext().getHostContext();
+            if (context !== undefined) {
+              this.listPrefs.setCollapsed(context as common.Context, ids);
+            }
+          },
+          onSwitchHost: (id: string) => {
+            this.switchHost(id);
+          },
+          onAddDevice: () => {
+            this.openAddDeviceFromList();
+          },
+          onOpenTrash: () => {
+            this.showTrash = true;
+          }
+        })
       }
     }
     .width('100%')
@@ -409,72 +473,96 @@ export struct AppShell {
   }
 
   /** The rows of one group after folding (5 by default, or all once revealed). */
-  private foldedRows(group: ThreadGroup): GroupableThread[] {
-    const revealed = this.revealedGroups.indexOf(group.id) >= 0;
-    return ThreadGrouping.folded(group.threads, revealed, this.openThread?.id).shown;
-  }
 
   /** How many rows of a group are hidden behind "Show all". */
-  private hiddenCount(group: ThreadGroup): number {
-    const revealed = this.revealedGroups.indexOf(group.id) >= 0;
-    const result = ThreadGrouping.folded(group.threads, revealed, this.openThread?.id);
-    return result.hidden ?? 0;
-  }
 
-  @Builder
-  private groupHeader(group: ThreadGroup) {
-    Text(group.title())
-      .fontSize(Tokens.textCaption)
-      .fontColor(this.secondary())
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
-  }
-
-  @Builder
-  private threadRow(row: GroupableThread) {
-    Row({ space: 8 }) {
-      Column({ space: 4 }) {
-        Text(this.titleOf(row))
-          .fontSize(Tokens.textBody)
-          .fontColor(this.fg())
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.subtitleOf(row))
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-
-      // Favourite toggle: the star the other clients show on a thread row.
-      Button(row.isFavorited ? '★' : '☆')
-        .fontSize(18)
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .fontColor(row.isFavorited ? '#d19a66' : this.secondary())
-        .backgroundColor(Color.Transparent)
-        .onClick(() => {
-          const thread = this.findThread(row.id);
-          if (thread !== undefined) {
-            this.toggleFavorite(thread);
-          }
-        })
+  /** `PUT /api/settings` `ui.projectThreadSort`, then the local list's sort. */
+  private setProjectThreadSort(mode: string): void {
+    const api = this.api;
+    this.projectThreadSort = mode;
+    if (api === undefined) {
+      return;
     }
-    .width('100%')
-    .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: 12, bottom: 12 })
-    .onClick(() => {
-      const thread = this.findThread(row.id);
-      if (thread !== undefined) {
-        this.openThread = thread;
+    api.setProjectThreadSort(mode)
+      .catch(() => {
+        Logger.warn('could not set the project thread sort');
+      });
+  }
+
+  /** Switches the app to another paired computer and reconnects to it. */
+  private switchHost(id: string): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    for (const p of this.pairings) {
+      if (p.id !== id) {
+        continue;
       }
-    })
-    .gesture(LongPressGesture().onAction(() => {
-      const thread = this.findThread(row.id);
-      if (thread !== undefined) {
-        this.threadActions(thread);
+      if (this.pairing?.id === id) {
+        return;
       }
-    }))
+      const store = new PairingStore();
+      store.setActiveId(context as common.Context, id)
+        .catch(() => {
+          Logger.warn('could not record the active pairing');
+        });
+      Dependencies.shared().disconnect();
+      this.api = undefined;
+      this.threads = [];
+      this.workspaces = [];
+      this.labels = [];
+      this.models = [];
+      this.searchQuery = '';
+      this.searchResults = [];
+      this.openThread = undefined;
+      this.pairing = p;
+      this.presence = HostPresence.Unknown;
+      this.connect();
+      return;
+    }
+  }
+
+  /** "Add a Device" in the list's switcher: the pairing page over the list. */
+  private openAddDeviceFromList(): void {
+    this.addingDevice = true;
+  }
+
+  private loadTrash(): Promise<TrashedThread[]> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve([]);
+    }
+    return api.trashedThreads();
+  }
+
+  /** Puts a chat back from Recently Deleted and puts it on the list. */
+  private restoreFromTrash(id: string): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    return api.restoreThread(id)
+      .then((thread: ThreadSummary | undefined) => {
+        if (thread === undefined) {
+          return false;
+        }
+        this.threads = [thread].concat(this.threads);
+        return true;
+      })
+      .catch(() => {
+        Logger.warn('could not restore the thread');
+        return false;
+      });
+  }
+
+  /** Deletes a Recently Deleted chat for good. */
+  private purgeFromTrash(id: string): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    return api.purgeThread(id);
   }
 
   private connLabel(): string {
@@ -601,6 +689,13 @@ export struct AppShell {
         const threads = await api.threads();
         this.threads = threads;
         this.workspaces = await api.workspaces();
+        this.labels = await api.threadLabels();
+        const settings = await api.settings();
+        if (settings !== undefined) {
+          this.projectThreadSort = settings.projectThreadSort;
+          this.projectThreadOrder = settings.projectThreadOrder;
+          this.projectOrder = settings.projectOrder;
+        }
         this.models = await api.models();
         this.providers = await api.providers();
         this.skills = await api.skills();
@@ -945,6 +1040,12 @@ export struct AppShell {
           }
         },
         {
+          title: 'Set Status',
+          action: () => {
+            this.chooseGtdStatus(thread);
+          }
+        },
+        {
           title: 'Delete',
           action: () => {
             this.deleteThread(thread);
@@ -952,6 +1053,59 @@ export struct AppShell {
         }
       ]
     });
+  }
+
+  /** The GTD statuses a chat can be moved to (`metadata.gtdStatus`). */
+  private chooseGtdStatus(thread: ThreadSummary): void {
+    const sheets: SheetInfo[] = [];
+    for (const st of ThreadGrouping.GTD_STATUSES) {
+      const on = (thread.gtdStatus.length > 0 ? thread.gtdStatus : 'inbox') === st.id;
+      sheets.push({
+        title: `${on ? '✓ ' : ''}${st.title}`,
+        action: () => {
+          this.setGtdStatus(thread, st.id);
+        }
+      });
+    }
+    this.getUIContext().showActionSheet({
+      title: 'Set Status',
+      message: 'Choose a GTD status',
+      autoCancel: true,
+      confirm: {
+        value: 'Cancel',
+        action: () => {
+        }
+      },
+      sheets: sheets
+    });
+  }
+
+  /** Sets one chat's GTD status through `PUT /api/threads/:id` metadata. */
+  private setGtdStatus(thread: ThreadSummary, status: string): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    api.setThreadGtdStatus(thread.id, status)
+      .then((ok: boolean) => {
+        if (!ok) {
+          return;
+        }
+        const updated: ThreadSummary[] = [];
+        for (const row of this.threads) {
+          if (row.id === thread.id) {
+            const copy = row.copy();
+            copy.gtdStatus = status;
+            updated.push(copy);
+          } else {
+            updated.push(row);
+          }
+        }
+        this.threads = updated;
+      })
+      .catch(() => {
+        Logger.warn('could not set the GTD status');
+      });
   }
 
   /** Renames a conversation through the API and the row in place. */
@@ -986,15 +1140,8 @@ export struct AppShell {
         const updated: ThreadSummary[] = [];
         for (const row of this.threads) {
           if (row.id === thread.id) {
-            const copy = new ThreadSummary();
-            copy.id = row.id;
+            const copy = row.copy();
             copy.title = next;
-            copy.isGenerating = row.isGenerating;
-            copy.isFavorited = row.isFavorited;
-            copy.workspaceId = row.workspaceId;
-            copy.updatedAt = row.updatedAt;
-            copy.createdAt = row.createdAt;
-            copy.model = row.model;
             updated.push(copy);
           } else {
             updated.push(row);
@@ -1021,15 +1168,7 @@ export struct AppShell {
         const updated: ThreadSummary[] = [];
         for (const row of this.threads) {
           if (row.id === thread.id) {
-            const copy = new ThreadSummary();
-            copy.id = row.id;
-            copy.title = row.title;
-            copy.isGenerating = row.isGenerating;
-            copy.isFavorited = row.isFavorited;
-            copy.workspaceId = row.workspaceId;
-            copy.updatedAt = row.updatedAt;
-            copy.createdAt = row.createdAt;
-            copy.model = row.model;
+            const copy = row.copy();
             copy.gtdStatus = archived ? 'archived' : 'inbox';
             updated.push(copy);
           } else {
@@ -1068,47 +1207,10 @@ export struct AppShell {
   }
 
   /** The list's groups: projects with their threads, "No project" last. */
-  private groups(): ThreadGroup[] {
-    const rows = this.visibleThreads();
-    const groupable: GroupableThread[] = [];
-    for (const row of rows) {
-      const g = new GroupableThread();
-      g.id = row.id;
-      g.workspaceId = row.workspaceId;
-      g.isFavorited = row.isFavorited;
-      g.updatedAt = row.updatedAt;
-      g.createdAt = row.createdAt;
-      groupable.push(g);
-    }
-    const refs: WorkspaceRef[] = [];
-    for (const w of this.workspaces) {
-      const ref = new WorkspaceRef();
-      ref.id = w.id;
-      ref.name = w.name;
-      ref.path = w.path;
-      ref.parentWorkspaceId = w.parentWorkspaceId;
-      refs.push(ref);
-    }
-    return ThreadGrouping.groups(groupable, refs, []);
-  }
 
   /** The thread row's title. */
-  private titleOf(row: GroupableThread): string {
-    const thread = this.findThread(row.id);
-    if (thread === undefined) {
-      return row.id;
-    }
-    return thread.title.length > 0 ? thread.title : 'Untitled';
-  }
 
   /** The thread row's second line: generating, else its timestamp. */
-  private subtitleOf(row: GroupableThread): string {
-    const thread = this.findThread(row.id);
-    if (thread === undefined) {
-      return '';
-    }
-    return thread.isGenerating ? 'Working…' : thread.updatedAt;
-  }
 
   /** One thread by id from the loaded list. */
   private findThread(id: string): ThreadSummary | undefined {
@@ -1196,15 +1298,8 @@ export struct AppShell {
         const updated: ThreadSummary[] = [];
         for (const row of this.threads) {
           if (row.id === thread.id) {
-            const copy = new ThreadSummary();
-            copy.id = row.id;
-            copy.title = row.title;
-            copy.isGenerating = row.isGenerating;
+            const copy = row.copy();
             copy.isFavorited = next;
-            copy.workspaceId = row.workspaceId;
-            copy.updatedAt = row.updatedAt;
-            copy.createdAt = row.createdAt;
-            copy.model = row.model;
             updated.push(copy);
           } else {
             updated.push(row);

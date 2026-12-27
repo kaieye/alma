@@ -9,14 +9,28 @@
  * Pure logic, so it is tested; the list view consumes the groups.
  */
 
+import { ChatListSort } from './ChatSort';
+
 /** One thread's fields the grouping reads. */
 export class GroupableThread {
   id: string = '';
   workspaceId: string | undefined = undefined;
   isFavorited: boolean = false;
+  isGenerating: boolean = false;
   /** ISO timestamps; compared lexicographically (both are UTC). */
   updatedAt: string = '';
   createdAt: string = '';
+  /** The GTD status (`metadata.gtdStatus`): inbox when unset. */
+  gtdStatus: string = 'inbox';
+  /** Labels it carries (`metadata.labelIds`). */
+  labelIds: string[] = [];
+  /** Pinned among the favorites (the GTD sidebar's top). */
+  isFavoritePinned: boolean = false;
+  favoritePinnedOrder: number = 0;
+  /** The Lead parent this chat nests under (`metadata.leadParentId`). */
+  leadParentId: string | undefined = undefined;
+  /** Desktop sidebar pin slot (1..3), for the Pinned section. */
+  sidebarPinSlot: number | undefined = undefined;
 }
 
 /** One project's (or "No project"'s) threads. */
@@ -71,6 +85,79 @@ export class FoldedResult {
     this.shown = shown;
     this.hidden = hidden;
   }
+}
+
+/** One row of a Lead-nested list: a chat and its indentation depth. */
+export class NestedThread {
+  readonly thread: GroupableThread;
+  readonly depth: number;
+  /** How many chats nest right under it in the same list. */
+  readonly kids: number;
+
+  constructor(thread: GroupableThread, depth: number, kids: number) {
+    this.thread = thread;
+    this.depth = depth;
+    this.kids = kids;
+  }
+}
+
+/** A GTD status as the desktop sidebar lists it. */
+export class GtdStatus {
+  readonly id: string;
+  readonly title: string;
+  readonly symbol: string;
+
+  constructor(id: string, title: string, symbol: string) {
+    this.id = id;
+    this.title = title;
+    this.symbol = symbol;
+  }
+}
+
+/** What a GTD section holds: favorites, a status, or a label with its colour. */
+export enum GtdKindType {
+  Favorites,
+  Status,
+  Label
+}
+
+export class GtdKind {
+  readonly type: GtdKindType;
+  /** The label's hex colour (empty for the other kinds). */
+  readonly color: string;
+
+  constructor(type: GtdKindType, color: string = '') {
+    this.type = type;
+    this.color = color;
+  }
+
+  static readonly favorites: GtdKind = new GtdKind(GtdKindType.Favorites);
+  static readonly status: GtdKind = new GtdKind(GtdKindType.Status);
+}
+
+/** One section of the GTD layout. */
+export class GtdSection {
+  readonly id: string;
+  readonly kind: GtdKind;
+  readonly title: string;
+  readonly symbol: string;
+  readonly threads: GroupableThread[];
+
+  constructor(id: string, kind: GtdKind, title: string, symbol: string, threads: GroupableThread[]) {
+    this.id = id;
+    this.kind = kind;
+    this.title = title;
+    this.symbol = symbol;
+    this.threads = threads;
+  }
+}
+
+/** The label fields GTD sections read (`GET /api/thread-labels`). */
+export class ThreadLabelRef {
+  id: string = '';
+  name: string = '';
+  color: string = '';
+  sortOrder: number = 0;
 }
 
 export class ThreadGrouping {
@@ -129,7 +216,8 @@ export class ThreadGrouping {
    * chats the order does not know lead (starred first, then newest), the rest
    * follow in the dragged order.
    */
-  static dragOrdered(threads: GroupableThread[], order: string[] | undefined): GroupableThread[] {
+  static dragOrdered(threads: GroupableThread[], order: string[] | undefined,
+    favoritesFirst: boolean = true): GroupableThread[] {
     if (threads.length < 2) {
       return threads;
     }
@@ -151,7 +239,7 @@ export class ThreadGrouping {
       }
     }
     unknown.sort((a: GroupableThread, b: GroupableThread) => {
-      if (a.isFavorited !== b.isFavorited) {
+      if (favoritesFirst && a.isFavorited !== b.isFavorited) {
         return a.isFavorited ? -1 : 1;
       }
       return ThreadGrouping.compareDesc(a.createdAt, b.createdAt);
@@ -165,7 +253,10 @@ export class ThreadGrouping {
    * last. Threads inside a project are favorites first, then newest first;
    * "No project" is newest first.
    */
-  static groups(threads: GroupableThread[], workspaces: WorkspaceRef[], order: string[]): ThreadGroup[] {
+  static groups(threads: GroupableThread[], workspaces: WorkspaceRef[], order: string[],
+    threadOrder?: Map<string, string[]>, threadSort: string = 'recent',
+    sort: ChatListSort | undefined = undefined): ThreadGroup[] {
+    const pinnedFirst = sort !== ChatListSort.Recent;
     const map = new Map<string, WorkspaceRef>();
     for (const w of workspaces) {
       map.set(w.id, w);
@@ -215,14 +306,286 @@ export class ThreadGrouping {
     for (const id of ids) {
       const bucket = buckets.get(id);
       if (bucket !== undefined) {
-        out.push(new ThreadGroup(id, map.get(id), ThreadGrouping.projectOrdered(bucket)));
+        let ordered = pinnedFirst
+          ? ThreadGrouping.projectOrdered(bucket)
+          : bucket.slice().sort((a: GroupableThread, b: GroupableThread) =>
+            ThreadGrouping.compareDesc(a.updatedAt, b.updatedAt));
+        if (threadSort === 'manual') {
+          ordered = ThreadGrouping.dragOrdered(ordered, threadOrder?.get(id), pinnedFirst);
+        }
+        out.push(new ThreadGroup(id, map.get(id), ordered));
       }
     }
     const rest = buckets.get(ThreadGrouping.UNCATEGORIZED);
     if (rest !== undefined && rest.length > 0) {
-      const ordered = rest.slice().sort((a: GroupableThread, b: GroupableThread) =>
-        ThreadGrouping.compareDesc(a.updatedAt, b.updatedAt));
+      const ordered = sort === ChatListSort.Pinned
+        ? ThreadGrouping.projectOrdered(rest)
+        : rest.slice().sort((a: GroupableThread, b: GroupableThread) =>
+          ThreadGrouping.compareDesc(a.updatedAt, b.updatedAt));
       out.push(new ThreadGroup(ThreadGrouping.UNCATEGORIZED, undefined, ordered));
+    }
+    return out;
+  }
+
+  /** The desktop sidebar's pins (slots 1..3), in slot order. */
+  static pinned(threads: GroupableThread[]): GroupableThread[] {
+    const out: GroupableThread[] = [];
+    for (const t of threads) {
+      const slot = t.sidebarPinSlot;
+      if (slot !== undefined && slot >= 1 && slot <= 3) {
+        out.push(t);
+      }
+    }
+    out.sort((a: GroupableThread, b: GroupableThread) => (a.sidebarPinSlot ?? 0) - (b.sidebarPinSlot ?? 0));
+    return out;
+  }
+
+  /** One row in a Lead-nested list (depth 0 = top level, 1..MAX_NEST_DEPTH = child). */
+  static readonly MAX_NEST_DEPTH: number = 4;
+
+  /**
+   * Places each thread whose `leadParentId` is present in `threads` right
+   * under its Lead parent, indented by depth (cycle-safe). When no thread
+   * nests under another in `threads`, the original order is preserved.
+   */
+  static nested(threads: GroupableThread[]): NestedThread[] {
+    if (threads.length <= 1) {
+      const out: NestedThread[] = [];
+      for (const t of threads) {
+        out.push(new NestedThread(t, 0, 0));
+      }
+      return out;
+    }
+    const shown = new Set<string>();
+    for (const t of threads) {
+      shown.add(t.id);
+    }
+    const kidsOf = new Map<string, GroupableThread[]>();
+    const top: GroupableThread[] = [];
+    for (const t of threads) {
+      const pid = t.leadParentId;
+      if (pid !== undefined && pid.length > 0 && pid !== t.id && shown.has(pid)) {
+        const list = kidsOf.get(pid);
+        if (list !== undefined) {
+          list.push(t);
+        } else {
+          kidsOf.set(pid, [t]);
+        }
+      } else {
+        top.push(t);
+      }
+    }
+    if (kidsOf.size === 0) {
+      const out: NestedThread[] = [];
+      for (const t of threads) {
+        out.push(new NestedThread(t, 0, 0));
+      }
+      return out;
+    }
+    const out: NestedThread[] = [];
+    const seen = new Set<string>();
+    const emit = (t: GroupableThread, depth: number): void => {
+      if (seen.has(t.id)) {
+        return;
+      }
+      seen.add(t.id);
+      const kids = kidsOf.get(t.id);
+      out.push(new NestedThread(t, depth, kids !== undefined ? kids.length : 0));
+      if (kids !== undefined) {
+        for (const k of kids) {
+          emit(k, Math.min(depth + 1, ThreadGrouping.MAX_NEST_DEPTH));
+        }
+      }
+    };
+    for (const t of top) {
+      emit(t, 0);
+    }
+    for (const t of threads) {
+      if (!seen.has(t.id)) {
+        emit(t, 0);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * `items` with the chats under each folded Lead left out: the open chat
+   * and the Leads above it stay, so the page beside the list keeps its row;
+   * so do those in `kept`.
+   */
+  static foldLeads(items: NestedThread[], isFolded: (id: string) => boolean, openId: string | undefined,
+    kept?: string[]): NestedThread[] {
+    let anyKids = false;
+    for (const it of items) {
+      if (it.kids > 0) {
+        anyKids = true;
+        break;
+      }
+    }
+    if (!anyKids) {
+      return items;
+    }
+    const keep = new Set<string>();
+    if (kept !== undefined) {
+      for (const id of kept) {
+        keep.add(id);
+      }
+    }
+    if (openId !== undefined) {
+      const byId = new Map<string, GroupableThread>();
+      for (const it of items) {
+        byId.set(it.thread.id, it.thread);
+      }
+      let id: string | undefined = openId;
+      while (id !== undefined && byId.has(id) && !keep.has(id)) {
+        keep.add(id);
+        const t = byId.get(id);
+        id = t !== undefined ? t.leadParentId : undefined;
+      }
+    }
+    const out: NestedThread[] = [];
+    let foldedAt = -1;
+    for (const it of items) {
+      if (foldedAt >= 0 && it.depth <= foldedAt) {
+        foldedAt = -1;
+      }
+      if (foldedAt >= 0 && !keep.has(it.thread.id)) {
+        continue;
+      }
+      out.push(it);
+      if (foldedAt < 0 && it.kids > 0 && isFolded(it.thread.id)) {
+        foldedAt = it.depth;
+      }
+    }
+    return out;
+  }
+
+  /** The desktop GTD sidebar's statuses, in its order (`sidebar_gtd.go`). */
+  static readonly GTD_STATUSES: GtdStatus[] = [
+    new GtdStatus('inbox', 'Inbox', 'tray'),
+    new GtdStatus('todo', 'To Do', 'list.bullet'),
+    new GtdStatus('in_progress', 'In Progress', 'clock'),
+    new GtdStatus('done', 'Done', 'checkmark.circle'),
+    new GtdStatus('archived', 'Archived', 'archivebox')
+  ];
+
+  /** A GTD section lists this many before "Show all", as the desktop's. */
+  static readonly GTD_LIMIT: number = 20;
+
+  /**
+   * Effective GTD status in the GTD view: persisted non-inbox statuses are
+   * always respected; an inbox thread that is actively generating, running a
+   * background subagent, actively leading, or a Lead child of a Lead whose
+   * effective status is in_progress surfaces under `in_progress`.
+   */
+  static effectiveGtdStatus(thread: GroupableThread, byId: Map<string, GroupableThread>,
+    activeLeadIds?: Set<string>, memo?: Map<string, string>, subagentWorkingIds?: Set<string>): string {
+    const cache = memo ?? new Map<string, string>();
+    const cached = cache.get(thread.id);
+    if (cached !== undefined) {
+      return cached;
+    }
+    if (thread.gtdStatus !== 'inbox') {
+      cache.set(thread.id, thread.gtdStatus);
+      return thread.gtdStatus;
+    }
+    if (thread.isGenerating || (subagentWorkingIds !== undefined && subagentWorkingIds.has(thread.id))
+      || (activeLeadIds !== undefined && activeLeadIds.has(thread.id))) {
+      cache.set(thread.id, 'in_progress');
+      return 'in_progress';
+    }
+    cache.set(thread.id, 'inbox'); // cycle guard
+    const pid = thread.leadParentId;
+    if (pid !== undefined && pid.length > 0) {
+      const parent = byId.get(pid);
+      if (parent !== undefined
+        && ThreadGrouping.effectiveGtdStatus(parent, byId, activeLeadIds, cache, subagentWorkingIds) === 'in_progress') {
+        cache.set(thread.id, 'in_progress');
+        return 'in_progress';
+      }
+    }
+    return 'inbox';
+  }
+
+  /**
+   * The GTD layout, as the desktop's GTD sidebar builds it: Favorites
+   * (pinned ones by order, then the rest newest first), each status that
+   * holds a chat (unset is Inbox), then every label in its order, empty or
+   * not. Chats in a section are newest first, or favorites first with Pinned.
+   */
+  static gtdSections(threads: GroupableThread[], labels: ThreadLabelRef[],
+    sort: ChatListSort = ChatListSort.Recent, activeLeadIds?: Set<string>,
+    subagentWorkingIds?: Set<string>): GtdSection[] {
+    const newest = threads.slice().sort((a: GroupableThread, b: GroupableThread) => {
+      if (a.updatedAt !== b.updatedAt) {
+        return ThreadGrouping.compareDesc(a.updatedAt, b.updatedAt);
+      }
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+    const arranged = (list: GroupableThread[]): GroupableThread[] => {
+      if (sort !== ChatListSort.Pinned) {
+        return list;
+      }
+      const favs: GroupableThread[] = [];
+      const rest: GroupableThread[] = [];
+      for (const t of list) {
+        if (t.isFavorited) {
+          favs.push(t);
+        } else {
+          rest.push(t);
+        }
+      }
+      return favs.concat(rest);
+    };
+    const byId = new Map<string, GroupableThread>();
+    for (const t of newest) {
+      byId.set(t.id, t);
+    }
+    const memo = new Map<string, string>();
+    const out: GtdSection[] = [];
+    const favs: GroupableThread[] = [];
+    for (const t of newest) {
+      if (t.isFavorited) {
+        favs.push(t);
+      }
+    }
+    if (favs.length > 0) {
+      const pinnedFavs: GroupableThread[] = [];
+      const restFavs: GroupableThread[] = [];
+      for (const t of favs) {
+        if (t.isFavoritePinned) {
+          pinnedFavs.push(t);
+        } else {
+          restFavs.push(t);
+        }
+      }
+      // Pinned favorites by their order (newest pinned first), ties keep list order.
+      pinnedFavs.sort((a: GroupableThread, b: GroupableThread) => b.favoritePinnedOrder - a.favoritePinnedOrder);
+      out.push(new GtdSection('favorites', GtdKind.favorites, 'Favorites', 'star.fill', pinnedFavs.concat(restFavs)));
+    }
+    for (const st of ThreadGrouping.GTD_STATUSES) {
+      const list: GroupableThread[] = [];
+      for (const t of newest) {
+        if (ThreadGrouping.effectiveGtdStatus(t, byId, activeLeadIds, memo, subagentWorkingIds) === st.id) {
+          list.push(t);
+        }
+      }
+      if (list.length === 0) {
+        continue;
+      }
+      out.push(new GtdSection(`status-${st.id}`, GtdKind.status, st.title, st.symbol, arranged(list)));
+    }
+    const sortedLabels = labels.slice().sort((a: ThreadLabelRef, b: ThreadLabelRef) => a.sortOrder - b.sortOrder);
+    for (const lb of sortedLabels) {
+      const list: GroupableThread[] = [];
+      for (const t of newest) {
+        if (t.labelIds.indexOf(lb.id) >= 0) {
+          list.push(t);
+        }
+      }
+      const title = lb.name.length > 0 ? lb.name : 'Label';
+      const kind = new GtdKind(GtdKindType.Label, lb.color);
+      out.push(new GtdSection(`label-${lb.id}`, kind, title, 'tag.fill', arranged(list)));
     }
     return out;
   }
@@ -258,7 +621,7 @@ export class ThreadGrouping {
     return new FoldedResult(shown, hidden > 0 ? hidden : undefined);
   }
 
-  private static compareDesc(a: string, b: string): number {
+  static compareDesc(a: string, b: string): number {
     if (a === b) {
       return 0;
     }
