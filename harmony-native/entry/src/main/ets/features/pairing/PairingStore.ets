@@ -186,6 +186,59 @@ export class PairingStore {
     }
   }
 
+  /**
+   * Records what `/api/health` taught about the host (its name and device id)
+   * on the saved row, as both clients do (`PairingStore.setIdentity` in
+   * `PairingLink.swift` / `PairingLink.kt`). The name is what a later re-pair
+   * of the same computer matches on (`Pairing.supersedes`).
+   */
+  async setIdentity(context: common.Context, id: string, name: string | undefined,
+    deviceId: string | undefined): Promise<void> {
+    const store = await this.opened(context);
+    if (store === undefined) {
+      return;
+    }
+    const rows = await this.loadAll(context);
+    let changed = false;
+    for (const row of rows) {
+      if (row.id !== id) {
+        continue;
+      }
+      if (name !== undefined && name.length > 0 && row.name !== name) {
+        row.name = name;
+        changed = true;
+      }
+      if (deviceId !== undefined && deviceId.length > 0 && row.deviceId !== deviceId) {
+        row.deviceId = deviceId;
+        changed = true;
+      }
+    }
+    if (!changed) {
+      return;
+    }
+    try {
+      await store.put(PairingStore.LIST_KEY, PairingStore.encode(rows));
+      await store.flush();
+    } catch (e) {
+      Logger.warn('could not record the host identity');
+    }
+  }
+
+  /**
+   * The rows a new pairing supersedes: same relay, same computer name, a
+   * different (old) code. The caller still has to prove the old code was
+   * replaced before dropping it (`PairingReplaced`), as Android does.
+   */
+  static superseded(newer: Pairing, among: Pairing[]): Pairing[] {
+    const out: Pairing[] = [];
+    for (const older of among) {
+      if (newer.supersedes(older)) {
+        out.push(older);
+      }
+    }
+    return out;
+  }
+
   private static newId(): string {
     // Upper case, as both clients keep their ids.
     const raw = `${Date.now()}-${Math.floor(Math.random() * 1000000)}`;

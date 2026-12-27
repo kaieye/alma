@@ -28,6 +28,8 @@ export class Frame {
   headers: Map<string, string> = new Map<string, string>();
   /** Handshake `hi` fields. */
   epk: string = '';
+  /** The Mac's proof that a pairing code was replaced (`err`, pairing-replaced). */
+  proof: string = '';
   n: string = '';
   cr: string = '';
   ci: string = '';
@@ -78,6 +80,9 @@ export class Frame {
     }
     if (this.cr.length > 0) {
       out['cr'] = this.cr;
+    }
+    if (this.proof.length > 0) {
+      out['proof'] = this.proof;
     }
     if (this.ci.length > 0) {
       out['ci'] = this.ci;
@@ -133,6 +138,7 @@ export class Frame {
     frame.epk = Frame.str(raw, 'epk');
     frame.n = Frame.str(raw, 'n');
     frame.cr = Frame.str(raw, 'cr');
+    frame.proof = Frame.str(raw, 'proof');
     frame.ci = Frame.str(raw, 'ci');
     frame.code = Frame.num(raw, 'code');
     frame.reason = Frame.str(raw, 'reason');

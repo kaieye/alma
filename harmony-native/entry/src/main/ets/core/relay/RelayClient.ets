@@ -1,5 +1,6 @@
 import { webSocket } from '@kit.NetworkKit';
 import { E2ESession, E2ESessionOptions, SessionState } from './E2ESession';
+import { PairingReplaced } from './PairingReplaced';
 import { RelayCrypto } from './RelayCrypto';
 import { Frame } from './Frame';
 import { Logger } from '../../platform/Logger';
@@ -129,6 +130,8 @@ export class RelayClient implements HostTransport {
   private readonly httpCalls: Map<string, HttpCall> = new Map<string, HttpCall>();
   private readonly bridges: Map<string, TunnelSocket> = new Map<string, TunnelSocket>();
   private connectTimer: number = -1;
+  /** The Mac proved this pairing's code was replaced (see PairingReplaced). */
+  private replaced: boolean = false;
 
   constructor(baseUrl: string, code: string, connectTimeoutMs: number = 20000) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -138,6 +141,32 @@ export class RelayClient implements HostTransport {
 
   getState(): string {
     return this.state;
+  }
+
+  /** True when the host proved the code this client dialled was replaced. */
+  isPairingReplaced(): boolean {
+    return this.replaced;
+  }
+
+  /**
+   * One handshake through the relay only to learn whether the Mac has replaced
+   * this code (it answers a retired code with a signed `pairing-replaced`).
+   *
+   * Port of Android's `RelayTunnel.probeReplaced()`: anything but a verified
+   * pairing-replaced proof is `false`, so a re-pair never retires a pairing on
+   * the relay's word alone. The link is dropped either way.
+   */
+  static async probeReplaced(baseUrl: string, code: string, connectTimeoutMs: number = 20000): Promise<boolean> {
+    const probe = new RelayClient(baseUrl, code, connectTimeoutMs);
+    try {
+      await probe.connect();
+      // A working handshake is not a replaced code.
+      return probe.isPairingReplaced();
+    } catch (e) {
+      return probe.isPairingReplaced();
+    } finally {
+      probe.close();
+    }
   }
 
   /** Opens the tunnel and resolves when the handshake is done. */
@@ -186,6 +215,9 @@ export class RelayClient implements HostTransport {
       this.onInnerFrame(frame);
     };
     options.onError = (message: string) => {
+      if (message === PairingReplaced.ERROR_TEXT) {
+        this.replaced = true;
+      }
       this.fail(message);
     };
     const session = new E2ESession(options);

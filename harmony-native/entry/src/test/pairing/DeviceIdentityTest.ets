@@ -1,6 +1,7 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { DeviceIdentity, DeviceHeaders } from '../../main/ets/features/pairing/DeviceIdentity';
 import { Utf8 } from '../../main/ets/core/markdown/Utf8';
+import { Sha256 } from '../../main/ets/core/relay/Sha256';
 
 /**
  * The device identity sent as `x-alma-device`: the key name is part of the
@@ -12,12 +13,12 @@ export default function deviceIdentityTest() {
     it('hashes the UTF-8 bytes with SHA-256 like the platform digest', 0, () => {
       // sha256("abc") = ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c
       //                 ba410ff6 1badcc8e
-      expect(DeviceIdentity.sha256Hex(Utf8.encode('abc')))
+      expect(Sha256.hexOf('abc'))
         .assertEqual('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
     });
 
     it('hashes the empty string to the documented digest', 0, () => {
-      expect(DeviceIdentity.sha256Hex(new Uint8Array(0)))
+      expect(Sha256.hexOf(''))
         .assertEqual('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
     });
 
@@ -28,7 +29,7 @@ export default function deviceIdentityTest() {
         text += 'a';
       }
       // Independently: node -e "console.log(require('crypto').createHash('sha256').update('a'.repeat(64)).digest('hex'))"
-      expect(DeviceIdentity.sha256Hex(Utf8.encode(text)))
+      expect(Sha256.hexOf(text))
         .assertEqual('ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb');
     });
 

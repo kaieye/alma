@@ -3,6 +3,7 @@ import { AeadStream } from './AeadStream';
 import { InnerFrame } from './InnerFrame';
 import { Frame } from './Frame';
 import { RelayCrypto, EphemeralKey, SessionKeys } from './RelayCrypto';
+import { PairingReplaced } from './PairingReplaced';
 import { Logger } from '../../platform/Logger';
 
 /**
@@ -167,6 +168,15 @@ export class E2ESession {
     const msg = Frame.fromJson(raw);
 
     if (msg.t === 'err') {
+      // The Mac retired this code: it signs "alma-pairing-replaced" with the
+      // old code over our nonce. Only the code's holder can make the proof,
+      // so the relay cannot talk the phone into giving up a pairing. The
+      // error text is the one the other clients show (`PAIRING_REPLACED_ERROR`).
+      if (PairingReplaced.isPairingReplaced(msg.message, msg.proof.length > 0 ? msg.proof : undefined,
+        this.opts.code, this.myNonce)) {
+        this.fail(PairingReplaced.ERROR_TEXT);
+        return;
+      }
       this.fail(`Peer rejected handshake: ${msg.message.length > 0 ? msg.message : 'unknown'}`);
       return;
     }

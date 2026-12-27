@@ -9,7 +9,7 @@ import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
-import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage } from '../core/networking/AlmaApi';
+import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo } from '../core/networking/AlmaApi';
 import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup, FoldedResult } from '../core/threads/ThreadGrouping';
 import { ThreadSocket } from '../core/networking/ThreadSocket';
 import { ChatView } from '../features/chat/ChatView';
@@ -627,6 +627,7 @@ export struct AppShell {
             socket.connect();
           }
           Logger.info(`connected: ${threads.length} threads`);
+          this.learnHostIdentity(api);
         })
         .catch((e: Error) => {
           this.connState = 'offline';
@@ -662,6 +663,78 @@ export struct AppShell {
     if (pairingId !== undefined) {
       this.forget(pairingId);
     }
+  }
+
+  /**
+   * After a successful connect: learn the host's name and id from
+   * `/api/health`, record them on the pairing row, and — as Android does —
+   * check whether this new pairing supersedes an older row for the same
+   * computer whose code the Mac has since replaced (proved by the signed
+   * `pairing-replaced` answer, never by name alone).
+   */
+  private learnHostIdentity(api: AlmaApi): void {
+    const context = this.getUIContext().getHostContext();
+    const pairing = this.pairing;
+    if (context === undefined || pairing === undefined) {
+      return;
+    }
+    api.health()
+      .then((info: HealthInfo | undefined) => {
+        if (info === undefined) {
+          return;
+        }
+        pairing.name = info.name ?? pairing.name;
+        pairing.deviceId = info.deviceId ?? pairing.deviceId;
+        const store = new PairingStore();
+        store.setIdentity(context as common.Context, pairing.id, info.name, info.deviceId)
+          .then(() => {
+            this.retireSuperseded(context as common.Context, pairing);
+          })
+          .catch(() => {
+            Logger.warn('could not record the host identity');
+          });
+      })
+      .catch(() => {
+        Logger.warn('could not read the host identity');
+      });
+  }
+
+  /**
+   * An older pairing of the same computer (same relay, same name, a code the
+   * Mac has since replaced) goes, once the Mac proves the old code was
+   * replaced (`PairingReplaced` / `RelayClient.probeReplaced`). Port of
+   * Android's `AppModel.retireSuperseded`, which fixed the phone sitting on a
+   * dead pairing after a re-pair (Discord, Android 2.1).
+   */
+  private retireSuperseded(context: common.Context, current: Pairing): void {
+    const store = new PairingStore();
+    store.loadAll(context)
+      .then((rows: Pairing[]) => {
+        const candidates = PairingStore.superseded(current, rows);
+        for (const old of candidates) {
+          RelayClient.probeReplaced(old.link.target, old.link.code)
+            .then((replaced: boolean) => {
+              if (!replaced) {
+                return;
+              }
+              Logger.info(`retiring pairing ${old.id}: its code was replaced by ${current.id}`);
+              DeviceIdentity.forget(old.link.target, old.link.code);
+              store.forget(context, old.id)
+                .then(() => {
+                  this.pairings = this.pairings.filter((p: Pairing) => p.id !== old.id);
+                })
+                .catch(() => {
+                  Logger.warn('could not retire the superseded pairing');
+                });
+            })
+            .catch(() => {
+              Logger.warn('could not probe the superseded pairing');
+            });
+        }
+      })
+      .catch(() => {
+        Logger.warn('could not read the pairings for supersede check');
+      });
   }
 
   /** Toggles one provider and updates the row. */

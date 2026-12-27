@@ -430,9 +430,20 @@ healthy ≥5s session.
       travel the `wopen` frame, which carries only a path — the same limit
       iOS/Android have; the first REST call after a socket closes sees the
       refusal.)
-- [ ] Re-pairing supersedes a stale row (Android's `isSameMac` + repair rule):
-      the same-host check exists in `PairingStore.save`; the "host proves the
-      code was replaced, retire the old row" half is not ported yet.
+- [x] Re-pairing supersedes a stale row (Android's repair rule,
+      `RepairReplacesPairingTest.kt`): `Pairing.supersedes` +
+      `PairingStore.superseded` find an older row for the same relay and
+      computer name with a different code; `RelayClient.probeReplaced` dials
+      one handshake and only `retireSuperseded` drops the old row when the Mac
+      proves the old code was replaced — `PairingReplaced.proof` /
+      `isPairingReplaced` verify HMAC-SHA256(old code, "alma-pairing-replaced"
+      + nonce), so the relay cannot talk the phone out of a pairing.
+      `E2ESession` fails with the same "This computer's pairing code was
+      changed. Pair again." text on a verified `pairing-replaced` error, as
+      iOS/Android do. `learnHostIdentity` records the host name and id learned
+      from `/api/health` on the row. 6 new local cases (SHA-256/HMAC
+      against RFC 4231 and the desktop's proof vector, the proof check, the
+      supersede rules).
 
 **Divergence that changes behaviour, decided:**
 
@@ -444,7 +455,8 @@ healthy ≥5s session.
 - Re-pairing supersedes a stale row: Android retires the old pairing after the
   host proves the code was replaced (`PairingLink.kt:97-100`,
   `AppModel.kt:1354-1385`, test `RepairReplacesPairingTest.kt`); iOS has no
-  equivalent. Porting Android's behaviour is the better default.
+  equivalent. **Porting Android's behaviour**: done in `Pairing.supersedes` /
+  `RetireSuperseded` / `PairingReplaced`.
 
 ## 2. Thread ledger — the contract every client must satisfy
 

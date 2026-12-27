@@ -9,6 +9,7 @@ import threadGroupingTest from './threads/ThreadGroupingTest';
 import tableParserTest from './markdown/TableParserTest';
 import deviceIdentityTest from './pairing/DeviceIdentityTest';
 import deepLinkTest from './pairing/DeepLinkTest';
+import pairingReplacedTest from './pairing/PairingReplacedTest';
 import markdownExtrasTest from './markdown/MarkdownExtrasTest';
 import messagePartsTest from './markdown/MessagePartsTest';
 
@@ -37,6 +38,7 @@ export default function testsuite() {
   tableParserTest();
   deviceIdentityTest();
   deepLinkTest();
+  pairingReplacedTest();
   markdownExtrasTest();
   messagePartsTest();
 }
