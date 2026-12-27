@@ -212,19 +212,33 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   it so an optimistic bubble is claimed by `optimisticId`, and rows are keyed
   by the send (`sendKey`)
 - the chat: markdown (code, lists, tables, inline marks, math, footnotes,
-  `<details>`), tool-call cards with input/output, image attachments, message
-  actions (copy, reactions, branch, delete, read aloud), dictation
-- the thread list: project grouping, archive, search, fold, favorites,
-  actions (rename/archive/delete) — the iOS/Android Recents/Projects/GTD
-  layouts are `harmony/d`'s job
-- agents, settings, voice and local notifications: see `PARITY.md`
-- 164 local cases green on the host previewer (`hvigorw test`), plus the
+  `<details>`), tool-call cards with input/output, image attachments fetched
+  behind the tunnel (`AlmaApi.imageData`), message actions (copy, reactions,
+  branch, delete, read aloud), dictation, question and tool-approval cards,
+  Stop a turn (`stop_generation`), Regenerate, reasoning-effort picker, a
+  workspace panel (Files / Changes from the chat header), and the
+  `[Board context]` folding
+- the thread list: Recents / Projects / GTD layouts, chats by day
+  (`ChatDays`), project grouping, archive, search, fold, favorites, actions
+  (rename / archive / delete / set GTD status / Move up / Move down),
+  Recently Deleted, and the host switcher
+- herdr: the Agents home (Needs You / Pinned / Working / Settled, By
+  Workspace), one pane's chat, the pane terminal (ANSI screen, send text/keys),
+  and Boards (kanban with lanes, cards, auto-run)
+- Personal (companion, Today, Routines, Bots & Rooms), Lead and Legion
+- Settings: the categorized root and its sub-pages (Providers, Skills,
+  Coding Agents, Features, background models, Terminal font/scheme, Appearance
+  theme + text size, Connection log, Recently Deleted, Prompts), the
+  connection status, devices and auto-approve
+- voice (dictation + read aloud) and local notifications
+- 336 local cases green on the host previewer (`hvigorw test`), plus the
   `RelayCrypto` cases that need a device
 
-What is still open is listed as `[ ]` in [`PARITY.md`](PARITY.md): remote push
-(needs a server-side platform — the server accepts only ios/android
-registrations), the herdr Agents home / Boards / terminal (`harmony/e`, `f`,
-`g`), the thread list layouts and drag order (`harmony/d`), and the Settings
-surface (`harmony/c`). Nothing in the network path is unverified: AES-GCM round
-trip, the handshake against the real desktop and a real send/stream were all
-re-measured on the emulator.
+What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):
+remote push (the server registers only ios/android, so a HarmonyOS token
+cannot be registered), the live `/ws/herdr/chat` and `/ws/herdr/screen`
+streams (polling stands in), the workspace Browser/Screen panels, and the
+deeper per-feature surfaces (routine editing, Lead handoff, Legion ops
+details, a drag gesture for the manual order). Nothing in the network path is
+unverified: AES-GCM round trip, the handshake against the real desktop and a
+real send/stream were all re-measured on the emulator.
