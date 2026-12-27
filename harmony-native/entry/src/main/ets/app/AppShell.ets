@@ -34,6 +34,8 @@ import { Logger } from '../platform/Logger';
 import { DeepLink } from '../platform/DeepLink';
 import { CryptoProbe } from '../platform/CryptoProbe';
 import { Palette, Tokens } from '../design/Tokens';
+import { BotsClient } from '../core/networking/BotsClient';
+import { PersonalHomeView } from '../features/personal/PersonalHomeView';
 
 /**
  * The application shell: lifecycle, current host, navigation.
@@ -65,6 +67,8 @@ export struct AppShell {
   @State private providers: ProviderConfig[] = [];
   @State private skills: SkillInfo[] = [];
   @State private showAgents: boolean = false;
+  @State private showPersonal: boolean = false;
+  private returnToPersonal: boolean = false;
   /** Whether the host has herdr (`/api/herdr/info` answered with a bool online);
    *  null while asking, false on an older Alma. */
   @State private herdrAvailable: boolean | undefined = undefined;
@@ -97,6 +101,7 @@ export struct AppShell {
   /** Bumped when the saved list choices arrive, so the list reads them again. */
   @State private prefsRevision: number = 0;
   private api: AlmaApi | undefined = undefined;
+  private botsClient: BotsClient | undefined = undefined;
   @State private boardsClient: BoardsClient | undefined = undefined;
   /** The host's settings document (`GET /api/settings`). */
   @State private settings: AppSettings = new AppSettings();
@@ -221,6 +226,13 @@ export struct AppShell {
             this.pair(link);
           }
         })
+      } else if (this.showPersonal) {
+        PersonalHomeView({
+          client: this.botsClient,
+          themeMode: this.themeMode,
+          onOpenThreadId: (id: string) => this.openThreadId(id),
+          onClose: () => { this.showPersonal = false; }
+        })
       } else if (this.showAgents) {
         AgentsView({
           info: this.agentsInfo,
@@ -316,6 +328,10 @@ export struct AppShell {
           },
           onBack: () => {
             this.openThread = undefined;
+            if (this.returnToPersonal) {
+              this.returnToPersonal = false;
+              this.showPersonal = true;
+            }
           }
         })
       } else {
@@ -341,6 +357,18 @@ export struct AppShell {
             this.showArchived = !this.showArchived;
             this.searchQuery = '';
             this.searchResults = [];
+          })
+        Button('Personal')
+          .fontSize(this.fs(Tokens.textCaption))
+          .height(32)
+          .borderRadius(8)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.showPersonal = true;
+            this.showAgents = false;
+            this.showSettings = false;
+            this.openThread = undefined;
           })
         Button('Agents')
           .fontSize(this.fs(Tokens.textCaption))
@@ -599,6 +627,7 @@ export struct AppShell {
         });
       Dependencies.shared().disconnect();
       this.api = undefined;
+      this.botsClient = undefined;
       this.boardsClient = undefined;
       this.threads = [];
       this.workspaces = [];
@@ -725,6 +754,7 @@ export struct AppShell {
         if (!sameHost) {
           Dependencies.shared().disconnect();
           this.api = undefined;
+          this.botsClient = undefined;
           this.boardsClient = undefined;
           this.threads = [];
           this.workspaces = [];
@@ -779,6 +809,7 @@ export struct AppShell {
         .then(async () => {
           const api = new AlmaApi(client, device);
           this.api = api;
+          this.botsClient = new BotsClient(client, device);
           this.boardsClient = new BoardsClient(client, device);
           const threads = await api.threads();
           this.threads = threads;
@@ -1820,6 +1851,19 @@ export struct AppShell {
     return api.agentTaskDetail(id);
   }
 
+  /** Opens a host thread from the Personal page through the existing ChatView. */
+  private openThreadId(id: string): void {
+    if (id.length === 0) {
+      return;
+    }
+    const thread = new ThreadSummary();
+    thread.id = id;
+    thread.title = 'Chat';
+    this.returnToPersonal = true;
+    this.openThread = thread;
+    this.showPersonal = false;
+  }
+
   /** Loads the agents list and shows the agents screen. */
   private openAgents(): void {
     const api = this.api;
@@ -1880,6 +1924,7 @@ export struct AppShell {
         if (this.pairing?.id === id) {
           Dependencies.shared().disconnect();
           this.api = undefined;
+          this.botsClient = undefined;
           this.boardsClient = undefined;
           this.pairing = undefined;
           this.openThread = undefined;

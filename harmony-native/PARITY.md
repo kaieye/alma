@@ -797,6 +797,32 @@ HarmonyOS-only differences to record next to each screenshot:
 ## 4. Delivery order (from the plan)
 
 Pairing → read the thread list → send → streaming reply → reconnect. Then, in
-parallel, thread actions, message rendering, agents and settings. Then
-platform capability and weak-network testing. One reviewable behaviour per
-change, with the source entry point, automated cases, and on-device evidence.
+parallel, thread actions, message rendering, agents and settings. Personal home
+and Bots & Rooms are tracked below as plan §06. Then platform capability and
+weak-network testing. One reviewable behaviour per change, with the source
+entry point, automated cases, and on-device evidence.
+
+## Personal page and Bots — plan §06 (2026-12-27)
+
+- [x] `AppShell` thread-list header has a Personal entry beside Agents and
+      Settings; Personal opens as its own page and returns to the list.
+- [x] The companion card reads `/api/personal` and `/api/bots?all=1`, opens
+      Alma's existing DM thread or creates/opens it through `/api/bots/alma/dm`,
+      and registers a newly created companion thread with `/api/personal/main`.
+- [x] Personal home shows Today rows from `/api/personal/today`, routine rows
+      from `/api/cron/jobs` with pause/resume, recent memory rows from
+      `/api/memories`, bots and rooms. Bot and room rows open existing host
+      threads in `ChatView`; no second chat implementation was added.
+- [x] Bots & Rooms directory reads `/api/bots?all=1`, `/api/bots/templates`,
+      and `/api/rooms`; adding a template calls `/api/bots/from-template` and
+      opens the resulting bot chat. `BotsClient` also exposes bot detail, new
+      DM, and safe `/api/bots/pictures/:id` path resolution.
+- [x] Wire parsing uses `Record<string, Object>` and defensive `Wire` helpers.
+      `PersonalModelsTest.ets` covers 15 bot, template, room, overview, Today,
+      routine, memory and avatar cases; registered in `List.test.ets`.
+- [~] Still to port from the plan: routine create/edit/delete and run history;
+      personal run and approval detail/actions; Today date ranges and full
+      result/file routing; memory edit/search/sleep and past-chat/session pages;
+      bot profile editing and picture rendering, room creation/member/goal
+      management, and bot/group bindings. No on-device Personal screenshot or
+      interaction evidence has been captured.
