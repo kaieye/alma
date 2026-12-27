@@ -11,6 +11,7 @@ import deviceIdentityTest from './pairing/DeviceIdentityTest';
 import deepLinkTest from './pairing/DeepLinkTest';
 import pairingReplacedTest from './pairing/PairingReplacedTest';
 import speechTextTest from './speech/SpeechTextTest';
+import notificationsTest from './platform/NotificationsTest';
 import markdownExtrasTest from './markdown/MarkdownExtrasTest';
 import messagePartsTest from './markdown/MessagePartsTest';
 
@@ -41,6 +42,7 @@ export default function testsuite() {
   deepLinkTest();
   pairingReplacedTest();
   speechTextTest();
+  notificationsTest();
   markdownExtrasTest();
   messagePartsTest();
 }

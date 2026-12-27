@@ -390,7 +390,21 @@ healthy ≥5s session.
 - [x] `ChatMessageDto.sendKey()` — the row identity across the
       optimistic → server swap (postmortem/364) — and the chat `ForEach` now
       keys rows by it instead of the raw id (`ChatView.ets`).
-- [ ] Appearance theme (pending `harmony/c`), push (not started)
+- [x] Local notifications while Alma is alive (`platform/Notifications.ets`,
+      `AppShell.watchNotifications`): a reply that finishes while its chat is
+      not on screen, and a turn error, publish a tied-to-the-chat notification
+      (`notificationManager.publish`, `NOTIFICATION_CONTENT_BASIC_TEXT`,
+      clamped title/body, one collapse id per kind + thread, reset broadcasts
+      are not a finished turn per postmortem/012). 5 local cases cover the
+      copy rules and ids (`test/platform/NotificationsTest.ets`). **Remote
+      push is not ported while the server refuses other platforms**:
+      `POST /api/mobile/push-devices` accepts only `platform: 'ios' |
+      'android'` (`electron/mobile-push.ts:335`), and remote push is delivered
+      over APNs/FCM; a HarmonyOS Push Kit token has no server-side platform to
+      register under. The phone can still read replies it is looking at and
+      the local notifications above; remote push needs a server change that
+      this client does not make.
+- [ ] Appearance theme (pending `harmony/c`)
 
 ### Relay tunnel — what is proven on a real device
 

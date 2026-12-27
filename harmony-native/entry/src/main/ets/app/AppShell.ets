@@ -11,7 +11,8 @@ import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
 import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo } from '../core/networking/AlmaApi';
 import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup, FoldedResult } from '../core/threads/ThreadGrouping';
-import { ThreadSocket } from '../core/networking/ThreadSocket';
+import { ThreadSocket, ThreadEvent } from '../core/networking/ThreadSocket';
+import { Notifications } from '../platform/Notifications';
 import { ChatView } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
 import { AgentsView } from '../features/agents/AgentsView';
@@ -68,6 +69,10 @@ export struct AppShell {
   private api: AlmaApi | undefined = undefined;
   /** Unsubscribes from links arriving while the app is running. */
   private deepLinkUnsubscribe: (() => void) | undefined = undefined;
+  /** Unsubscribes from the process-wide thread socket's notification feed. */
+  private socketUnsubscribe: (() => void) | undefined = undefined;
+  /** The threads currently generating (to notice the moment one finishes). */
+  private generatingIds: string[] = [];
 
   aboutToAppear(): void {
     Dependencies.shared().start();
@@ -92,6 +97,8 @@ export struct AppShell {
   aboutToDisappear(): void {
     this.deepLinkUnsubscribe?.();
     this.deepLinkUnsubscribe = undefined;
+    this.socketUnsubscribe?.();
+    this.socketUnsubscribe = undefined;
   }
 
   /**
@@ -626,6 +633,7 @@ export struct AppShell {
             deps.setSocket(socket);
             socket.connect();
           }
+          this.watchNotifications(deps.getSocket());
           Logger.info(`connected: ${threads.length} threads`);
           this.learnHostIdentity(api);
         })
@@ -635,6 +643,59 @@ export struct AppShell {
           Logger.warn(`connect failed: ${e.message}`);
         });
     });
+  }
+
+  /**
+   * Local notifications from the live thread socket: a reply that finishes
+   * while the user is not looking at that chat, and a turn error. Mirrors
+   * Android's `PushNotifications.noteGenerating` (a reset broadcast is not a
+   * finished turn, postmortem/012; a turn never seen generating announces
+   * nothing). Remote push is not ported — the server accepts only ios/android
+   * registrations (see PARITY.md).
+   */
+  private watchNotifications(socket: ThreadSocket | undefined): void {
+    if (socket === undefined || this.socketUnsubscribe !== undefined) {
+      return;
+    }
+    this.socketUnsubscribe = socket.onEvent((event: ThreadEvent) => {
+      const threadId = event.threadId();
+      if (threadId === undefined) {
+        return;
+      }
+      if (event.type === 'thread_generating') {
+        const on = event.isGenerating();
+        if (on === undefined) {
+          return;
+        }
+        const at = this.generatingIds.indexOf(threadId);
+        if (on && at < 0) {
+          this.generatingIds.push(threadId);
+        } else if (!on && at >= 0) {
+          this.generatingIds.splice(at, 1);
+          const reason = event.raw['reason'];
+          if (typeof reason === 'string' && reason as string === 'reset') {
+            return;
+          }
+          this.notifyReply(threadId);
+        }
+        return;
+      }
+      if (event.type === 'generation_error') {
+        const thread = this.findThread(threadId);
+        const title = thread !== undefined ? thread.title : '';
+        Notifications.publish('reply', threadId, Notifications.replyContent(title, 'The turn failed.'));
+      }
+    });
+  }
+
+  /** The reply finished: a notification unless the chat is on screen. */
+  private notifyReply(threadId: string): void {
+    if (this.openThread?.id === threadId) {
+      return;
+    }
+    const thread = this.findThread(threadId);
+    const title = thread !== undefined ? thread.title : '';
+    Notifications.publish('reply', threadId, Notifications.replyContent(title, ''));
   }
 
   /**
