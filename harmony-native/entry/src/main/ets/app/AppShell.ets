@@ -13,6 +13,7 @@ import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, Agent
 import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup, FoldedResult } from '../core/threads/ThreadGrouping';
 import { ThreadSocket, ThreadEvent } from '../core/networking/ThreadSocket';
 import { Notifications } from '../platform/Notifications';
+import { HerdrClient, HerdrEvent } from '../core/networking/HerdrClient';
 import { ChatView } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
 import { AgentsView } from '../features/agents/AgentsView';
@@ -51,6 +52,10 @@ export struct AppShell {
   @State private providers: ProviderConfig[] = [];
   @State private skills: SkillInfo[] = [];
   @State private showAgents: boolean = false;
+  /** Whether the host has herdr (`/api/herdr/info` answered with a bool online);
+   *  null while asking, false on an older Alma. */
+  @State private herdrAvailable: boolean | undefined = undefined;
+  @State private herdrOnline: boolean = true;
   /** Whether the list shows the archived chats instead of the active ones. */
   @State private showArchived: boolean = false;
   /** The rename sheet: the thread being renamed and the draft title. */
@@ -139,6 +144,9 @@ export struct AppShell {
           info: this.agentsInfo,
           loadTask: (id: string) => this.loadAgentTask(id),
           onResumeTask: (id: string) => this.resumeAgentTask(id),
+          herdr: Dependencies.shared().getHerdr(),
+          herdrAvailable: this.herdrAvailable,
+          herdrOnline: this.herdrOnline,
           onClose: () => {
             this.showAgents = false;
           }
@@ -634,6 +642,7 @@ export struct AppShell {
             socket.connect();
           }
           this.watchNotifications(deps.getSocket());
+          this.startHerdr(client, device);
           Logger.info(`connected: ${threads.length} threads`);
           this.learnHostIdentity(api);
         })
@@ -1035,6 +1044,25 @@ export struct AppShell {
     return api.resumeAgentTask(id);
   }
 
+  /** Starts the herdr client for this host (herdr `/api/herdr/info` then
+   *  `/ws/herdr?delta=1`); the shell mirrors its state for the Agents home.
+   *  A host without herdr answers 404, and the home falls back to `/api/agents`. */
+  private startHerdr(client: HostTransport, device: DeviceHeaders): void {
+    const deps = Dependencies.shared();
+    const herdr = new HerdrClient(client, device);
+    deps.setHerdr(herdr);
+    herdr.onEvent((event: HerdrEvent) => {
+      this.herdrAvailable = herdr.available;
+      this.herdrOnline = herdr.herdrOnline;
+    });
+    herdr.start().then(() => {
+      this.herdrAvailable = herdr.available;
+      this.herdrOnline = herdr.herdrOnline;
+    }).catch(() => {
+      Logger.warn('herdr start failed');
+    });
+  }
+
   /** One agent task's detail, for the Agents screen. */
   private loadAgentTask(id: string): Promise<AgentTaskDetail | undefined> {
     const api = this.api;
@@ -1050,6 +1078,19 @@ export struct AppShell {
     if (api === undefined) {
       return;
     }
+    const herdr = Dependencies.shared().getHerdr();
+    if (herdr !== undefined) {
+      // The herdr Agents home: the socket's snapshot is already live and
+      // answers whether the host has herdr (`startHerdr` mirrors its state).
+      this.herdrAvailable = herdr.available;
+      this.herdrOnline = herdr.herdrOnline;
+    }
+    if (herdr !== undefined && herdr.available === true) {
+      this.showAgents = true;
+      return;
+    }
+    // No herdr (or an older host that may answer a 404): load the legacy
+    // `/api/agents` list so the fallback view has something to show.
     api.agents()
       .then((info: AgentsInfo) => {
         this.agentsInfo = info;

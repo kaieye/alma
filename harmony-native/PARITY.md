@@ -367,7 +367,65 @@ healthy ≥5s session.
       the Agents screen shows its status, prompt and transcript
 - [x] Agent task Resume: `POST /api/agents/tasks/:taskId/resume` from the
       task detail (shown when the task is not already running)
-- [ ] Agent panes / terminal / board
+- [~] Agent panes (herdr Agents home + one pane's chat) — ported from
+      `ios-native/Alma/Agents/` and `android-native/.../agents/`:
+  - [x] `core/herdr/HerdrModels.ets`: the herdr wire models the two screens read
+        (`HerdrInfo`, `HerdrWorkspace` with `folder`/`title`/`shortFolder`,
+        `HerdrTab`, `HerdrPane`, `HerdrSnapshot` + `fold`, `AgentStatus` ranks
+        and labels, `AgentChatItem`, `HerdrChatPage` / `HerdrChatAnswer`,
+        `HerdrChatTurns`, `PromptReceipt`, `HerdrRpcError`), parsed
+        defensively with `Record<string, Object>` helpers (`Wire`)
+  - [x] `core/herdr/HerdrModel.ets`: snapshot decode, `HerdrSnapshotDelta.apply`
+        (the `/ws/herdr?delta=1` delta shape, ports Android's
+        `HerdrSnapshotDelta.kt`), `HerdrFeed` (snapshot → snapshot_delta →
+        herdr online/offline, `seq` checked so a gap redials for a whole
+        snapshot), home ordering `AgentAttention.homeOrder` (Needs You → Pinned
+        → Working → Settled; questions before agents that quit before finished
+        ones; a busy shell is not "working"), `byWorkspace` grouping,
+        `AgentStatusView` wording (needs you / working / idle / gone),
+        `ChatPageMerge` (older page prepended, live page upserted, dedupe by
+        id) and `BoardContextFold` (`[Board context]` shown as the words
+        before the marker)
+  - [x] `core/networking/HerdrClient.ets`: REST over `HostTransport` (both the
+        encrypted relay tunnel and `DirectClient`): `GET /api/herdr/info`,
+        `/api/herdr/chat?pane=&limit=[&before=][&since=]`,
+        `/api/herdr/chat/turns`, `/api/herdr/workspaces`, `/api/herdr/pins`,
+        `POST /api/herdr/rpc` (keyed with `X-Alma-Idempotency-Key` for
+        `agent.prompt` / `pane.send_text` / `pane.send_keys`), plus
+        `/ws/herdr?delta=1` with the same redial schedule as `ThreadSocket`
+        (1s → 2s → 4s → 8s, reset after a 5s session) and an error-while-
+        connecting path so the home leaves its spinner
+  - [x] Agents home (`features/agents/AgentsView.ets`): Needs You / Pinned /
+        Working / Settled sections and a By-Workspace layout (workspace label +
+        `~/…` folder, its chats with title, agent, status "needs you / working
+        / done / gone" and dot), sort toggle (Needs You First ↔ As on
+        Computer); `GET /api/herdr/info` not online (404 or `online:false`)
+        falls back to the existing `GET /api/agents` view (installed CLIs +
+        subagent tasks + task detail/resume), which is still reachable; herdr
+        offline shows the reason
+  - [x] Agent chat view (`features/agents/AgentChatView.ets`): one pane's
+        messages via `/api/herdr/chat?pane=…&limit=…`, older pages via
+        `before=`, live refresh via `since=`, a composer sending
+        `agent.prompt` (paste fallback `pane.send_text` + Enter when herdr says
+        the agent is still starting) and a Stop button (`pane.send_keys` Esc,
+        repeated while the pane still reads `working`)
+  - [x] Shell wiring: `Dependencies` owns the `HerdrClient`, `AppShell`
+        starts it after connect, opens the home on `Agents` and mirrors
+        availability/online for the home
+  - [x] Tests: `entry/src/test/herdr/HerdrModelTest.ets` (snapshot parsing,
+        delta apply + refusals, the real 80-delta fixture from
+        `desktop-native/internal/herdr/testdata/snapshot_deltas.json` ending at
+        the Mac's snapshot, feed seq-gap, home ordering, pins, by-workspace,
+        status wording, chat page merge/dedupe, board-context folding; 25 cases
+        in `HerdrModels`/`HerdrSnapshotDelta`/`Agents home ordering`/
+        `ChatPageMerge`/`BoardContext folding` suites) registered in
+        `List.test.ets`
+  - [ ] Not ported: the live `/ws/herdr/chat` chat stream and `/ws/herdr/screen`
+        terminal view (the chat polls `since=` every 2.5s instead), the
+        terminal/screen view, tabs/workspace management (new/close/rename),
+        later/archive/groups/mutes, search, the rail, recaps, PRs/landed,
+        attachments, and the Boards UI (herdr covers the Agents home; the
+        subagent-task list stays as the no-herdr fallback)
 - [x] Settings → Connection: the active host and its state (Connected /
       Connecting… / Offline / Not connected), as the other clients word it
 - [x] Providers list in Settings (`GET /api/providers`): name, type, model

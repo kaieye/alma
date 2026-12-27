@@ -1,44 +1,330 @@
-import { AgentsInfo, AgentTask, AgentTaskDetail, AgentTaskMessage, DiscoveredAgent } from '../../core/networking/AlmaApi';
+import {
+  AgentsInfo,
+  AgentTask,
+  AgentTaskDetail,
+  AgentTaskMessage,
+  DiscoveredAgent
+} from '../../core/networking/AlmaApi';
+import { HerdrClient, HerdrEvent } from '../../core/networking/HerdrClient';
+import { Dependencies } from '../../app/Dependencies';
+import {
+  AgentSort,
+  AgentStatus,
+  AgentStatuses,
+  HerdrPane,
+  HerdrSnapshot,
+  HerdrTab,
+  HerdrWorkspace
+} from '../../core/herdr/HerdrModels';
+import { AgentAttention, AgentStatusView, HomeOrder, NeedsYouRow, WorkspaceGroup } from '../../core/herdr/HerdrModel';
 import { Palette, Tokens } from '../../design/Tokens';
+import { AgentChatView } from './AgentChatView';
+import { Logger } from '../../platform/Logger';
 
 /**
- * Agents: the CLI agents the host discovered and the subagent tasks it runs.
+ * Agents: the coding agents running in herdr panes on the Mac, and — when the
+ * Mac has no herdr — the older `GET /api/agents` view (installed CLIs and
+ * subagent tasks) so nothing regresses.
  *
  * Behaviour reference: `ios-native/Alma/Agents/AgentsHomeView.swift` and
- * `android-native/.../agents/AgentsModel.kt` (the Agents home). This first
- * cut shows what `GET /api/agents` reports — installed CLIs, running tasks and
- * recent ones; opening a task's screen lands with the agent session view.
+ * `android-native/.../agents/AgentsHomeView.kt` (the herdr Agents home), with
+ * the state model in `core/herdr/HerdrModel.ets` and the socket/REST in
+ * `core/networking/HerdrClient.ets`.
+ *
+ * Sections, in order: Needs You (questions, then agents that quit, then the
+ * chutes waiting on you), Working (an agent at work in the tab), then the
+ * rest ("Needs You First" — the `AgentSort.Status` layout both clients
+ * offer). Tapping a chat opens `AgentChatView` on its pane.
  */
 @Component
 export struct AgentsView {
+  /** The `/api/agents` answer; shown when the host has no herdr. */
   info: AgentsInfo = new AgentsInfo();
   onClose: (() => void) | undefined = undefined;
   /** Loads one task's detail; the shell supplies the API call. */
   loadTask: ((id: string) => Promise<AgentTaskDetail | undefined>) | undefined = undefined;
   /** Resumes a stopped task on the host. */
   onResumeTask: ((id: string) => Promise<boolean>) | undefined = undefined;
+  /** The herdr client, supplied by the shell once the host is connected. */
+  herdr: HerdrClient | undefined = undefined;
+  /** Whether the host's herdr answered `/api/herdr/info` (null while asking). */
+  @Prop @Watch('onHerdrAvailableChanged') herdrAvailable: boolean | undefined = undefined;
+  /** Whether herdr is running on the Mac. */
+  @Prop herdrOnline: boolean = true;
 
+  @State private snapshot: HerdrSnapshot = HerdrSnapshot.empty();
+  @State private order: HomeOrder = new HomeOrder([], [], [], []);
+  @State private sort: AgentSort = AgentSort.Status;
+  /** Whether the home groups its rows under workspace headers (label, folder)
+   *  instead of working/settled sections — the "By Workspace" layout the
+   *  Android home offers. */
+  @State private byWorkspace: boolean = false;
+  @State private groups: WorkspaceGroup[] = [];
+  @State private openPane: string = '';
+  @State private loading: boolean = true;
+  /** Whether the socket has sent its first snapshot (before that the home
+   *  shows the spinner, not "No agents yet"). */
+  @State private sawSnapshot: boolean = false;
+  @State private error: string = '';
   @State private detail: AgentTaskDetail | undefined = undefined;
   @State private loadingDetail: boolean = false;
+  private unsubscribe: (() => void) | undefined = undefined;
+  private unsubscribePins: (() => void) | undefined = undefined;
+
+  aboutToAppear(): void {
+    this.attachHerdr();
+  }
+
+  aboutToDisappear(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.unsubscribePins?.();
+    this.unsubscribePins = undefined;
+  }
+
+  /** Watches the herdr client once the host has said it has herdr. */
+  onHerdrAvailableChanged(): void {
+    this.attachHerdr();
+  }
+
+  private attachHerdr(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.unsubscribePins?.();
+    this.unsubscribePins = undefined;
+    // The shell may set the prop or the shared graph may already hold the
+    // client; either way there is one owner (`Dependencies`).
+    const client = this.herdr ?? Dependencies.shared().getHerdr();
+    if (client === undefined) {
+      return;
+    }
+    this.snapshot = client.snapshot;
+    this.sawSnapshot = client.live;
+    this.rebuildOrder();
+    this.loading = !client.live && !client.isOpen();
+    this.unsubscribe = client.onSnapshot((snap: HerdrSnapshot) => {
+      this.snapshot = snap;
+      this.sawSnapshot = true;
+      this.rebuildOrder();
+      this.loading = false;
+    });
+    // A `pins` message from another phone moves a chat into Pinned.
+    this.unsubscribePins = client.onEvent((event: HerdrEvent) => {
+      if (event.type === 'pins') {
+        this.rebuildOrder();
+      }
+    });
+  }
+
+  /** The herdr client the home and the chat view share. */
+  private herdrClient(): HerdrClient | undefined {
+    return this.herdr ?? Dependencies.shared().getHerdr();
+  }
+
+  private rebuildOrder(): void {
+    const pinned = this.herdrClient()?.pins.tabs ?? [];
+    this.order = AgentAttention.homeOrder(this.snapshot, this.sort, pinned);
+    this.groups = AgentAttention.byWorkspace(this.snapshot, this.sort);
+  }
 
   build() {
     Column() {
-      Row({ space: 8 }) {
-        Button('‹')
-          .fontSize(22)
-          .width(36)
-          .height(36)
-          .borderRadius(18)
-          .fontColor(this.fg())
+      this.header()
+      if (this.openPane.length > 0 && this.herdrClient() !== undefined) {
+        AgentChatView({
+          paneID: this.openPane,
+          herdr: this.herdrClient(),
+          onBack: () => {
+            this.openPane = '';
+          }
+        })
+      } else if (this.herdrAvailable === true) {
+        this.herdrBody()
+      } else {
+        this.legacyBody()
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
+  }
+
+  @Builder
+  private header() {
+    Row({ space: 8 }) {
+      Button('‹')
+        .fontSize(22)
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .fontColor(this.fg())
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          if (this.openPane.length > 0) {
+            this.openPane = '';
+          } else if (this.detail !== undefined) {
+            this.detail = undefined;
+          } else {
+            this.onClose?.();
+          }
+        })
+      Text(this.headerTitle())
+        .fontSize(Tokens.textBody)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.fg())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.herdrAvailable === true && this.openPane.length === 0) {
+        Button(this.byWorkspace ? 'Sections' : 'Spaces')
+          .fontSize(Tokens.textCaption)
+          .height(28)
+          .borderRadius(8)
+          .fontColor(this.secondary())
           .backgroundColor(Color.Transparent)
           .onClick(() => {
-            if (this.detail !== undefined) {
-              this.detail = undefined;
-            } else {
-              this.onClose?.();
-            }
+            this.byWorkspace = !this.byWorkspace;
           })
-        Text(this.detail !== undefined ? (this.detail.description.length > 0 ? this.detail.description : 'Task') : 'Agents')
+        Button(this.sort === AgentSort.Status ? 'Needs You First' : 'As on Computer')
+          .fontSize(Tokens.textCaption)
+          .height(28)
+          .borderRadius(8)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.sort = this.sort === AgentSort.Status ? AgentSort.Herdr : AgentSort.Status;
+            this.rebuildOrder();
+          })
+      }
+    }
+    .width('100%')
+    .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+  }
+
+  private headerTitle(): string {
+    if (this.openPane.length > 0) {
+      const pane = this.snapshot.pane(this.openPane);
+      if (pane !== undefined) {
+        return this.snapshot.name(pane);
+      }
+      return 'Chat';
+    }
+    if (this.detail !== undefined) {
+      return this.detail.description.length > 0 ? this.detail.description : 'Task';
+    }
+    if (this.herdrAvailable === true) {
+      return 'Agents';
+    }
+    return 'Agents';
+  }
+
+  /** The herdr Agents home. */
+  @Builder
+  private herdrBody() {
+    if (this.herdrOnline === false) {
+      Column({ space: 8 }) {
+        Text('herdr is offline on your computer')
+          .fontSize(Tokens.textBody)
+          .fontColor(this.fg())
+        Text(this.herdr?.offlineReason !== undefined && this.herdr.offlineReason.length > 0
+          ? this.herdr.offlineReason : 'Start herdr on your computer, then come back.')
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+          .textAlign(TextAlign.Center)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Center)
+      .padding({ left: Tokens.spaceLg, right: Tokens.spaceLg })
+    } else if (!this.sawSnapshot && this.snapshot.workspaces.length === 0 && this.snapshot.panes.length === 0) {
+      Column() {
+        LoadingProgress()
+          .width(28)
+          .height(28)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Center)
+    } else if (this.byWorkspace) {
+      List() {
+        ForEach(this.groups, (group: WorkspaceGroup) => {
+          ListItemGroup({ header: this.workspaceHeader(group.workspace) }) {
+            ForEach(group.tabs, (tab: HerdrTab) => {
+              ListItem() {
+                this.tabRow(tab, AgentAttention.isWorking(tab, this.snapshot))
+              }
+            }, (tab: HerdrTab) => `ws-${group.workspace.id}-${tab.id}`)
+          }
+        }, (group: WorkspaceGroup) => `group-${group.workspace.id}`)
+      }
+      .width('100%')
+      .layoutWeight(1)
+    } else {
+      List() {
+        if (this.order.needsYou.length > 0) {
+          ListItemGroup({ header: this.section('Needs You') }) {
+            ForEach(this.order.needsYou, (row: NeedsYouRow) => {
+              ListItem() {
+                this.needsYouRow(row)
+              }
+            }, (row: NeedsYouRow) => `needs-${row.tab.id}-${row.pane.id}`)
+          }
+        }
+        if (this.order.pinned.length > 0) {
+          ListItemGroup({ header: this.section('Pinned') }) {
+            ForEach(this.order.pinned, (tab: HerdrTab) => {
+              ListItem() {
+                this.tabRow(tab, AgentAttention.isWorking(tab, this.snapshot))
+              }
+            }, (tab: HerdrTab) => `pinned-${tab.id}`)
+          }
+        }
+        if (this.order.working.length > 0) {
+          ListItemGroup({ header: this.section('Working') }) {
+            ForEach(this.order.working, (tab: HerdrTab) => {
+              ListItem() {
+                this.tabRow(tab, true)
+              }
+            }, (tab: HerdrTab) => `working-${tab.id}`)
+          }
+        }
+        if (this.order.settled.length > 0) {
+          ListItemGroup({ header: this.section('Settled') }) {
+            ForEach(this.order.settled, (tab: HerdrTab) => {
+              ListItem() {
+                this.tabRow(tab, false)
+              }
+            }, (tab: HerdrTab) => `settled-${tab.id}`)
+          }
+        }
+        if (this.order.needsYou.length === 0 && this.order.working.length === 0 && this.order.settled.length === 0) {
+          ListItem() {
+            Column({ space: 4 }) {
+              Text('No agents yet')
+                .fontSize(Tokens.textBody)
+                .fontColor(this.fg())
+              Text('Start an agent in herdr on your computer and it shows here.')
+                .fontSize(Tokens.textCaption)
+                .fontColor(this.secondary())
+                .textAlign(TextAlign.Center)
+            }
+            .width('100%')
+            .padding({ top: 40, left: Tokens.spaceLg, right: Tokens.spaceLg })
+          }
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
+    }
+  }
+
+  /** One Needs You row: the tab, the pane that asked, and its status. */
+  @Builder
+  private needsYouRow(row: NeedsYouRow) {
+    Column({ space: 2 }) {
+      Row({ space: 8 }) {
+        this.dot(row.pane)
+        Text(this.tabTitle(row.tab))
           .fontSize(Tokens.textBody)
           .fontWeight(FontWeight.Medium)
           .fontColor(this.fg())
@@ -47,20 +333,169 @@ export struct AgentsView {
           .layoutWeight(1)
       }
       .width('100%')
-      .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
-
-      if (this.detail !== undefined) {
-        this.detailView()
-      } else if (this.loadingDetail) {
-        Column() {
-          LoadingProgress()
-            .width(28)
-            .height(28)
-        }
+      Text(this.subtitleForPane(row.pane))
+        .fontSize(Tokens.textCaption)
+        .fontColor(this.secondary())
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else {
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
+    .onClick(() => {
+      this.openPane = row.pane.id;
+    })
+  }
+
+  /** One chat row: its title, agent and status, and where it runs. */
+  @Builder
+  private tabRow(tab: HerdrTab, working: boolean) {
+    Column({ space: 2 }) {
+      Row({ space: 8 }) {
+        if (working) {
+          LoadingProgress()
+            .width(14)
+            .height(14)
+        } else {
+          this.statusDot(tab.agentStatus)
+        }
+        Text(this.tabTitle(tab))
+          .fontSize(Tokens.textBody)
+          .fontColor(this.fg())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        if (this.tabAgents(tab).length > 0) {
+          Text(this.tabAgents(tab))
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.secondary())
+            .maxLines(1)
+        }
+      }
+      .width('100%')
+      Row({ space: 6 }) {
+        Text(this.tabSubtitle(tab))
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+      }
+      .width('100%')
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
+    .onClick(() => {
+      this.openTab(tab);
+    })
+  }
+
+  /** The title of a tab's row: what `snapshot.title` says. */
+  private tabTitle(tab: HerdrTab): string {
+    return this.snapshot.title(tab);
+  }
+
+  /** Agents of a tab, as a short label ("claude", "codex · claude"). */
+  private tabAgents(tab: HerdrTab): string {
+    const names: string[] = [];
+    for (const pane of this.snapshot.panesOf(tab)) {
+      if (pane.agent.length > 0 && names.indexOf(pane.agent) < 0) {
+        names.push(pane.agent);
+      }
+    }
+    return names.join(' · ');
+  }
+
+  /** A tab row's subtitle: its lead pane's status and workspace, else its name. */
+  private tabSubtitle(tab: HerdrTab): string {
+    const pane = this.snapshot.leadPane(tab);
+    return pane !== undefined ? this.subtitleForPane(pane) : tab.displayName();
+  }
+
+  /** Status text + agent + workspace for one pane, as a row's subtitle. */
+  private subtitleForPane(pane: HerdrPane): string {
+    const parts: string[] = [];
+    if (pane.agent.length > 0) {
+      parts.push(pane.agent);
+    }
+    parts.push(AgentStatusView.label(pane));
+    const ws = this.snapshot.workspace(pane.workspaceID);
+    if (ws !== undefined && ws.label.length > 0) {
+      parts.push(ws.label);
+    }
+    return parts.join(' · ');
+  }
+
+  /** Opens a tab: its lead pane when it has one, else the first pane. */
+  private openTab(tab: HerdrTab): void {
+    const lead = this.snapshot.leadPane(tab);
+    if (lead !== undefined) {
+      this.openPane = lead.id;
+    }
+  }
+
+  /** A small colored dot for one pane's status. */
+  @Builder
+  private dot(pane: HerdrPane) {
+    this.statusDot(pane.agentStatus);
+  }
+
+  @Builder
+  private statusDot(status: AgentStatus) {
+    Text('●')
+      .fontSize(10)
+      .fontColor(this.statusColor(status))
+  }
+
+  private statusColor(status: AgentStatus): string {
+    switch (status) {
+      case AgentStatus.Blocked:
+        return this.dark() ? '#f6a35c' : '#d9822b';
+      case AgentStatus.Working:
+        return this.dark() ? '#6fb8ff' : '#2f7fd6';
+      case AgentStatus.Done:
+        return this.dark() ? '#7fd18b' : '#2f9e44';
+      case AgentStatus.Idle:
+        return this.secondary();
+      default:
+        return this.secondary();
+    }
+  }
+
+  /** Settings: the sort toggle for the home page. */
+  private fg(): string {
+    return this.dark() ? Palette.foregroundDark : Palette.foreground;
+  }
+
+  private secondary(): string {
+    return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
+  }
+
+  private dark(): boolean {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return false;
+    }
+    return context.resourceManager.getConfigurationSync().colorMode === 0;
+  }
+
+  /** The pre-herdr view: installed CLIs and subagent tasks from `/api/agents`. */
+  @Builder
+  private legacyBody() {
+    if (this.detail !== undefined) {
+      this.detailView()
+    } else if (this.loadingDetail) {
+      Column() {
+        LoadingProgress()
+          .width(28)
+          .height(28)
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Center)
+    } else {
       List() {
         if (this.info.running.length > 0) {
           ListItemGroup({ header: this.section('Running') }) {
@@ -107,11 +542,7 @@ export struct AgentsView {
       }
       .width('100%')
       .layoutWeight(1)
-      }
     }
-    .width('100%')
-    .height('100%')
-    .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
   }
 
   /** One task: its prompt, status and transcript. */
@@ -219,6 +650,29 @@ export struct AgentsView {
       });
   }
 
+  /** A workspace's header: its label and folder, as the home shows them. */
+  @Builder
+  private workspaceHeader(workspace: HerdrWorkspace) {
+    Column({ space: 0 }) {
+      Text(workspace.title())
+        .fontSize(Tokens.textBody)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.fg())
+        .width('100%')
+      if (workspace.shortFolder().length > 0) {
+        Text(workspace.shortFolder())
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
+  }
+
   @Builder
   private section(title: string) {
     Text(title)
@@ -246,21 +700,5 @@ export struct AgentsView {
     .onClick(() => {
       this.openTask(task);
     })
-  }
-
-  private fg(): string {
-    return this.dark() ? Palette.foregroundDark : Palette.foreground;
-  }
-
-  private secondary(): string {
-    return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
-  }
-
-  private dark(): boolean {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return false;
-    }
-    return context.resourceManager.getConfigurationSync().colorMode === 0;
   }
 }
