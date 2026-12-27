@@ -11,6 +11,7 @@ import chatSortTest from './threads/ChatSortTest';
 import tableParserTest from './markdown/TableParserTest';
 import deviceIdentityTest from './pairing/DeviceIdentityTest';
 import deepLinkTest from './pairing/DeepLinkTest';
+import deepLinkParseTest from './pairing/DeepLinkParseTest';
 import pairingStoreDecodeTest from './pairing/PairingStoreDecodeTest';
 import pairingReplacedTest from './pairing/PairingReplacedTest';
 import speechTextTest from './speech/SpeechTextTest';
@@ -58,6 +59,7 @@ export default function testsuite() {
   tableParserTest();
   deviceIdentityTest();
   deepLinkTest();
+  deepLinkParseTest();
   pairingStoreDecodeTest();
   pairingReplacedTest();
   speechTextTest();

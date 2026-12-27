@@ -35,6 +35,8 @@ export struct ChatView {
   themeMode: string = 'system';
   /** The thread being shown; a change reloads the messages. */
   @Prop @Watch('onThreadChanged') thread: ThreadSummary | undefined = undefined;
+  /** A draft a compose link prefilled for this chat, applied once. */
+  initialDraft: string | undefined = undefined;
   /** Provided by the shell: the API, the socket, and the ledger. */
   api: ((id: string) => Promise<ThreadWithMessages | undefined>) | undefined = undefined;
   /** Deletes one message on the host (supplied by the shell's API client). */
@@ -108,6 +110,10 @@ export struct ChatView {
   private dictationBase: string = '';
 
   aboutToAppear(): void {
+    if (this.initialDraft !== undefined) {
+      this.draft = this.initialDraft;
+      this.initialDraft = undefined;
+    }
     this.load();
     // Subscribed once per mount and dropped on unmount: without the drop,
     // every re-entry into the chat adds another listener and each event is

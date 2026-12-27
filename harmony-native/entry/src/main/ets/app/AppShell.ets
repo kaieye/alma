@@ -89,6 +89,8 @@ export struct AppShell {
   @State private connError: string = '';
   /** The thread opened in the chat view, if any. */
   @State private openThread: ThreadSummary | undefined = undefined;
+  /** A prefilled draft for the next opened chat (a compose link), consumed once. */
+  private pendingDraft: string | undefined = undefined;
   @State private showSettings: boolean = false;
   @State private addingDevice: boolean = false;
   @State private showTrash: boolean = false;
@@ -130,6 +132,12 @@ export struct AppShell {
   private logTimer: number = -1;
   /** Unsubscribes from links arriving while the app is running. */
   private deepLinkUnsubscribe: (() => void) | undefined = undefined;
+  private threadLinkUnsubscribe: (() => void) | undefined = undefined;
+  private composeLinkUnsubscribe: (() => void) | undefined = undefined;
+  /** A conversation link waiting for the host to be online, if any. */
+  private pendingThreadFromLink: string | undefined = undefined;
+  /** A compose link's draft text waiting for the app to open a new chat. */
+  private pendingComposeText: string | undefined = undefined;
   /** Pending AskUserQuestion requests and tool approvals from the handoff sockets. */
   @State private pendingQuestions: PendingQuestion[] = [];
   @State private pendingApprovals: PendingApproval[] = [];
@@ -189,11 +197,33 @@ export struct AppShell {
     this.deepLinkUnsubscribe = DeepLink.onLink((arrived: PairingLink) => {
       this.confirmDeepLink(arrived);
     });
+    // `alma://thread/<id>` and `alma://compose?text=…` links: open the chat
+    // or a new chat with the draft, once the host is online.
+    const pendingThread = DeepLink.takeThread();
+    if (pendingThread !== undefined) {
+      this.pendingThreadFromLink = pendingThread;
+    }
+    const pendingCompose = DeepLink.takeCompose();
+    if (pendingCompose !== undefined) {
+      this.pendingComposeText = pendingCompose;
+    }
+    this.threadLinkUnsubscribe = DeepLink.onThreadLink((id: string) => {
+      this.pendingThreadFromLink = id;
+      this.applyPendingLinks();
+    });
+    this.composeLinkUnsubscribe = DeepLink.onComposeLink((text: string) => {
+      this.pendingComposeText = text;
+      this.applyPendingLinks();
+    });
   }
 
   aboutToDisappear(): void {
     this.deepLinkUnsubscribe?.();
     this.deepLinkUnsubscribe = undefined;
+    this.threadLinkUnsubscribe?.();
+    this.threadLinkUnsubscribe = undefined;
+    this.composeLinkUnsubscribe?.();
+    this.composeLinkUnsubscribe = undefined;
     this.socketUnsubscribe?.();
     this.socketUnsubscribe = undefined;
     this.appearanceUnsub?.();
@@ -325,6 +355,7 @@ export struct AppShell {
         // ArkTS reuses the component instance across threads otherwise.
         ChatView({
           thread: this.openThread,
+          initialDraft: this.pendingDraft,
           themeMode: this.themeMode,
           api: (id: string) => this.loadThread(id),
           onDeleteMessage: (id: string) => this.deleteMessage(id),
@@ -356,6 +387,8 @@ export struct AppShell {
           },
           onBack: () => {
             this.openThread = undefined;
+            // A compose link's draft belongs to the opening it prefilled.
+            this.pendingDraft = undefined;
             if (this.returnToPersonal) {
               this.returnToPersonal = false;
               this.showPersonal = true;
@@ -878,6 +911,7 @@ export struct AppShell {
           this.startHandoffSockets(deps, client);
           Logger.info(`connected: ${threads.length} threads`);
           this.learnHostIdentity(api);
+          this.applyPendingLinks();
         })
         .catch((e: Error) => {
           this.connState = 'offline';
@@ -2531,6 +2565,49 @@ export struct AppShell {
       return Promise.resolve(undefined);
     }
     return api.imageData(src);
+  }
+
+  /**
+   * `alma://thread/<id>` opens that conversation; `alma://compose?text=…`
+   * opens a new chat with the text prefilled in the composer (never sent by
+   * itself). Both wait until the host is online, then consume once.
+   */
+  private applyPendingLinks(): void {
+    if (this.connState !== 'online') {
+      return;
+    }
+    const threadId = this.pendingThreadFromLink;
+    if (threadId !== undefined) {
+      this.pendingThreadFromLink = undefined;
+      this.openThreadById(threadId);
+    }
+    const compose = this.pendingComposeText;
+    if (compose !== undefined) {
+      this.pendingComposeText = undefined;
+      this.openCompose(compose);
+    }
+  }
+
+  /** Opens a new chat whose composer starts with `text` (not sent). */
+  private openCompose(text: string): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    api.createThread('New chat')
+      .then((thread: ThreadSummary | undefined) => {
+        if (thread === undefined) {
+          return;
+        }
+        this.threads = [thread].concat(this.threads);
+        // Set the draft before the chat mounts: ChatView reads `initialDraft`
+        // when it is created, and a later write would arrive too late.
+        this.pendingDraft = text;
+        this.openThread = thread;
+      })
+      .catch(() => {
+        Logger.warn('could not open a new chat for a compose link');
+      });
   }
 
   private fg(): string {

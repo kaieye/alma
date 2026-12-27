@@ -646,6 +646,22 @@ healthy ≥5s session.
       stage/commit/push actions, the in-app browser and remote screen
       streaming (ScreenLiveView)
 
+### System entries (plan §13) — partial
+
+- [x] `alma://thread/<id>` (Android `AlmaActivity` / iOS `AlmaApp` intent) and
+      `alma://compose?text=…` registered in `module.json5` (`viewData` with
+      `alma`/`thread`/`compose`), parsed in `platform/DeepLink.ets`
+      (`threadLinkId`, `composeLinkText`), held until the host is online and
+      consumed once by `AppShell` (`applyPendingLinks`): a thread link opens
+      that conversation (`openThreadById`), a compose link opens a new chat
+      with its text prefilled in the composer (`initialDraft`, never sent by
+      itself). Verified on the emulator: a thread link landed straight in the
+      chat, a compose link opened "New chat" with "hi there" in the field.
+      4 local cases (`test/pairing/DeepLinkParseTest.ets`, alongside the
+      pairing deep link's 4 cases)
+- [ ] Not ported: share-extension targets, app shortcuts / widgets, and
+      notification actions (the local notifications carry no reply buttons)
+
 ### Relay tunnel — what is proven on a real device
 
 - [x] HKDF routing token (`core/relay/RelayCrypto.ets`) is byte-correct: a
