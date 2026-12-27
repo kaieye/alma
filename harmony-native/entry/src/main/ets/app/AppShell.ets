@@ -32,6 +32,8 @@ import { AgentsView } from '../features/agents/AgentsView';
 import { BoardsClient } from '../core/networking/BoardsClient';
 import { WorkspaceClient } from '../core/networking/WorkspaceClient';
 import { WorkspaceView } from '../features/workspace/WorkspaceView';
+import { LeadClient } from '../core/networking/LeadClient';
+import { LegionClient } from '../core/networking/LegionClient';
 import { Logger } from '../platform/Logger';
 import { DeepLink } from '../platform/DeepLink';
 import { CryptoProbe } from '../platform/CryptoProbe';
@@ -111,6 +113,8 @@ export struct AppShell {
   @State private showWorkspace: boolean = false;
   @State private workspaceId: string = '';
   @State private workspacePath: string = '';
+  @State private leadClient: LeadClient | undefined = undefined;
+  @State private legionClient: LegionClient | undefined = undefined;
   /** The host's settings document (`GET /api/settings`). */
   @State private settings: AppSettings = new AppSettings();
   @State private settingsKnown: boolean = false;
@@ -249,6 +253,9 @@ export struct AppShell {
           onResumeTask: (id: string) => this.resumeAgentTask(id),
           herdr: Dependencies.shared().getHerdr(),
           boardsClient: this.boardsClient,
+          leadClient: this.leadClient,
+          legionClient: this.legionClient,
+          onOpenThread: (id: string) => { this.openThreadById(id); },
           herdrAvailable: this.herdrAvailable,
           herdrOnline: this.herdrOnline,
           onClose: () => {
@@ -777,7 +784,9 @@ export struct AppShell {
           this.api = undefined;
           this.botsClient = undefined;
           this.boardsClient = undefined;
-      this.workspaceClient = undefined;
+          this.workspaceClient = undefined;
+          this.leadClient = undefined;
+          this.legionClient = undefined;
           this.threads = [];
           this.workspaces = [];
           this.models = [];
@@ -834,6 +843,8 @@ export struct AppShell {
           this.botsClient = new BotsClient(client, device);
           this.boardsClient = new BoardsClient(client, device);
           this.workspaceClient = new WorkspaceClient(client, device);
+          this.leadClient = new LeadClient(client, device);
+          this.legionClient = new LegionClient(client, device);
           const threads = await api.threads();
           this.threads = threads;
           this.workspaces = await api.workspaces();
@@ -1949,7 +1960,9 @@ export struct AppShell {
           this.api = undefined;
           this.botsClient = undefined;
           this.boardsClient = undefined;
-      this.workspaceClient = undefined;
+          this.workspaceClient = undefined;
+          this.leadClient = undefined;
+          this.legionClient = undefined;
           this.pairing = undefined;
           this.openThread = undefined;
           this.showSettings = false;
@@ -2274,6 +2287,30 @@ export struct AppShell {
       .catch(() => {
         Logger.warn('could not delete the thread');
       });
+  }
+
+  /** Opens a Lead child in the existing chat surface. */
+  private openThreadById(id: string): void {
+    const found = this.findThread(id);
+    if (found !== undefined) {
+      this.showAgents = false;
+      this.openThread = found;
+      return;
+    }
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    api.thread(id).then((detail: ThreadWithMessages | undefined) => {
+      const thread = detail?.thread;
+      if (thread !== undefined) {
+        this.showAgents = false;
+        this.threads = [thread].concat(this.threads);
+        this.openThread = thread;
+      }
+    }).catch(() => {
+      Logger.warn('could not open the Lead thread');
+    });
   }
 
   /** One thread by id from the loaded list. */

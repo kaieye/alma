@@ -24,6 +24,10 @@ import { common } from '@kit.AbilityKit';
 import { AgentChatView } from './AgentChatView';
 import { BoardsView } from '../boards/BoardsView';
 import { BoardsClient } from '../../core/networking/BoardsClient';
+import { LeadClient } from '../../core/networking/LeadClient';
+import { LegionClient } from '../../core/networking/LegionClient';
+import { LeadView } from '../lead/LeadView';
+import { LegionView } from '../legion/LegionView';
 import { Logger } from '../../platform/Logger';
 
 /**
@@ -56,6 +60,9 @@ export struct AgentsView {
   herdr: HerdrClient | undefined = undefined;
   /** Boards REST client for the connected host. */
   boardsClient: BoardsClient | undefined = undefined;
+  leadClient: LeadClient | undefined = undefined;
+  legionClient: LegionClient | undefined = undefined;
+  onOpenThread: ((id: string) => void) | undefined = undefined;
   /** Whether the host's herdr answered `/api/herdr/info` (null while asking). */
   @Prop @Watch('onHerdrAvailableChanged') herdrAvailable: boolean | undefined = undefined;
   /** Whether herdr is running on the Mac. */
@@ -71,6 +78,8 @@ export struct AgentsView {
   @State private groups: WorkspaceGroup[] = [];
   @State private openPane: string = '';
   @State private showBoards: boolean = false;
+  @State private showLead: boolean = false;
+  @State private showLegion: boolean = false;
   @State private loading: boolean = true;
   /** Whether the socket has sent its first snapshot (before that the home
    *  shows the spinner, not "No agents yet"). */
@@ -139,10 +148,23 @@ export struct AgentsView {
 
   build() {
     Column() {
-      if (!this.showBoards) {
+      if (!this.showBoards && !this.showLead && !this.showLegion) {
         this.header()
       }
-      if (this.showBoards) {
+      if (this.showLead) {
+        LeadView({
+          client: this.leadClient,
+          themeMode: this.themeMode,
+          onOpenThread: (id: string) => { this.onOpenThread?.(id); },
+          onBack: () => { this.showLead = false; }
+        })
+      } else if (this.showLegion) {
+        LegionView({
+          client: this.legionClient,
+          themeMode: this.themeMode,
+          onBack: () => { this.showLegion = false; }
+        })
+      } else if (this.showBoards) {
         BoardsView({
           client: this.boardsClient,
           themeMode: this.themeMode,
@@ -201,6 +223,22 @@ export struct AgentsView {
           .fontColor(this.secondary())
           .backgroundColor(Color.Transparent)
           .onClick(() => { this.showBoards = true; })
+      }
+      if (this.openPane.length === 0 && this.detail === undefined) {
+        Button('Lead')
+          .fontSize(this.fs(Tokens.textCaption))
+          .height(28)
+          .borderRadius(8)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => { this.showLead = true; })
+        Button('Legion')
+          .fontSize(this.fs(Tokens.textCaption))
+          .height(28)
+          .borderRadius(8)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => { this.showLegion = true; })
       }
       if (this.herdrAvailable === true && this.openPane.length === 0) {
         Button(this.byWorkspace ? 'Sections' : 'Spaces')

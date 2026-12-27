@@ -848,3 +848,33 @@ entry point, automated cases, and on-device evidence.
       bot profile editing and picture rendering, room creation/member/goal
       management, and bot/group bindings. No on-device Personal screenshot or
       interaction evidence has been captured.
+
+## 10. Lead and Legion
+
+References: `docs/lead.md`, `docs/legion.md`; Android
+`networking/LeadApi.kt`, `networking/LegionApi.kt`, `lead/LeadModels.kt`, and
+`legion/LegionModels.kt`; iOS `Lead/LeadModel.swift` and
+`Legion/LegionHomeView.swift`.
+
+- [x] Lead list and detail wire models defensively parse goals, states, child
+      threads, open questions, and answer options (`core/lead/LeadModels.ets`).
+- [x] Lead REST reads and start/stop/answer actions use the documented routes
+      (`core/networking/LeadClient.ets`).
+- [x] The Agents header opens Lead; leads open their child thread in the shell's
+      existing chat view, and pending questions can be answered there
+      (`features/agents/AgentsView.ets`, `features/lead/LeadView.ets`,
+      `app/AppShell.ets`).
+- [x] Legion squads parse members, callsigns, ranks, active operation states,
+      and open asks; answer and pause use the Android API routes
+      (`core/legion/LegionModels.ets`, `core/networking/LegionClient.ets`).
+- [x] The Agents header opens Legion, shows the host's squads and member roster,
+      and states plainly when no squads exist (`features/legion/LegionView.ets`).
+- [x] 14 local model/derivation cases cover both contracts
+      (`entry/src/test/lead/LeadTest.ets`,
+      `entry/src/test/legion/LegionTest.ets`, registered in
+      `entry/src/test/List.test.ets`).
+- [~] Lead strip, handoff target selection, spawning/follow-up, archive and goal
+      editing, and paired-computer thread navigation remain to port.
+- [~] Legion scaffold/roster editing, deploy/debrief, operation map and round
+      controls, and standalone operation history remain to port.
+- [ ] On-device visual and paired-computer interaction review remains.

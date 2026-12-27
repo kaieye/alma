@@ -27,6 +27,8 @@ import appSettingsTest from './settings/AppSettingsTest';
 import workspaceModelsTest from './workspace/WorkspaceModelsTest';
 import boardsTest from './boards/BoardsTest';
 import personalTest from './personal/PersonalModelsTest';
+import leadTest from './lead/LeadTest';
+import legionTest from './legion/LegionTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -71,4 +73,6 @@ export default function testsuite() {
   workspaceModelsTest();
   boardsTest();
   personalTest();
+  leadTest();
+  legionTest();
 }
