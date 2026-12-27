@@ -7,6 +7,10 @@ import utf8Test from './markdown/Utf8Test';
 import innerFrameTest from './relay/InnerFrameTest';
 import threadGroupingTest from './threads/ThreadGroupingTest';
 import tableParserTest from './markdown/TableParserTest';
+import appearanceTest from './design/AppearanceTest';
+import terminalPrefsTest from './design/TerminalPrefsTest';
+import connectionLogTest from './logging/ConnectionLogTest';
+import appSettingsTest from './settings/AppSettingsTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -31,4 +35,8 @@ export default function testsuite() {
   innerFrameTest();
   threadGroupingTest();
   tableParserTest();
+  appearanceTest();
+  terminalPrefsTest();
+  connectionLogTest();
+  appSettingsTest();
 }

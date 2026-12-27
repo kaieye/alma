@@ -1,5 +1,6 @@
 import { AgentsInfo, AgentTask, AgentTaskDetail, AgentTaskMessage, DiscoveredAgent } from '../../core/networking/AlmaApi';
 import { Palette, Tokens } from '../../design/Tokens';
+import { SettingsStore } from '../settings/SettingsStore';
 
 /**
  * Agents: the CLI agents the host discovered and the subagent tasks it runs.
@@ -11,6 +12,8 @@ import { Palette, Tokens } from '../../design/Tokens';
  */
 @Component
 export struct AgentsView {
+  /** Mirrored from SettingsStore by the shell so a theme change repaints this screen. */
+  themeMode: string = 'system';
   info: AgentsInfo = new AgentsInfo();
   onClose: (() => void) | undefined = undefined;
   /** Loads one task's detail; the shell supplies the API call. */
@@ -39,7 +42,7 @@ export struct AgentsView {
             }
           })
         Text(this.detail !== undefined ? (this.detail.description.length > 0 ? this.detail.description : 'Task') : 'Agents')
-          .fontSize(Tokens.textBody)
+          .fontSize(this.fs(Tokens.textBody))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.fg())
           .maxLines(1)
@@ -80,10 +83,10 @@ export struct AgentsView {
                     .fontSize(18)
                   Column({ space: 2 }) {
                     Text(agent.name)
-                      .fontSize(Tokens.textBody)
+                      .fontSize(this.fs(Tokens.textBody))
                       .fontColor(this.fg())
                     Text(agent.installed ? (agent.version ?? 'installed') : 'not installed')
-                      .fontSize(Tokens.textCaption)
+                      .fontSize(this.fs(Tokens.textCaption))
                       .fontColor(this.secondary())
                   }
                   .alignItems(HorizontalAlign.Start)
@@ -122,12 +125,12 @@ export struct AgentsView {
         Column({ space: 4 }) {
           Row({ space: 8 }) {
             Text(`Status: ${this.detail?.status ?? ''}`)
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(this.secondary())
               .layoutWeight(1)
             if (this.detail !== undefined && this.canResume(this.detail.status)) {
               Button('Resume')
-                .fontSize(Tokens.textCaption)
+                .fontSize(this.fs(Tokens.textCaption))
                 .height(28)
                 .borderRadius(8)
                 .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
@@ -140,7 +143,7 @@ export struct AgentsView {
           .width('100%')
           if (this.detail !== undefined && this.detail.prompt.length > 0) {
             Text(this.detail.prompt)
-              .fontSize(Tokens.textBody)
+              .fontSize(this.fs(Tokens.textBody))
               .fontColor(this.fg())
           }
         }
@@ -152,10 +155,10 @@ export struct AgentsView {
         ListItem() {
           Column({ space: 2 }) {
             Text(message.role)
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(this.secondary())
             Text(message.content)
-              .fontSize(Tokens.textBody)
+              .fontSize(this.fs(Tokens.textBody))
               .fontColor(this.fg())
               .width('100%')
           }
@@ -222,7 +225,7 @@ export struct AgentsView {
   @Builder
   private section(title: string) {
     Text(title)
-      .fontSize(Tokens.textCaption)
+      .fontSize(this.fs(Tokens.textCaption))
       .fontColor(this.secondary())
       .width('100%')
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
@@ -232,12 +235,12 @@ export struct AgentsView {
   private taskRow(task: AgentTask) {
     Column({ space: 2 }) {
       Text(task.description.length > 0 ? task.description : task.id)
-        .fontSize(Tokens.textBody)
+        .fontSize(this.fs(Tokens.textBody))
         .fontColor(this.fg())
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
       Text(`${task.type.length > 0 ? task.type : 'task'} · ${task.status}`)
-        .fontSize(Tokens.textCaption)
+        .fontSize(this.fs(Tokens.textCaption))
         .fontColor(this.secondary())
     }
     .alignItems(HorizontalAlign.Start)
@@ -248,6 +251,11 @@ export struct AgentsView {
     })
   }
 
+  /** A font size scaled by Settings → Appearance → Text Size (Standard is 1x). */
+  private fs(size: number): number {
+    return Math.round(size * SettingsStore.textSizeScale() * 10) / 10;
+  }
+
   private fg(): string {
     return this.dark() ? Palette.foregroundDark : Palette.foreground;
   }
@@ -256,8 +264,17 @@ export struct AgentsView {
     return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
   }
 
+  /** Dark mode: the saved Appearance choice (System / Light / Dark) applied
+   *  over the device's colour mode. */
   private dark(): boolean {
     const context = this.getUIContext().getHostContext();
+    const mode = this.themeMode;
+    if (mode === 'dark') {
+      return true;
+    }
+    if (mode === 'light') {
+      return false;
+    }
     if (context === undefined) {
       return false;
     }

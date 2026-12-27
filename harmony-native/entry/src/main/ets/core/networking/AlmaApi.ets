@@ -2,6 +2,20 @@ import { TunnelHttpResponse } from '../relay/RelayClient';
 import { HostTransport } from './HostTransport';
 import { util } from '@kit.ArkTS';
 import { Logger } from '../../platform/Logger';
+import {
+  AppSettings,
+  BackgroundModelInfo,
+  BackgroundModelKind,
+  CodingAgent,
+  DesktopUpdate,
+  PluginCommandInfo,
+  PromptInfo,
+  ReferenceKindInfo,
+  SettingsPatch,
+  stringField,
+  TrashedThread,
+  TrashList
+} from '../settings/AppSettings';
 
 /**
  * The Alma host's HTTP API, over the encrypted relay tunnel.
@@ -195,21 +209,10 @@ export class AlmaApi {
         return out;
       }
       for (const raw of parsed as Record<string, Object>[]) {
-        const id = AlmaApi.stringField(raw, 'id');
-        if (id === undefined) {
-          continue;
+        const provider = ProviderConfig.from(raw);
+        if (provider !== undefined) {
+          out.push(provider);
         }
-        const provider = new ProviderConfig();
-        provider.id = id;
-        provider.name = AlmaApi.stringField(raw, 'name') ?? id;
-        provider.type = AlmaApi.stringField(raw, 'type') ?? '';
-        provider.baseURL = AlmaApi.stringField(raw, 'baseURL') ?? '';
-        provider.enabled = AlmaApi.boolField(raw, 'enabled') ?? true;
-        const models = AlmaApi.arrayField(raw, 'models');
-        provider.modelCount = models !== undefined ? models.length : 0;
-        const apiKey = AlmaApi.stringField(raw, 'apiKey');
-        provider.hasKey = apiKey !== undefined && apiKey.length > 0;
-        out.push(provider);
       }
       return out;
     } catch (e) {
@@ -362,39 +365,76 @@ export class AlmaApi {
    * `GET /api/providers/:id/models` — the models a provider exposes.
    * Each entry has `id`, and `isManual` when it was added by hand.
    */
-  async providerModels(id: string): Promise<ProviderModelRow[]> {
+  /**
+   * `GET /api/providers/:id/models` — every model the provider offers, with
+   * `enabled` set for the ids in `enabledIds` (the provider record's `models`).
+   * Enabled ids the host no longer lists are appended so nothing disappears.
+   */
+  async providerModels(id: string, enabledIds: string[]): Promise<ProviderModelRow[]> {
     const out: ProviderModelRow[] = [];
+    const seen: string[] = [];
     const text = await this.request('GET', `/api/providers/${encodeURIComponent(id)}/models`, undefined);
-    if (text === undefined) {
-      return out;
-    }
-    try {
-      const parsed = JSON.parse(text) as Record<string, Object>;
-      const rows = AlmaApi.arrayField(parsed, 'models');
-      if (rows === undefined) {
-        return out;
-      }
-      for (const raw of rows) {
-        const mid = AlmaApi.stringField(raw, 'id');
-        if (mid === undefined) {
-          continue;
+    if (text !== undefined) {
+      try {
+        const parsed = JSON.parse(text) as Record<string, Object>;
+        const rows = AlmaApi.arrayField(parsed, 'models');
+        if (rows !== undefined) {
+          for (const raw of rows) {
+            const row = ProviderModelRow.from(raw);
+            if (row === undefined || seen.indexOf(row.id) >= 0) {
+              continue;
+            }
+            seen.push(row.id);
+            row.enabled = enabledIds.indexOf(row.id) >= 0;
+            out.push(row);
+          }
         }
-        const row = new ProviderModelRow();
-        row.id = mid;
-        row.name = AlmaApi.stringField(raw, 'name') ?? mid;
-        row.isManual = AlmaApi.boolField(raw, 'isManual') ?? false;
-        out.push(row);
+      } catch (e) {
+        // Fall through: enabled ids still show.
       }
-      return out;
-    } catch (e) {
-      return out;
     }
+    for (const enabledId of enabledIds) {
+      if (seen.indexOf(enabledId) >= 0) {
+        continue;
+      }
+      const row = new ProviderModelRow();
+      row.id = enabledId;
+      row.name = enabledId;
+      row.isManual = false;
+      row.enabled = true;
+      out.push(row);
+    }
+    return out;
   }
 
   /** `PUT /api/providers/:id/models` — replace the provider's model list. */
   async setProviderModels(id: string, modelIds: string[]): Promise<boolean> {
     const body: Record<string, Object> = {};
     body['models'] = modelIds;
+    const text = await this.request('PUT', `/api/providers/${encodeURIComponent(id)}/models`, JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  /** `PUT /api/providers/:id` — patch fields (enabled, apiKey, baseURL, apiFormat...). */
+  async updateProvider(id: string, patch: Record<string, Object>): Promise<boolean> {
+    const text = await this.request('PUT', `/api/providers/${encodeURIComponent(id)}`, JSON.stringify(patch));
+    return text !== undefined;
+  }
+
+  /** `PUT /api/providers/:id` — update fields (base URL, API format, ...). */
+  async setProviderBaseURL(id: string, baseURL: string): Promise<boolean> {
+    const body: Record<string, Object> = {};
+    body['baseURL'] = baseURL;
+    return this.updateProvider(id, body);
+  }
+
+  /** `POST /api/providers/:id/models` is not a route; adding a model by hand is
+   *  done by saving the enabled ids plus the full available list. This wraps
+   *  `PUT /api/providers/:id/models` with both arrays. */
+  async saveProviderModelsWithAvailable(id: string, enabledIds: string[], available: Record<string, Object>[]): Promise<boolean> {
+    const body: Record<string, Object> = {};
+    body['models'] = enabledIds;
+    body['availableModels'] = available;
     const text = await this.request('PUT', `/api/providers/${encodeURIComponent(id)}/models`, JSON.stringify(body));
     return text !== undefined;
   }
@@ -604,6 +644,375 @@ export class AlmaApi {
     return response.status >= 200 && response.status <= 299;
   }
 
+  /** `GET /api/settings` — the host's settings document, reduced to what the
+   *  phone's Settings pages read (`AppSettings` on Android/iOS). */
+  async settings(): Promise<AppSettings | undefined> {
+    const text = await this.request('GET', '/api/settings', undefined);
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      return AppSettings.from(JSON.parse(text) as Record<string, Object>);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `PUT /api/settings` — deep-merges the patch on the host and returns the
+   *  updated settings (the host's answer is the whole document). */
+  async putSettings(patch: Record<string, Object>): Promise<AppSettings | undefined> {
+    const text = await this.request('PUT', '/api/settings', JSON.stringify(patch));
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      return AppSettings.from(JSON.parse(text) as Record<string, Object>);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `PUT /api/settings` `general.theme` — the host's own theme choice
+   *  (`system` | `light` | `dark`). */
+  async setGeneralTheme(theme: string): Promise<AppSettings | undefined> {
+    return this.putSettings(SettingsPatch.generalTheme(theme));
+  }
+
+  /** `PUT /api/settings` `general.hiddenFeatures` — Features to Show. */
+  async setHiddenFeatures(ids: string[]): Promise<AppSettings | undefined> {
+    return this.putSettings(SettingsPatch.hiddenFeatures(ids));
+  }
+
+  /** `PUT /api/settings` `ui.<key>` — one boolean settings.ui switch. */
+  async setUISwitch(key: string, on: boolean): Promise<AppSettings | undefined> {
+    return this.putSettings(SettingsPatch.uiSwitch(key, on));
+  }
+
+  /** `PUT /api/settings` `toolModel.model` / `liveTranslation.model`. `id`
+   *  undefined or empty clears the choice. */
+  async setBackgroundModel(kind: BackgroundModelKind, id: string | undefined): Promise<AppSettings | undefined> {
+    return this.putSettings(BackgroundModelInfo.body(kind, id));
+  }
+
+  /** `PUT /api/settings` `skillExtraction.<key>` — the Skills page's two
+   *  switches. */
+  async setSkillExtraction(key: string, on: boolean): Promise<boolean> {
+    const text = await this.request('PUT', '/api/settings', JSON.stringify(SettingsPatch.skillExtraction(key, on)));
+    return text !== undefined;
+  }
+
+  /** `GET /api/update/status` — the computer's own Alma update (DesktopUpdate
+   *  on both clients). Undefined when the host is unreachable. */
+  async desktopUpdate(): Promise<DesktopUpdate | undefined> {
+    const text = await this.request('GET', '/api/update/status', undefined);
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      return DesktopUpdate.from(JSON.parse(text) as Record<string, Object>);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `POST /api/update/check` — has the host check for a new version now.
+   *  The status, and why it failed if it did. */
+  async checkDesktopUpdate(): Promise<UpdateCheckResult> {
+    const text = await this.request('POST', '/api/update/check', '{}');
+    const result = new UpdateCheckResult();
+    if (text === undefined) {
+      result.status = 'error';
+      return result;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      result.status = stringField(parsed, 'status') ?? 'error';
+      result.message = stringField(parsed, 'message');
+    } catch (e) {
+      result.status = 'error';
+    }
+    return result;
+  }
+
+  /** `POST /api/update/download` — starts the host's update download. */
+  async downloadDesktopUpdate(): Promise<boolean> {
+    const text = await this.request('POST', '/api/update/download', '{}');
+    return text !== undefined;
+  }
+
+  /** `POST /api/update/install` — restarts the host into the downloaded
+   *  update. The host's status word: "installing", "not-ready"... */
+  async installDesktopUpdate(): Promise<string> {
+    const text = await this.request('POST', '/api/update/install', '{}');
+    if (text === undefined) {
+      return 'error';
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      return stringField(parsed, 'status') ?? 'error';
+    } catch (e) {
+      return 'error';
+    }
+  }
+
+  /** `GET /api/prompts` — the saved prompts the composer's `/` offers. */
+  async prompts(): Promise<PromptInfo[]> {
+    const out: PromptInfo[] = [];
+    const text = await this.request('GET', '/api/prompts', undefined);
+    if (text === undefined) {
+      return out;
+    }
+    try {
+      const parsed = JSON.parse(text) as Object;
+      if (!Array.isArray(parsed)) {
+        return out;
+      }
+      for (const raw of parsed as Record<string, Object>[]) {
+        const prompt = PromptInfo.from(raw);
+        if (prompt !== undefined) {
+          out.push(prompt);
+        }
+      }
+      return out;
+    } catch (e) {
+      return out;
+    }
+  }
+
+  /** `GET /api/plugins/commands` — the commands the host's plugins registered. */
+  async pluginCommands(): Promise<PluginCommandInfo[]> {
+    const out: PluginCommandInfo[] = [];
+    const text = await this.request('GET', '/api/plugins/commands', undefined);
+    if (text === undefined) {
+      return out;
+    }
+    try {
+      const parsed = JSON.parse(text) as Object;
+      if (!Array.isArray(parsed)) {
+        return out;
+      }
+      for (const raw of parsed as Record<string, Object>[]) {
+        const command = PluginCommandInfo.from(raw);
+        if (command !== undefined) {
+          out.push(command);
+        }
+      }
+      return out;
+    } catch (e) {
+      return out;
+    }
+  }
+
+  /** `GET /api/refs/kinds` — the kinds of object a message can point at. */
+  async referenceKinds(): Promise<ReferenceKindInfo[]> {
+    const out: ReferenceKindInfo[] = [];
+    const text = await this.request('GET', '/api/refs/kinds', undefined);
+    if (text === undefined) {
+      return out;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const rows = AlmaApi.arrayField(parsed, 'kinds');
+      if (rows !== undefined) {
+        for (const raw of rows) {
+          const kind = ReferenceKindInfo.from(raw);
+          if (kind !== undefined) {
+            out.push(kind);
+          }
+        }
+      }
+      out.sort((a: ReferenceKindInfo, b: ReferenceKindInfo) => a.order - b.order);
+      return out;
+    } catch (e) {
+      return out;
+    }
+  }
+
+  /** `POST /api/prompt/optimize` — rewrites a composer draft prompt. */
+  async optimizePrompt(prompt: string, model?: string, threadId?: string, mode: string = 'chat'): Promise<PromptOptimizeResult> {
+    const body: Record<string, Object> = {};
+    body['prompt'] = prompt;
+    body['mode'] = mode;
+    if (model !== undefined && model.length > 0) {
+      body['model'] = model;
+    }
+    if (threadId !== undefined && threadId.length > 0) {
+      body['threadId'] = threadId;
+    }
+    const result = new PromptOptimizeResult();
+    const text = await this.request('POST', '/api/prompt/optimize', JSON.stringify(body));
+    if (text === undefined) {
+      return result;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      result.prompt = stringField(parsed, 'prompt') ?? '';
+      result.model = stringField(parsed, 'model');
+    } catch (e) {
+      // Leave the empty result; the caller keeps its draft.
+    }
+    return result;
+  }
+
+  /** `GET /api/trash/threads` — Recently Deleted, newest deleted first.
+   *  `supported` is false on a host that predates the route (404). */
+  async trashedThreads(): Promise<TrashList> {
+    const result = new TrashList();
+    const headers = new Map<string, string>();
+    headers.set('accept', 'application/json');
+    let response: TunnelHttpResponse;
+    try {
+      response = await this.client.fetch('GET', '/api/trash/threads', headers);
+    } catch (e) {
+      return result;
+    }
+    if (response.status === 404) {
+      result.supported = false;
+      return result;
+    }
+    if (response.status < 200 || response.status > 299) {
+      return result;
+    }
+    try {
+      const parsed = JSON.parse(decodeUtf8(response.body)) as Record<string, Object>;
+      result.threads = TrashedThread.list(parsed);
+    } catch (e) {
+      // Leave empty.
+    }
+    return result;
+  }
+
+  /** `POST /api/trash/threads/:id/restore` — brings a deleted chat back. */
+  async restoreTrashedThread(id: string): Promise<boolean> {
+    const text = await this.request('POST', `/api/trash/threads/${encodeURIComponent(id)}/restore`, '{}');
+    return text !== undefined;
+  }
+
+  /** `DELETE /api/trash/threads/:id` — deletes a Recently Deleted chat for
+   *  good, now. */
+  async purgeTrashedThread(id: string): Promise<boolean> {
+    const headers = new Map<string, string>();
+    headers.set('accept', 'application/json');
+    const response = await this.client.fetch('DELETE', `/api/trash/threads/${encodeURIComponent(id)}`, headers);
+    return response.status >= 200 && response.status <= 299;
+  }
+
+  /** `GET /api/herdr/agents/versions` — the computer's coding agents: which
+   *  are installed, their versions, and which can be updated. Undefined on an
+   *  Alma from before this page (404/400). */
+  async codingAgents(): Promise<CodingAgent[] | undefined> {
+    const headers = new Map<string, string>();
+    headers.set('accept', 'application/json');
+    let response: TunnelHttpResponse;
+    try {
+      response = await this.client.fetch('GET', '/api/herdr/agents/versions', headers);
+    } catch (e) {
+      return undefined;
+    }
+    if (response.status < 200 || response.status > 299) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(decodeUtf8(response.body)) as Record<string, Object>;
+      const rows = AlmaApi.arrayField(parsed, 'agents');
+      const parsedRows: CodingAgent[] = [];
+      if (rows !== undefined) {
+        for (const raw of rows) {
+          const agent = CodingAgent.from(raw);
+          if (agent !== undefined) {
+            parsedRows.push(agent);
+          }
+        }
+      }
+      return CodingAgent.sorted(parsedRows);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `POST /api/herdr/agents/update` — installs or updates the given kinds on
+   *  the host; answers at once with the list as it starts. */
+  async updateCodingAgents(kinds: string[]): Promise<CodingAgent[]> {
+    const body: Record<string, Object> = {};
+    body['kinds'] = kinds;
+    const text = await this.request('POST', '/api/herdr/agents/update', JSON.stringify(body));
+    if (text === undefined) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const rows = AlmaApi.arrayField(parsed, 'agents');
+      const out: CodingAgent[] = [];
+      if (rows !== undefined) {
+        for (const raw of rows) {
+          const agent = CodingAgent.from(raw);
+          if (agent !== undefined) {
+            out.push(agent);
+          }
+        }
+      }
+      return CodingAgent.sorted(out);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** `POST /api/providers/:id/models/fetch` — asks the provider for its models
+   *  now; returns the host's warning, if it gave one. */
+  async fetchProviderModels(id: string): Promise<string | undefined> {
+    const text = await this.request('POST', `/api/providers/${encodeURIComponent(id)}/models/fetch`, '{}');
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      return stringField(parsed, 'warning');
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `POST /api/providers/:id/test` — checks that the provider answers. */
+  async testProvider(id: string, modelId?: string): Promise<ProviderTestResult> {
+    const body: Record<string, Object> = {};
+    if (modelId !== undefined && modelId.length > 0) {
+      body['modelId'] = modelId;
+    }
+    const result = new ProviderTestResult();
+    const text = await this.request('POST', `/api/providers/${encodeURIComponent(id)}/test`, JSON.stringify(body));
+    if (text === undefined) {
+      result.error = 'Request failed';
+      return result;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      result.success = parsed['success'] === true;
+      const latency = parsed['latencyMs'];
+      result.latencyMs = typeof latency === 'number' ? latency as number : undefined;
+      result.error = stringField(parsed, 'error');
+      if (!result.success && (result.error === undefined || result.error.length === 0)) {
+        result.error = 'Request failed';
+      }
+    } catch (e) {
+      result.error = 'Unexpected response';
+    }
+    return result;
+  }
+
+  /** `GET /api/providers/:id` — one provider's full record, including the
+   *  model list it was created with. The list route omits some fields. */
+  async provider(id: string): Promise<ProviderConfig | undefined> {
+    const text = await this.request('GET', `/api/providers/${encodeURIComponent(id)}`, undefined);
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      return ProviderConfig.from(JSON.parse(text) as Record<string, Object>);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
   /** A GET returning the response body as text, or undefined on a non-2xx. */
   private async getText(path: string): Promise<string | undefined> {
     return this.request('GET', path, undefined);
@@ -659,6 +1068,23 @@ export class SkillInfo {
   enabled: boolean = true;
   /** Where it came from: bundled, user, workspace... */
   source: string = '';
+
+  static from(raw: Record<string, Object>): SkillInfo | undefined {
+    const id = AlmaApi.stringField(raw, 'id');
+    if (id === undefined || id.length === 0) {
+      return undefined;
+    }
+    const skill = new SkillInfo();
+    skill.id = id;
+    skill.name = AlmaApi.stringField(raw, 'name') ?? id;
+    skill.description = AlmaApi.stringField(raw, 'description') ?? '';
+    skill.enabled = AlmaApi.boolField(raw, 'enabled') ?? true;
+    const source = raw['source'];
+    if (typeof source === 'string') {
+      skill.source = source as string;
+    }
+    return skill;
+  }
 }
 
 /** One model row of a provider (`GET /api/providers/:id/models`). */
@@ -669,6 +1095,18 @@ export class ProviderModelRow {
   isManual: boolean = false;
   /** Whether the model is enabled for chats. */
   enabled: boolean = true;
+
+  static from(raw: Record<string, Object>): ProviderModelRow | undefined {
+    const mid = AlmaApi.stringField(raw, 'id');
+    if (mid === undefined || mid.length === 0) {
+      return undefined;
+    }
+    const row = new ProviderModelRow();
+    row.id = mid;
+    row.name = AlmaApi.stringField(raw, 'name') ?? mid;
+    row.isManual = AlmaApi.boolField(raw, 'isManual') ?? false;
+    return row;
+  }
 }
 
 /** One AI provider configured on the host (`GET /api/providers`). */
@@ -677,12 +1115,94 @@ export class ProviderConfig {
   name: string = '';
   type: string = '';
   baseURL: string = '';
+  /** An OpenAI-compatible endpoint of the user's own: its API format is theirs to pick. */
+  apiFormat: string = '';
   enabled: boolean = true;
   /** How many models are enabled for it. */
   modelCount: number = 0;
+  /** Enabled model ids (`models` on the wire). */
+  models: string[] = [];
   /** Whether an API key is stored (the key itself never leaves the host). */
   hasKey: boolean = false;
+  /** The last four characters of the stored key, when long enough to show one. */
+  keyHint: string = '';
+
+  isPlugin(): boolean {
+    return this.type === 'plugin';
+  }
+
+  isAcp(): boolean {
+    return this.type === 'acp';
+  }
+
+  isCustom(): boolean {
+    return this.type === 'custom';
+  }
+
+  static from(raw: Record<string, Object>): ProviderConfig | undefined {
+    const id = AlmaApi.stringField(raw, 'id');
+    if (id === undefined || id.length === 0) {
+      return undefined;
+    }
+    const provider = new ProviderConfig();
+    provider.id = id;
+    provider.name = AlmaApi.stringField(raw, 'name') ?? id;
+    provider.type = AlmaApi.stringField(raw, 'type') ?? '';
+    provider.baseURL = AlmaApi.stringField(raw, 'baseURL') ?? '';
+    provider.apiFormat = AlmaApi.stringField(raw, 'apiFormat') ?? '';
+    provider.enabled = AlmaApi.boolField(raw, 'enabled') ?? true;
+    const models = PricingRaw.strings(raw['models']);
+    provider.models = models;
+    provider.modelCount = models.length;
+    const apiKey = AlmaApi.stringField(raw, 'apiKey') ?? '';
+    provider.hasKey = apiKey.length > 0;
+    provider.keyHint = apiKey.length > 8 ? apiKey.substring(apiKey.length - 4) : '';
+    return provider;
+  }
 }
+
+/** Small helpers decoding loosely-shaped JSON values (provider models can be
+ *  strings or `{id}` objects). */
+class PricingRaw {
+  static strings(value: Object | undefined): string[] {
+    const out: string[] = [];
+    if (!Array.isArray(value)) {
+      return out;
+    }
+    for (const item of value as Object[]) {
+      if (typeof item === 'string') {
+        out.push(item as string);
+      } else if (item !== undefined && typeof item === 'object') {
+        const id = AlmaApi.stringField(item as Record<string, Object>, 'id');
+        if (id !== undefined && id.length > 0) {
+          out.push(id);
+        }
+      }
+    }
+    return out;
+  }
+}
+
+/** The `POST /api/providers/:id/test` answer. */
+export class ProviderTestResult {
+  success: boolean = false;
+  latencyMs: number | undefined = undefined;
+  error: string | undefined = undefined;
+}
+
+/** The `POST /api/prompt/optimize` answer. */
+export class PromptOptimizeResult {
+  prompt: string = '';
+  model: string | undefined = undefined;
+}
+
+/** The `POST /api/update/check` answer: its status word and any message. */
+export class UpdateCheckResult {
+  status: string = 'error';
+  message: string | undefined = undefined;
+}
+
+
 
 /** One agent discovered on the host (`GET /api/agents`). */
 export class DiscoveredAgent {

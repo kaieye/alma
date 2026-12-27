@@ -5,6 +5,9 @@ import { TunnelHttpResponse } from '../relay/RelayClient';
 import { Utf8 } from '../markdown/Utf8';
 import { HostTransport } from './HostTransport';
 
+/** The direct transport's own lane in the connection log. */
+const DIRECT_LOG = Logger.lane('relay');
+
 /**
  * A plaintext (non-E2E) pairing's transport: HTTP and WebSocket straight to the
  * host, no encryption, no relay tunnel.
@@ -32,6 +35,9 @@ export class DirectClient implements HostTransport {
 
   /** Nothing to hand-shake: a direct link is ready as soon as it is built. */
   async connect(): Promise<void> {
+    if (this.state !== 'ready') {
+      DIRECT_LOG.info('Direct connection ready (no encryption)');
+    }
     this.state = 'ready';
   }
 
@@ -77,7 +83,7 @@ export class DirectClient implements HostTransport {
       }
       return result;
     } catch (e) {
-      Logger.warn(`direct ${method} ${path} failed: ${JSON.stringify(e)}`);
+      DIRECT_LOG.error(`Direct ${method} ${path} failed: ${JSON.stringify(e)}`);
       const failed = new TunnelHttpResponse();
       failed.status = 0;
       return failed;

@@ -4,6 +4,7 @@ import { ThreadSocket, ThreadEvent } from '../../core/networking/ThreadSocket';
 import { ThreadLedger } from '../../core/ledger/ThreadLedger';
 import { ChatMessage, ChatMessageMetadata } from '../../core/ledger/ChatModels';
 import { Palette, Tokens } from '../../design/Tokens';
+import { SettingsStore } from '../settings/SettingsStore';
 import { Logger } from '../../platform/Logger';
 import { MarkdownSplitter, MarkdownBlock, BlockKind } from '../../core/markdown/MarkdownSplitter';
 import { InlineMarkdown, InlineSpan, InlineStyle } from '../../core/markdown/InlineMarkdown';
@@ -23,6 +24,8 @@ import { TableParser, MarkdownTable, TableAlign } from '../../core/markdown/Tabl
  */
 @Component
 export struct ChatView {
+  /** Mirrored from SettingsStore by the shell so a theme change repaints this screen. */
+  themeMode: string = 'system';
   /** The thread being shown; a change reloads the messages. */
   @Prop @Watch('onThreadChanged') thread: ThreadSummary | undefined = undefined;
   /** Provided by the shell: the API, the socket, and the ledger. */
@@ -115,7 +118,7 @@ export struct ChatView {
           this.onBack?.();
         })
       Text(this.thread?.title !== undefined && this.thread.title.length > 0 ? this.thread.title : 'Untitled')
-        .fontSize(Tokens.textBody)
+        .fontSize(this.fs(Tokens.textBody))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.fg())
         .maxLines(1)
@@ -124,7 +127,7 @@ export struct ChatView {
       if (this.models.length > 0) {
         // The model picker: what the composer sends with.
         Button(this.model.length > 0 ? this.model : 'Model')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(28)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -150,7 +153,7 @@ export struct ChatView {
         ListItem() {
           Column({ space: 4 }) {
             Text(message.role === 'user' ? 'You' : 'Alma')
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(this.secondary())
             this.messageBody(message)
           }
@@ -172,7 +175,7 @@ export struct ChatView {
     Column({ space: 6 }) {
       if (this.error.length > 0) {
         Text(this.error)
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.danger())
           .width('100%')
           .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
@@ -181,7 +184,7 @@ export struct ChatView {
         if (this.usage !== undefined) {
           // The context gauge: "48K · 12%", as the composer's ring shows it.
           Text(`${ContextUsage.brief(this.usage.totalTokens)} · ${this.usage.shown()}%`)
-            .fontSize(Tokens.textCaption)
+            .fontSize(this.fs(Tokens.textCaption))
             .fontColor(this.secondary())
             .padding({ left: Tokens.spaceMd })
         }
@@ -196,7 +199,7 @@ export struct ChatView {
             this.draft = value;
           })
         Button('↻')
-          .fontSize(Tokens.textBody)
+          .fontSize(this.fs(Tokens.textBody))
           .width(40)
           .height(40)
           .borderRadius(10)
@@ -207,7 +210,7 @@ export struct ChatView {
             this.regenerate();
           })
         Button('Send')
-          .fontSize(Tokens.textBody)
+          .fontSize(this.fs(Tokens.textBody))
           .height(40)
           .borderRadius(10)
           .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
@@ -662,7 +665,7 @@ export struct ChatView {
               .borderRadius(8)
           } else {
             Text(attachment.filename.length > 0 ? attachment.filename : (attachment.mediaType.length > 0 ? attachment.mediaType : 'file'))
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(this.secondary())
               .width('100%')
               .padding(8)
@@ -675,7 +678,7 @@ export struct ChatView {
         // The model's thinking, dimmed and marked: the desktop shows it above
         // the answer so the reader can tell it from the reply.
         Text(`Thinking: ${message.reasoning}`)
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.secondary())
           .width('100%')
           .padding({ left: 8, top: 4, bottom: 4 })
@@ -683,7 +686,7 @@ export struct ChatView {
       }
       if (message.hasTool) {
         Text(`Used ${message.toolName.length > 0 ? message.toolName : 'a tool'}${message.toolState.length > 0 ? ` · ${message.toolState}` : ''}`)
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.secondary())
           .width('100%')
           .padding(8)
@@ -704,7 +707,7 @@ export struct ChatView {
                 .width('100%')
             }
             Text(block.text)
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(this.fg())
               .fontFamily('monospace')
               .width('100%')
@@ -721,11 +724,11 @@ export struct ChatView {
             ForEach(block.text.split('\n'), (item: string, index: number) => {
               Row() {
                 Text(this.listMarker(item))
-                  .fontSize(Tokens.textBody)
+                  .fontSize(this.fs(Tokens.textBody))
                   .fontColor(this.secondary())
                   .width(20)
                 Text(InlineMarkdown.plainText(item.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')))
-                  .fontSize(Tokens.textBody)
+                  .fontSize(this.fs(Tokens.textBody))
                   .fontColor(this.fg())
                   .layoutWeight(1)
               }
@@ -741,7 +744,7 @@ export struct ChatView {
               Row({ space: 0 }) {
                 ForEach(InlineMarkdown.parse(line), (span: InlineSpan) => {
                   Text(span.text)
-                    .fontSize(Tokens.textBody)
+                    .fontSize(this.fs(Tokens.textBody))
                     .fontColor(span.style === InlineStyle.Code || span.style === InlineStyle.Link ? this.secondary() : this.fg())
                     .fontWeight(span.style === InlineStyle.Bold ? FontWeight.Bold : FontWeight.Normal)
                     .fontStyle(span.style === InlineStyle.Italic ? FontStyle.Italic : FontStyle.Normal)
@@ -771,7 +774,7 @@ export struct ChatView {
         Row() {
           ForEach(row, (cell: string, cellIndex: number) => {
             Text(cell)
-              .fontSize(Tokens.textCaption)
+              .fontSize(this.fs(Tokens.textCaption))
               .fontColor(rowIndex === 0 ? this.fg() : this.secondary())
               .fontWeight(rowIndex === 0 ? FontWeight.Medium : FontWeight.Normal)
               .layoutWeight(1)
@@ -831,6 +834,11 @@ export struct ChatView {
     return texts.join('\n\n');
   }
 
+  /** A font size scaled by Settings → Appearance → Text Size (Standard is 1x). */
+  private fs(size: number): number {
+    return Math.round(size * SettingsStore.textSizeScale() * 10) / 10;
+  }
+
   private fg(): string {
     return this.dark() ? Palette.foregroundDark : Palette.foreground;
   }
@@ -847,8 +855,17 @@ export struct ChatView {
     return this.dark() ? Palette.borderDark : '#f1f1f4';
   }
 
+  /** Dark mode: the saved Appearance choice (System / Light / Dark) applied
+   *  over the device's colour mode. */
   private dark(): boolean {
     const context = this.getUIContext().getHostContext();
+    const mode = this.themeMode;
+    if (mode === 'dark') {
+      return true;
+    }
+    if (mode === 'light') {
+      return false;
+    }
     if (context === undefined) {
       return false;
     }

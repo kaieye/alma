@@ -242,7 +242,8 @@ healthy ≥5s session.
       `GET /api/search/threads?q=…`; an empty query shows the full list again
 - [x] Projects: `GET /api/workspaces` loaded on connect; a new chat opens a
       project picker (`POST /api/threads` with `workspaceId`)
-- [x] `threadLabels()` and `models()` on the API client (no screens yet)
+- [x] `threadLabels()` and `models()` on the API client; `models()` now feeds
+      the Settings background-model picker and Providers model counts
 - [x] Workspace grouping in the list: `core/threads/ThreadGrouping.ets` with 11
       local cases (bucket by workspace root, worktrees under their parent,
       favorites lead, "No project" last, project order then name); the list
@@ -328,7 +329,54 @@ healthy ≥5s session.
 - [x] Provider add form, API key sheet, and model selection sheet: tapping a
       provider opens actions (Set API key / Models), the Models sheet toggles
       each model (`GET`/`PUT /api/providers/:id/models`)
-- [ ] Appearance theme, voice, push
+- [~] Appearance theme, voice, push — the settings surfaces and the phone's
+      own appearance landed; voice and push are still absent:
+      - [x] Settings root is a categorized list (`SettingsPage` in-view nav,
+            matching Android's `SettingsView.kt`): Your Device / Your Devices,
+            Connection (host, encryption, paired, computer update, connection
+            log, Forget This Device), Features to Show, Providers, Coding
+            Agents, Tool Model, Skills, Recently Deleted, Appearance, Terminal,
+            About, Voice
+      - [x] Theme = System / Light / Dark (`design/Appearance.ets`,
+            `Appearance.isDark`), saved locally (`SettingsStore`) and honoured
+            by every view's `dark()` over the system colour mode; the host's
+            own `general.theme` is read from `GET /api/settings` and written
+            with `PUT /api/settings` (`setGeneralTheme`)
+      - [x] Text Size = Small / Standard / Large / Extra Large (`Appearance.scaled`,
+            the same 15/17 .. 21/17 ratios Android uses), saved locally and
+            applied to the list screens (`fs()` in `AppShell`/`ChatView`/
+            `AgentsView`) and every Settings page (`SettingsStyle.text`)
+      - [x] Terminal Font (`design/TerminalPrefs.ets` `TerminalFont`: JetBrains
+            Mono / Hack / Cascadia Code), Color scheme (`TerminalSchemeStore`
+            with Alma light/dark + the 74 generated base46 themes, "Same as
+            Computer" following the computer's theme names, contrast-checked
+            selection highlight), and Text Size (8..24 pt stepper, `clamped` /
+            `pinched` / `stepped` / `fit`), persisted under the same preference
+            keys both clients use (`SettingsStore`)
+      - [x] Connection log: ring buffer (600 entries) of timestamped lines
+            (`core/logging/ConnectionLog.ets`) fed by `Logger` plus the relay,
+            direct and thread-socket lanes; the page lists them with
+            copy/clear and a Last 10 Minutes / Last Hour / Everything range,
+            persisted in preferences
+      - [x] Features to Show (`FeaturesPage`, `general.hiddenFeatures`),
+            Tool Model / Live translation model (`BackgroundModelPage`),
+            Skills (`SkillsPage`, including `skillExtraction.enabled`/`autoSave`),
+            Coding Agents (`CodingAgentsPage`: `GET /api/herdr/agents/versions`,
+            `POST /api/herdr/agents/update`, polling while busy), Recently
+            Deleted (`RecentlyDeletedPage`: `GET /api/trash/threads`, restore,
+            delete forever with the 30-day days-left label)
+      - [x] Providers detail page (`ProviderDetailPage`): enabled, API key,
+            base URL, model list with toggles, Fetch Models, Add Model by hand,
+            Test Connection, Delete Provider (`PUT /api/providers/:id`,
+            `POST /api/providers/:id/test`, `POST /api/providers/:id/models/fetch`)
+      - [x] API surface for the remaining composer/prompts routes: `/api/prompts`,
+            `/api/plugins/commands`, `/api/refs/kinds`, `POST /api/prompt/optimize`,
+            `/api/update/status|check|download|install`
+      - [ ] Voice input engine / dictation models (the Settings → Voice section
+            is a placeholder row; no speech engine on HarmonyOS yet)
+      - [ ] Push notifications / notification prefs
+      - [ ] App icon picker and Visual effects / Chat water toggles (iOS-only
+            surfaces so far)
 
 ### Relay tunnel — what is proven on a real device
 

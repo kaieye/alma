@@ -8,7 +8,26 @@ import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
-import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow } from '../core/networking/AlmaApi';
+import {
+  AlmaApi,
+  AgentsInfo,
+  AgentTaskDetail,
+  ContextUsage,
+  ModelInfo,
+  ProviderConfig,
+  ProviderModelRow,
+  ProviderTestResult,
+  SkillInfo,
+  ThreadSummary,
+  ThreadWithMessages,
+  UpdateCheckResult,
+  Workspace
+} from '../core/networking/AlmaApi';
+import { AppSettings, CodingAgent, DesktopUpdate, TrashedThread, TrashList } from '../core/settings/AppSettings';
+import { ConnectionLog, LogEntry } from '../core/logging/ConnectionLog';
+import { SettingsHandlers } from '../features/settings/SettingsHandlers';
+import { SettingsStore } from '../features/settings/SettingsStore';
+import { systemDark } from '../features/settings/SettingsTheme';
 import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup, FoldedResult } from '../core/threads/ThreadGrouping';
 import { ThreadSocket } from '../core/networking/ThreadSocket';
 import { ChatView } from '../features/chat/ChatView';
@@ -64,10 +83,46 @@ export struct AppShell {
   @State private showSettings: boolean = false;
   @State private addingDevice: boolean = false;
   @State private pairings: Pairing[] = [];
+  /** The host's settings document (`GET /api/settings`). */
+  @State private settings: AppSettings = new AppSettings();
+  @State private settingsKnown: boolean = false;
+  /** The computer's own Alma update (`GET /api/update/status`). */
+  @State private update: DesktopUpdate | undefined = undefined;
+  /** The saved theme (`system` | `light` | `dark`), mirrored into @State so a
+   *  change in Settings repaints every screen that calls `dark()`. */
+  @State private themeMode: string = 'system';
+  /** The saved Text Size key, mirrored for the same reason. */
+  @State private textSizeKey: string = 'standard';
   private api: AlmaApi | undefined = undefined;
+  private handlersObject: SettingsHandlers | undefined = undefined;
+  private appearanceUnsub: (() => void) | undefined = undefined;
+  private logTimer: number = -1;
 
   aboutToAppear(): void {
     Dependencies.shared().start();
+    // Phone-local preferences (theme, text size, terminal font/scheme/size,
+    // connection log) load before the first paint so the views resolve the
+    // saved appearance instead of flashing the system default.
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      SettingsStore.load(context as common.Context).then(() => {
+        this.themeMode = SettingsStore.themeMode();
+        this.textSizeKey = SettingsStore.textSizeKey();
+      }).catch(() => {
+        Logger.warn('could not read the settings preferences');
+      });
+    }
+    this.appearanceUnsub = SettingsStore.onChange(() => {
+      this.themeMode = SettingsStore.themeMode();
+      this.textSizeKey = SettingsStore.textSizeKey();
+    });
+    // Persists the connection log buffer when lines were added.
+    this.logTimer = setInterval(() => {
+      const ctx = this.getUIContext().getHostContext();
+      if (ctx !== undefined) {
+        SettingsStore.persistLogIfChanged(ctx as common.Context);
+      }
+    }, 5000);
     this.restore();
     // The host unit-test previewer has no crypto modules, so the tunnel's
     // primitives can only be checked on a device. One line per primitive in
@@ -77,6 +132,15 @@ export struct AppShell {
     const link = DeepLink.take();
     if (link !== undefined) {
       this.confirmDeepLink(link);
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.appearanceUnsub?.();
+    this.appearanceUnsub = undefined;
+    if (this.logTimer !== -1) {
+      clearInterval(this.logTimer);
+      this.logTimer = -1;
     }
   }
 
@@ -109,6 +173,7 @@ export struct AppShell {
     Column() {
       if (this.pairing === undefined) {
         PairingView({
+          themeMode: this.themeMode,
           onPair: (link: PairingLink) => {
             this.pair(link);
           }
@@ -116,6 +181,7 @@ export struct AppShell {
       } else if (this.showAgents) {
         AgentsView({
           info: this.agentsInfo,
+          themeMode: this.themeMode,
           loadTask: (id: string) => this.loadAgentTask(id),
           onResumeTask: (id: string) => this.resumeAgentTask(id),
           onClose: () => {
@@ -126,6 +192,7 @@ export struct AppShell {
         // The pairing page opened from Settings: it has a close button and
         // hands back once a host is paired (`PairingView.onDone`).
         PairingView({
+          themeMode: this.themeMode,
           onPair: (link: PairingLink) => {
             this.addingDevice = false;
             this.pair(link);
@@ -141,26 +208,12 @@ export struct AppShell {
           connState: this.connState,
           hostLabel: this.pairing?.title() ?? '',
           providers: this.providers,
-          onToggleProvider: (id: string, enabled: boolean) => {
-            this.toggleProvider(id, enabled);
-          },
-          onDeleteProvider: (id: string) => {
-            this.deleteProvider(id);
-          },
-          onAddProvider: (name: string, type: string, apiKey: string, baseURL: string) => {
-            this.addProvider(name, type, apiKey, baseURL);
-          },
-          onSetProviderKey: (id: string, apiKey: string) => {
-            this.setProviderKey(id, apiKey);
-          },
-          onLoadProviderModels: (id: string) => this.loadProviderModels(id),
-          onSetProviderModels: (id: string, modelIds: string[]) => {
-            this.setProviderModels(id, modelIds);
-          },
           skills: this.skills,
-          onToggleSkill: (id: string, enabled: boolean) => {
-            this.toggleSkill(id, enabled);
-          },
+          models: this.models,
+          settings: this.settings,
+          settingsKnown: this.settingsKnown,
+          update: this.update,
+          handlers: this.handlers(),
           onForget: (id: string) => {
             this.forget(id);
           },
@@ -176,6 +229,7 @@ export struct AppShell {
         // ArkTS reuses the component instance across threads otherwise.
         ChatView({
           thread: this.openThread,
+          themeMode: this.themeMode,
           api: (id: string) => this.loadThread(id),
           onDeleteMessage: (id: string) => this.deleteMessage(id),
           onBranchThread: (threadId: string, messageId: string) => {
@@ -211,14 +265,14 @@ export struct AppShell {
             .fontWeight(FontWeight.Bold)
             .fontColor(this.fg())
           Text(this.connLabel())
-            .fontSize(Tokens.textCaption)
+            .fontSize(this.fs(Tokens.textCaption))
             .fontColor(this.secondary())
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
         Button(this.showArchived ? 'Chats' : 'Archived')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -229,7 +283,7 @@ export struct AppShell {
             this.searchResults = [];
           })
         Button('Agents')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -238,7 +292,7 @@ export struct AppShell {
             this.openAgents();
           })
         Button('Settings')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -247,7 +301,7 @@ export struct AppShell {
             this.openSettings();
           })
         Button('+ New')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
@@ -256,7 +310,7 @@ export struct AppShell {
             this.newThread();
           })
         Button('Refresh')
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
           .fontColor(this.secondary())
@@ -288,7 +342,7 @@ export struct AppShell {
             .width(32)
             .height(32)
           Text('Connecting to your computer…')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
         }
         .width('100%')
@@ -297,12 +351,12 @@ export struct AppShell {
       } else if (this.connState === 'offline') {
         Column({ space: 10 }) {
           Text(this.connError.length > 0 ? this.connError : 'Could not connect to your computer.')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
             .textAlign(TextAlign.Center)
             .padding({ left: Tokens.spaceLg, right: Tokens.spaceLg })
           Button('Try again')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .height(40)
             .borderRadius(10)
             .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
@@ -317,7 +371,7 @@ export struct AppShell {
       } else if (this.visibleThreads().length === 0) {
         Column({ space: 8 }) {
           Text(this.showArchived ? 'No archived chats.' : 'No conversations yet.')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
         }
         .width('100%')
@@ -335,7 +389,7 @@ export struct AppShell {
               if (this.hiddenCount(group) > 0) {
                 ListItem() {
                   Text(`Show all (${this.hiddenCount(group)} more)`)
-                    .fontSize(Tokens.textCaption)
+                    .fontSize(this.fs(Tokens.textCaption))
                     .fontColor(this.secondary())
                     .width('100%')
                     .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 8, bottom: 8 })
@@ -364,7 +418,7 @@ export struct AppShell {
       Blank()
       Column({ space: 12 }) {
         Text('Rename conversation')
-          .fontSize(Tokens.textTitle)
+          .fontSize(this.fs(Tokens.textTitle))
           .fontWeight(FontWeight.Bold)
           .fontColor(this.fg())
           .width('100%')
@@ -380,14 +434,14 @@ export struct AppShell {
         Row() {
           Blank()
           Button('Cancel')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
             .backgroundColor(Color.Transparent)
             .onClick(() => {
               this.renameOpen = false;
             })
           Button('Rename')
-            .fontSize(Tokens.textBody)
+            .fontSize(this.fs(Tokens.textBody))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
             .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
@@ -424,7 +478,7 @@ export struct AppShell {
   @Builder
   private groupHeader(group: ThreadGroup) {
     Text(group.title())
-      .fontSize(Tokens.textCaption)
+      .fontSize(this.fs(Tokens.textCaption))
       .fontColor(this.secondary())
       .width('100%')
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
@@ -435,12 +489,12 @@ export struct AppShell {
     Row({ space: 8 }) {
       Column({ space: 4 }) {
         Text(this.titleOf(row))
-          .fontSize(Tokens.textBody)
+          .fontSize(this.fs(Tokens.textBody))
           .fontColor(this.fg())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.subtitleOf(row))
-          .fontSize(Tokens.textCaption)
+          .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.secondary())
       }
       .alignItems(HorizontalAlign.Start)
@@ -604,6 +658,13 @@ export struct AppShell {
         this.models = await api.models();
         this.providers = await api.providers();
         this.skills = await api.skills();
+        await this.loadSettings(api);
+        api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+          if (update !== undefined) {
+            this.update = update;
+          }
+        }).catch(() => {
+        });
         this.connState = 'online';
         if (deps.getSocket() === undefined) {
           const socket = new ThreadSocket(client);
@@ -619,173 +680,351 @@ export struct AppShell {
       });
   }
 
-  /** Toggles one provider and updates the row. */
-  private toggleProvider(id: string, enabled: boolean): void {
-    const api = this.api;
-    if (api === undefined) {
+  /** Loads `GET /api/settings` and keeps the computer's theme names for the
+   *  terminal's "Same as Computer" choice. */
+  private async loadSettings(api: AlmaApi): Promise<void> {
+    const settings = await api.settings();
+    if (settings === undefined) {
       return;
     }
-    api.setProviderEnabled(id, enabled)
-      .then((ok: boolean) => {
-        if (!ok) {
-          return;
+    this.settings = settings;
+    this.settingsKnown = true;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      SettingsStore.noteMacThemes(context as common.Context, settings.darkTheme, settings.lightTheme).catch(() => {
+      });
+    }
+  }
+
+  /** The handlers object the Settings screens call through. Built once and
+   *  cached, so every page talks to the same bound methods. */
+  private handlers(): SettingsHandlers {
+    const existing = this.handlersObject;
+    if (existing !== undefined) {
+      return existing;
+    }
+    const h = new SettingsHandlers();
+    h.loadPairings = () => this.reloadPairings();
+    h.forgetPairing = (id: string) => {
+      this.forget(id);
+    };
+    h.addDevice = () => {
+      this.addingDevice = true;
+    };
+    h.loadProviders = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(this.providers);
+      }
+      return api.providers().then((rows: ProviderConfig[]) => {
+        this.providers = rows;
+        return rows;
+      });
+    };
+    h.createProvider = (name: string, type: string, apiKey: string, baseURL: string) => this.createProviderAsync(name, type, apiKey, baseURL);
+    h.deleteProvider = (id: string) => this.deleteProviderAsync(id);
+    h.updateProvider = (id: string, patch: Record<string, Object>) => this.updateProviderAsync(id, patch);
+    h.setProviderModels = (id: string, modelIds: string[], available?: Record<string, Object>[]) =>
+      this.saveProviderModelsAsync(id, modelIds, available);
+    h.loadProviderModels = (provider: ProviderConfig) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.providerModels(provider.id, provider.models);
+    };
+    h.fetchProviderModels = (id: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.fetchProviderModels(id);
+    };
+    h.testProvider = (id: string, modelId?: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        const failed = new ProviderTestResult();
+        failed.error = 'Not connected';
+        return Promise.resolve(failed);
+      }
+      return api.testProvider(id, modelId);
+    };
+    h.loadSkills = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(this.skills);
+      }
+      return api.skills().then((rows: SkillInfo[]) => {
+        this.skills = rows;
+        return rows;
+      });
+    };
+    h.setSkillEnabled = (id: string, enabled: boolean) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.setSkillEnabled(id, enabled).then((ok: boolean) => {
+        if (ok) {
+          this.applySkillEnabled(id, enabled);
         }
-        const updated: ProviderConfig[] = [];
-        for (const p of this.providers) {
-          if (p.id === id) {
-            const copy = new ProviderConfig();
-            copy.id = p.id;
-            copy.name = p.name;
-            copy.type = p.type;
-            copy.baseURL = p.baseURL;
-            copy.enabled = enabled;
-            copy.modelCount = p.modelCount;
-            copy.hasKey = p.hasKey;
-            updated.push(copy);
-          } else {
-            updated.push(p);
+        return ok;
+      });
+    };
+    h.loadSettings = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.settings().then((settings: AppSettings | undefined) => {
+        if (settings !== undefined) {
+          this.settings = settings;
+          this.settingsKnown = true;
+        }
+        return settings;
+      });
+    };
+    h.saveSettings = (patch: Record<string, Object>) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.putSettings(patch).then((settings: AppSettings | undefined) => {
+        if (settings !== undefined) {
+          this.settings = settings;
+          this.settingsKnown = true;
+          const context = this.getUIContext().getHostContext();
+          if (context !== undefined) {
+            SettingsStore.noteMacThemes(context as common.Context, settings.darkTheme, settings.lightTheme).catch(() => {
+            });
           }
         }
-        this.providers = updated;
-      })
-      .catch(() => {
-        Logger.warn('could not toggle the provider');
+        return settings;
       });
-  }
-
-  /** Loads one provider's models. */
-  private loadProviderModels(id: string): Promise<ProviderModelRow[]> {
-    const api = this.api;
-    if (api === undefined) {
-      return Promise.resolve([]);
-    }
-    return api.providerModels(id);
-  }
-
-  /** Saves one provider's enabled models. */
-  private setProviderModels(id: string, modelIds: string[]): void {
-    const api = this.api;
-    if (api === undefined) {
-      return;
-    }
-    api.setProviderModels(id, modelIds)
-      .then((ok: boolean) => {
-        if (!ok) {
-          return;
+    };
+    h.setSkillExtraction = (key: string, on: boolean) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.setSkillExtraction(key, on);
+    };
+    h.loadCodingAgents = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.codingAgents();
+    };
+    h.updateCodingAgents = (kinds: string[]) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.updateCodingAgents(kinds);
+    };
+    h.loadTrash = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(new TrashList());
+      }
+      return api.trashedThreads();
+    };
+    h.restoreThread = (id: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.restoreTrashedThread(id).then((ok: boolean) => {
+        if (ok) {
+          api.threads().then((rows: ThreadSummary[]) => {
+            this.threads = rows;
+          }).catch(() => {
+          });
         }
-        // Refresh the provider row's model count.
+        return ok;
+      });
+    };
+    h.purgeThread = (id: string) => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      return api.purgeTrashedThread(id);
+    };
+    h.loadPrompts = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.prompts();
+    };
+    h.loadPluginCommands = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve([]);
+      }
+      return api.pluginCommands();
+    };
+    h.loadDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+        if (update !== undefined) {
+          this.update = update;
+        }
+        return update;
+      });
+    };
+    h.checkDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        const failed = new UpdateCheckResult();
+        failed.status = 'error';
+        return Promise.resolve(failed);
+      }
+      return api.checkDesktopUpdate().then((result: UpdateCheckResult) => {
+        api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+          if (update !== undefined) {
+            this.update = update;
+          }
+        }).catch(() => {
+        });
+        return result;
+      });
+    };
+    h.downloadDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve(false);
+      }
+      const before = this.update;
+      if (before !== undefined && before.available()) {
+        const next = new DesktopUpdate();
+        next.current = before.current;
+        next.status = 'downloading';
+        next.supported = before.supported;
+        next.version = before.version;
+        next.percent = 0;
+        this.update = next;
+      }
+      return api.downloadDesktopUpdate().then((ok: boolean) => {
+        api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+          if (update !== undefined) {
+            this.update = update;
+          }
+        }).catch(() => {
+        });
+        return ok;
+      });
+    };
+    h.installDesktopUpdate = () => {
+      const api = this.api;
+      if (api === undefined) {
+        return Promise.resolve('error');
+      }
+      return api.installDesktopUpdate();
+    };
+    this.handlersObject = h;
+    return h;
+  }
+
+  /** Every pairing this phone holds, for the Settings root. */
+  private reloadPairings(): Promise<Pairing[]> {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return Promise.resolve(this.pairings);
+    }
+    const store = new PairingStore();
+    return store.loadAll(context as common.Context).then((rows: Pairing[]) => {
+      this.pairings = rows;
+      return rows;
+    });
+  }
+
+  private createProviderAsync(name: string, type: string, apiKey: string, baseURL: string): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    return api.addProvider(name, type, apiKey, baseURL).then((ok: boolean) => {
+      if (ok) {
         api.providers().then((rows: ProviderConfig[]) => {
           this.providers = rows;
+        }).catch(() => {
         });
-      })
-      .catch(() => {
-        Logger.warn('could not set the provider models');
-      });
+      }
+      return ok;
+    });
   }
 
-  /** Sets one provider's API key and refreshes its row. */
-  private setProviderKey(id: string, apiKey: string): void {
+  private deleteProviderAsync(id: string): Promise<boolean> {
     const api = this.api;
     if (api === undefined) {
-      return;
+      return Promise.resolve(false);
     }
-    api.setProviderKey(id, apiKey)
-      .then((ok: boolean) => {
-        if (!ok) {
-          return;
-        }
-        const updated: ProviderConfig[] = [];
-        for (const p of this.providers) {
-          if (p.id === id) {
-            const copy = new ProviderConfig();
-            copy.id = p.id;
-            copy.name = p.name;
-            copy.type = p.type;
-            copy.baseURL = p.baseURL;
-            copy.enabled = p.enabled;
-            copy.modelCount = p.modelCount;
-            copy.hasKey = apiKey.length > 0;
-            updated.push(copy);
-          } else {
-            updated.push(p);
-          }
-        }
-        this.providers = updated;
-      })
-      .catch(() => {
-        Logger.warn('could not set the provider key');
-      });
-  }
-
-  /** Adds one provider and reloads the list. */
-  private addProvider(name: string, type: string, apiKey: string, baseURL: string): void {
-    const api = this.api;
-    if (api === undefined) {
-      return;
-    }
-    api.addProvider(name, type, apiKey, baseURL)
-      .then((ok: boolean) => {
-        if (!ok) {
-          return;
-        }
-        api.providers()
-          .then((rows: ProviderConfig[]) => {
-            this.providers = rows;
-          });
-      })
-      .catch(() => {
-        Logger.warn('could not add the provider');
-      });
-  }
-
-  /** Deletes one provider and removes the row. */
-  private deleteProvider(id: string): void {
-    const api = this.api;
-    if (api === undefined) {
-      return;
-    }
-    api.deleteProvider(id)
-      .then((ok: boolean) => {
-        if (!ok) {
-          return;
-        }
+    return api.deleteProvider(id).then((ok: boolean) => {
+      if (ok) {
         this.providers = this.providers.filter((p: ProviderConfig) => p.id !== id);
-      })
-      .catch(() => {
-        Logger.warn('could not delete the provider');
-      });
+      }
+      return ok;
+    });
   }
 
-  /** Toggles one skill and updates the row. */
-  private toggleSkill(id: string, enabled: boolean): void {
+  private updateProviderAsync(id: string, patch: Record<string, Object>): Promise<boolean> {
     const api = this.api;
     if (api === undefined) {
-      return;
+      return Promise.resolve(false);
     }
-    api.setSkillEnabled(id, enabled)
-      .then((ok: boolean) => {
-        if (!ok) {
-          return;
-        }
-        const updated: SkillInfo[] = [];
-        for (const s of this.skills) {
-          if (s.id === id) {
-            const copy = new SkillInfo();
-            copy.id = s.id;
-            copy.name = s.name;
-            copy.description = s.description;
-            copy.enabled = enabled;
-            copy.source = s.source;
-            updated.push(copy);
-          } else {
-            updated.push(s);
-          }
-        }
-        this.skills = updated;
-      })
-      .catch(() => {
-        Logger.warn('could not toggle the skill');
-      });
+    return api.updateProvider(id, patch).then((ok: boolean) => {
+      if (ok) {
+        api.providers().then((rows: ProviderConfig[]) => {
+          this.providers = rows;
+        }).catch(() => {
+        });
+      }
+      return ok;
+    });
+  }
+
+  private saveProviderModelsAsync(id: string, modelIds: string[], available?: Record<string, Object>[]): Promise<boolean> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(false);
+    }
+    const call = available !== undefined
+      ? api.saveProviderModelsWithAvailable(id, modelIds, available)
+      : api.setProviderModels(id, modelIds);
+    return call.then((ok: boolean) => {
+      if (ok) {
+        api.providers().then((rows: ProviderConfig[]) => {
+          this.providers = rows;
+        }).catch(() => {
+        });
+      }
+      return ok;
+    });
+  }
+
+  /** Applies an already-saved skill toggle to the loaded list. */
+  private applySkillEnabled(id: string, enabled: boolean): void {
+    const updated: SkillInfo[] = [];
+    for (const s of this.skills) {
+      if (s.id === id) {
+        const copy = new SkillInfo();
+        copy.id = s.id;
+        copy.name = s.name;
+        copy.description = s.description;
+        copy.enabled = enabled;
+        copy.source = s.source;
+        updated.push(copy);
+      } else {
+        updated.push(s);
+      }
+    }
+    this.skills = updated;
   }
 
   /** The context-window usage for the open thread. */
@@ -879,6 +1118,20 @@ export struct AppShell {
       return;
     }
     const store = new PairingStore();
+    // Settings shows the host's own document and update state: ask for fresh
+    // ones as the page opens (Android's `refreshSettings`/`refreshDesktopUpdate`
+    // do the same on the Settings LaunchedEffect).
+    const api = this.api;
+    if (api !== undefined) {
+      this.loadSettings(api).catch(() => {
+      });
+      api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
+        if (update !== undefined) {
+          this.update = update;
+        }
+      }).catch(() => {
+      });
+    }
     store.loadAll(context as common.Context)
       .then((rows: Pairing[]) => {
         this.pairings = rows;
@@ -1300,6 +1553,11 @@ export struct AppShell {
     return api.thread(id);
   }
 
+  /** A font size scaled by Settings → Appearance → Text Size (Standard is 1x). */
+  private fs(size: number): number {
+    return Math.round(size * SettingsStore.textSizeScale() * 10) / 10;
+  }
+
   private fg(): string {
     return this.dark() ? Palette.foregroundDark : Palette.foreground;
   }
@@ -1308,11 +1566,12 @@ export struct AppShell {
     return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
   }
 
+  /** Dark mode: the saved Appearance choice (System / Light / Dark) applied
+   *  over the device's colour mode. Reads `themeMode` so a change in Settings
+   *  repaints this screen too. */
   private dark(): boolean {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return false;
-    }
-    return context.resourceManager.getConfigurationSync().colorMode === 0;
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    const mode = this.themeMode;
+    return mode === 'dark' ? true : (mode === 'light' ? false : systemDark(context));
   }
 }
