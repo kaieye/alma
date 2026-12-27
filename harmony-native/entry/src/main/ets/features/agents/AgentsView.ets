@@ -240,7 +240,16 @@ export struct AgentsView {
           .backgroundColor(Color.Transparent)
           .onClick(() => { this.showLegion = true; })
       }
-      if (this.herdrAvailable === true && this.openPane.length === 0) {
+    }
+    .width('100%')
+    .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 0 })
+
+    // The herdr home's layout and sort controls sit on their own line so the
+    // navigation row above (back, title, Boards/Lead/Legion) never crowds the
+    // screen's width and clips a button.
+    if (this.herdrAvailable === true && this.openPane.length === 0
+      && !this.showBoards && !this.showLead && !this.showLegion) {
+      Row({ space: 8 }) {
         Button(this.byWorkspace ? 'Sections' : 'Spaces')
           .fontSize(this.fs(Tokens.textCaption))
           .height(28)
@@ -260,10 +269,11 @@ export struct AgentsView {
             this.sort = this.sort === AgentSort.Status ? AgentSort.Herdr : AgentSort.Status;
             this.rebuildOrder();
           })
+        Blank()
       }
+      .width('100%')
+      .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, bottom: 2 })
     }
-    .width('100%')
-    .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
   }
 
   private headerTitle(): string {

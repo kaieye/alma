@@ -846,8 +846,12 @@ entry point, automated cases, and on-device evidence.
       personal run and approval detail/actions; Today date ranges and full
       result/file routing; memory edit/search/sleep and past-chat/session pages;
       bot profile editing and picture rendering, room creation/member/goal
-      management, and bot/group bindings. No on-device Personal screenshot or
-      interaction evidence has been captured.
+      management, and bot/group bindings.
+- [x] On the emulator (2026-12-27): `Personal` in the thread-list header opens
+      the personal home against the real host — the Alma companion card, the
+      Today / Routines / Bots tabs, Today ("Nothing yet today"), Bots (Alma,
+      Planner, Developer, Designer with avatars) and Rooms ("No rooms yet");
+      screenshot `docs/snapshots/09-personal.png`.
 
 ## 10. Lead and Legion
 
@@ -877,4 +881,7 @@ References: `docs/lead.md`, `docs/legion.md`; Android
       editing, and paired-computer thread navigation remain to port.
 - [~] Legion scaffold/roster editing, deploy/debrief, operation map and round
       controls, and standalone operation history remain to port.
-- [ ] On-device visual and paired-computer interaction review remains.
+- [x] On the emulator (2026-12-27): the Agents header shows `Boards`, `Lead`
+      and `Legion` (wrapped onto a second line with `Spaces` / `Needs You
+      First` so nothing clips); the Lead and Legion screens open from there.
+      The full paired-computer interaction review remains.
