@@ -192,23 +192,39 @@ Curve/algorithm names accepted by this build: `ECC256`, `ECC_256`, `NIST P-256`,
 
 ## What works, and what does not
 
-The pipeline from pairing to a sent message is built:
+The pipeline from pairing to a sent message is built and was measured end to
+end on the HarmonyOS emulator (`Pura 90`, `127.0.0.1:5555`) against a real
+desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
 
 - pairing: the screen, Scan Kit QR, the paste route, the link parser (tested),
-  the row in preferences and the connect code in the platform keystore
+  the row in preferences (`pairings.v2` / `pairings.active`, read back with
+  `getSync` so a restart keeps it), the connect code in `@ohos.security.asset`,
+  the device identity (`x-alma-device` in the keystore), deep links including
+  the confirm dialog while the app is already open, and the re-pair rule (an
+  old row is retired only after the Mac proves the old code was replaced)
 - the encrypted relay tunnel: routing token, ECDH handshake (`hi`/`ok` with
   confirm tags), AES-256-GCM frames with a replay window, JSON and binary inner
   frames, and the multiplexing client (HTTP requests + WebSocket bridges)
-- the API client (`/api/health`, `/api/threads`, `/api/threads/:id`) and the
-  `/ws/threads` socket, including `generate_response`
-- the thread ledger, ported in full with 26 local cases; the chat view merges
-  every event through it so an optimistic bubble is claimed by `optimisticId`
+- the API client (threads, search, workspaces, models, providers, skills,
+  agents, handoff questions/approvals, image upload, settings, trash …) and
+  the `/ws/threads` and `/ws/handoff/*` sockets
+- the thread ledger, ported in full; the chat view merges every event through
+  it so an optimistic bubble is claimed by `optimisticId`, and rows are keyed
+  by the send (`sendKey`)
+- the chat: markdown (code, lists, tables, inline marks, math, footnotes,
+  `<details>`), tool-call cards with input/output, image attachments, message
+  actions (copy, reactions, branch, delete, read aloud), dictation
+- the thread list: project grouping, archive, search, fold, favorites,
+  actions (rename/archive/delete) — the iOS/Android Recents/Projects/GTD
+  layouts are `harmony/d`'s job
+- agents, settings, voice and local notifications: see `PARITY.md`
+- 164 local cases green on the host previewer (`hvigorw test`), plus the
+  `RelayCrypto` cases that need a device
 
-What is **not** verified end to end yet: the device session that proved the
-crypto was cut off mid-run (USB disconnected), so the AES-GCM round trip, the
-handshake against the real desktop and a real send/stream have not been
-re-measured on the phone. The code compiles and the 45 local cases pass; the
-network path needs one more device run.
-
-Not built: deep links (`alma://connect`), thread actions, agents, settings,
-push, voice.
+What is still open is listed as `[ ]` in [`PARITY.md`](PARITY.md): remote push
+(needs a server-side platform — the server accepts only ios/android
+registrations), the herdr Agents home / Boards / terminal (`harmony/e`, `f`,
+`g`), the thread list layouts and drag order (`harmony/d`), and the Settings
+surface (`harmony/c`). Nothing in the network path is unverified: AES-GCM round
+trip, the handshake against the real desktop and a real send/stream were all
+re-measured on the emulator.
