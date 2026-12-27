@@ -289,7 +289,13 @@ healthy ≥5s session.
       (`entry/src/test/threads/ThreadGroupingTest.ets`, `ChatDaysTest.ets`, `ChatSortTest.ets`)
 - [x] Recently Deleted page (`features/threads/RecentlyDeletedView.ets`): `GET /api/trash/threads`, days-left
       per row, tap asks Restore / Delete Now (second confirm), reachable from the list's foot row
-- [ ] Drag order
+- [~] Drag order — the manual order inside a project (`ui.projectThreadOrder`)
+      is parsed and applied (`ThreadGrouping.dragOrdered`, `ProjectThreadOrder`,
+      `api.setProjectThreadOrder`), and the thread action sheet has
+      **Move up / Move down** (`AppShell.moveThread`) that swaps the chat with
+      its neighbour in the project's manual order and saves the whole order to
+      the host. Not done: a drag gesture in the list (ArkUI List reorder) —
+      the action sheet is the reorder entry for now.
 - [x] Switching hosts: `pair()` drops the previous transport/socket/threads
       when the link is a different host (otherwise the new pairing talked to
       the old host); `forget()` clears workspaces/models/search too

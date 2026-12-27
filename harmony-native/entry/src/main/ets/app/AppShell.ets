@@ -10,7 +10,8 @@ import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
 import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo, ThreadLabel, TrashedThread, ProjectThreadOrder, ProviderTestResult, UpdateCheckResult } from '../core/networking/AlmaApi';
-import { ThreadGrouping } from '../core/threads/ThreadGrouping';
+import { ThreadGrouping, GroupableThread, WorkspaceRef } from '../core/threads/ThreadGrouping';
+import { ChatListSort } from '../core/threads/ChatSort';
 import { ThreadListView } from '../features/threads/ThreadListView';
 import { ListPrefs } from '../features/threads/ListPrefs';
 import { RecentlyDeletedView } from '../features/threads/RecentlyDeletedView';
@@ -1921,6 +1922,18 @@ export struct AppShell {
           }
         },
         {
+          title: 'Move up',
+          action: () => {
+            this.moveThread(thread, -1);
+          }
+        },
+        {
+          title: 'Move down',
+          action: () => {
+            this.moveThread(thread, 1);
+          }
+        },
+        {
           title: 'Delete',
           action: () => {
             this.deleteThread(thread);
@@ -1928,6 +1941,97 @@ export struct AppShell {
         }
       ]
     });
+  }
+
+  /**
+   * Manual order inside a project (the desktop's drag order,
+   * `settings.ui.projectThreadOrder`): swaps the chat with its neighbour in
+   * the project's current manual order and saves the whole order through
+   * `PUT /api/settings`. Only a chat filed under a project moves; "No
+   * project" has no drag order.
+   */
+  private moveThread(thread: ThreadSummary, delta: number): void {
+    const api = this.api;
+    if (api === undefined) {
+      return;
+    }
+    const projectId = thread.workspaceId;
+    if (projectId === undefined || projectId.length === 0) {
+      return;
+    }
+    // The threads in the same project (root workspace), with the fields the
+    // grouping reads.
+    const rows: GroupableThread[] = [];
+    for (const row of this.threads) {
+      if (row.id === thread.id) {
+        continue;
+      }
+      if (row.workspaceId !== projectId) {
+        continue;
+      }
+      const g = new GroupableThread();
+      g.id = row.id;
+      g.workspaceId = row.workspaceId;
+      g.isFavorited = row.isFavorited;
+      g.updatedAt = row.updatedAt;
+      g.createdAt = row.createdAt;
+      rows.push(g);
+    }
+    const self = new GroupableThread();
+    self.id = thread.id;
+    self.workspaceId = thread.workspaceId;
+    self.isFavorited = thread.isFavorited;
+    self.updatedAt = thread.updatedAt;
+    self.createdAt = thread.createdAt;
+    rows.push(self);
+
+    const refs: WorkspaceRef[] = [];
+    for (const w of this.workspaces) {
+      const ref = new WorkspaceRef();
+      ref.id = w.id;
+      ref.name = w.name;
+      ref.path = w.path;
+      ref.parentWorkspaceId = w.parentWorkspaceId;
+      refs.push(ref);
+    }
+    const order = this.projectThreadOrder;
+    const threadOrder = new Map<string, string[]>();
+    for (const pid of order.projectIds()) {
+      threadOrder.set(pid, order.idsFor(pid));
+    }
+    const groups = ThreadGrouping.groups(rows, refs, this.projectOrder, threadOrder,
+      this.projectThreadSort, ChatListSort.Manual);
+    let ordered: string[] = [];
+    for (const g of groups) {
+      if (g.id === projectId) {
+        for (const t of g.threads) {
+          ordered.push(t.id);
+        }
+        break;
+      }
+    }
+    if (ordered.length === 0) {
+      ordered = rows.map((r: GroupableThread) => r.id);
+    }
+    const at = ordered.indexOf(thread.id);
+    if (at < 0) {
+      return;
+    }
+    const to = at + delta;
+    if (to < 0 || to >= ordered.length) {
+      return;
+    }
+    const swapped = ordered.slice();
+    swapped[at] = ordered[to];
+    swapped[to] = ordered[at];
+    const next = order.clone();
+    next.put(projectId, swapped);
+    this.projectThreadOrder = next;
+    this.projectThreadSort = 'manual';
+    api.setProjectThreadOrder(next)
+      .catch(() => {
+        Logger.warn('could not save the thread order');
+      });
   }
 
   /** The GTD statuses a chat can be moved to (`metadata.gtdStatus`). */
