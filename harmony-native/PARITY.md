@@ -311,6 +311,10 @@ healthy ≥5s session.
       `regenerate: true` (the server's retry-from-the-end path, verified
       against `electron/server.ts:22655-22670`); the send path stays for a
       normal message
+- [x] Reasoning effort: when the chosen model is a reasoning model the chat
+      header shows an `Effort` picker (Low / Medium / High / Default);
+      `generate_response` carries `reasoningEffort` (`ThreadSocket.sendMessage`),
+      the field the desktop reads (`electron/server.ts:14616`)
 - [x] Stop a running turn: while a turn generates the composer shows a `Stop`
       button in place of `Send`, sending `stop_generation {threadId}` over
       `/ws/threads` (`ThreadSocket.stopGeneration`, Android's

@@ -142,7 +142,7 @@ export class ThreadSocket {
    * Android's `ThreadSocket.kt:204` and iOS's `ThreadSocket.swift:229` send
    * them: `{type:'file', mediaType, url, filename}`.
    */
-  sendMessage(threadId: string, text: string, optimisticId: string, model?: string, attachments?: MessageAttachment[]): boolean {
+  sendMessage(threadId: string, text: string, optimisticId: string, model?: string, attachments?: MessageAttachment[], reasoningEffort?: string): boolean {
     const socket = this.socket;
     if (socket === undefined || socket.state() !== 1) {
       SOCKET_LOG.error('Send failed: no open thread socket');
@@ -181,6 +181,9 @@ export class ThreadSocket {
     data['fromQuickChat'] = false;
     if (model !== undefined && model.length > 0) {
       data['model'] = model;
+    }
+    if (reasoningEffort !== undefined && reasoningEffort.length > 0) {
+      data['reasoningEffort'] = reasoningEffort;
     }
 
     const envelope: Record<string, Object> = {};

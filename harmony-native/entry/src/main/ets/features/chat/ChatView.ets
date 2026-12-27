@@ -75,6 +75,8 @@ export struct ChatView {
   @State private generating: boolean = false;
   /** The model this chat sends with; empty means the host's default. */
   @State private model: string = '';
+  /** The reasoning effort for the chosen reasoning model (empty: the host's). */
+  @State private effort: string = '';
   /** How full the context is, when the host reports it. */
   @State private usage: ContextUsage | undefined = undefined;
   /** The image waiting to be sent with the next message, if any. */
@@ -189,6 +191,18 @@ export struct ChatView {
           .backgroundColor(Color.Transparent)
           .onClick(() => {
             this.chooseModel();
+          })
+      }
+      if (this.chosenModelReasoning()) {
+        // The reasoning effort, only for a model that reasons.
+        Button(this.effort.length > 0 ? this.effort : 'Effort')
+          .fontSize(this.fs(Tokens.textCaption))
+          .height(28)
+          .borderRadius(8)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.chooseEffort();
           })
       }
       Button('Files')
@@ -1023,6 +1037,7 @@ export struct ChatView {
       title: 'Default',
       action: () => {
         this.model = '';
+        this.effort = '';
       }
     });
     for (const m of this.models) {
@@ -1030,12 +1045,55 @@ export struct ChatView {
         title: m.name,
         action: () => {
           this.model = m.id;
+          if (!m.reasoning) {
+            this.effort = '';
+          }
         }
       });
     }
     this.getUIContext().showActionSheet({
       title: 'Model',
       message: 'Choose a model for this chat',
+      autoCancel: true,
+      confirm: {
+        value: 'Cancel',
+        action: () => {
+        }
+      },
+      sheets: sheets
+    });
+  }
+
+  /** Whether the chosen model is a reasoning model (shows the effort row). */
+  private chosenModelReasoning(): boolean {
+    for (const m of this.models) {
+      if (m.id === this.model) {
+        return m.reasoning;
+      }
+    }
+    return false;
+  }
+
+  /** The reasoning effort picker: Low / Medium / High (the host's default when unset). */
+  private chooseEffort(): void {
+    const sheets: SheetInfo[] = [];
+    for (const level of ['low', 'medium', 'high']) {
+      sheets.push({
+        title: this.effort === level ? `✓ ${level}` : level,
+        action: () => {
+          this.effort = level;
+        }
+      });
+    }
+    sheets.push({
+      title: this.effort.length === 0 ? '✓ Default' : 'Default',
+      action: () => {
+        this.effort = '';
+      }
+    });
+    this.getUIContext().showActionSheet({
+      title: 'Reasoning effort',
+      message: 'How hard the model thinks before it answers',
       autoCancel: true,
       confirm: {
         value: 'Cancel',
@@ -1123,7 +1181,7 @@ export struct ChatView {
 
   /** Sends the `generate_response` frame and unwinds the optimistic bubble on failure. */
   private sendNow(id: string, text: string, optimisticId: string, model: string | undefined, attachments: MessageAttachment[]): void {
-    const sent = this.socket?.sendMessage(id, text, optimisticId, model, attachments) ?? false;
+    const sent = this.socket?.sendMessage(id, text, optimisticId, model, attachments, this.effort) ?? false;
     this.sending = false;
     if (!sent) {
       this.error = 'Not connected to your computer — the message was not sent.';
