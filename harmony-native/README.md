@@ -231,7 +231,7 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   theme + text size, Connection log, Recently Deleted, Prompts), the
   connection status, devices and auto-approve
 - voice (dictation + read aloud) and local notifications
-- 336 local cases green on the host previewer (`hvigorw test`), plus the
+- 340 local cases green on the host previewer (`hvigorw test`), plus the
   `RelayCrypto` cases that need a device
 
 What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):
