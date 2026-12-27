@@ -22,6 +22,8 @@ import { SettingsStore } from '../settings/SettingsStore';
 import { systemDark } from '../settings/SettingsTheme';
 import { common } from '@kit.AbilityKit';
 import { AgentChatView } from './AgentChatView';
+import { BoardsView } from '../boards/BoardsView';
+import { BoardsClient } from '../../core/networking/BoardsClient';
 import { Logger } from '../../platform/Logger';
 
 /**
@@ -52,6 +54,8 @@ export struct AgentsView {
   onResumeTask: ((id: string) => Promise<boolean>) | undefined = undefined;
   /** The herdr client, supplied by the shell once the host is connected. */
   herdr: HerdrClient | undefined = undefined;
+  /** Boards REST client for the connected host. */
+  boardsClient: BoardsClient | undefined = undefined;
   /** Whether the host's herdr answered `/api/herdr/info` (null while asking). */
   @Prop @Watch('onHerdrAvailableChanged') herdrAvailable: boolean | undefined = undefined;
   /** Whether herdr is running on the Mac. */
@@ -66,6 +70,7 @@ export struct AgentsView {
   @State private byWorkspace: boolean = false;
   @State private groups: WorkspaceGroup[] = [];
   @State private openPane: string = '';
+  @State private showBoards: boolean = false;
   @State private loading: boolean = true;
   /** Whether the socket has sent its first snapshot (before that the home
    *  shows the spinner, not "No agents yet"). */
@@ -134,8 +139,16 @@ export struct AgentsView {
 
   build() {
     Column() {
-      this.header()
-      if (this.openPane.length > 0 && this.herdrClient() !== undefined) {
+      if (!this.showBoards) {
+        this.header()
+      }
+      if (this.showBoards) {
+        BoardsView({
+          client: this.boardsClient,
+          themeMode: this.themeMode,
+          onBack: () => { this.showBoards = false; }
+        })
+      } else if (this.openPane.length > 0 && this.herdrClient() !== undefined) {
         AgentChatView({
           paneID: this.openPane,
           herdr: this.herdrClient(),
@@ -180,6 +193,15 @@ export struct AgentsView {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
+      if (this.boardsClient !== undefined && this.openPane.length === 0) {
+        Button('Boards')
+          .fontSize(this.fs(Tokens.textCaption))
+          .height(28)
+          .borderRadius(8)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => { this.showBoards = true; })
+      }
       if (this.herdrAvailable === true && this.openPane.length === 0) {
         Button(this.byWorkspace ? 'Sections' : 'Spaces')
           .fontSize(this.fs(Tokens.textCaption))

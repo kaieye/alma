@@ -446,9 +446,16 @@ healthy ≥5s session.
   - [ ] Not ported: the live `/ws/herdr/chat` chat stream and `/ws/herdr/screen`
         terminal view (the chat polls `since=` every 2.5s instead), the
         terminal/screen view, tabs/workspace management (new/close/rename),
-        later/archive/groups/mutes, search, the rail, recaps, PRs/landed,
-        attachments, and the Boards UI (herdr covers the Agents home; the
-        subagent-task list stays as the no-herdr fallback)
+        later/archive/groups/mutes, search, the rail, recaps, PRs/landed and
+        attachments (the subagent-task list stays as the no-herdr fallback)
+- [x] Boards (`docs/board.md`): `core/boards/BoardModels.ets` and
+      `core/networking/BoardsClient.ets` provide defensive models, card status
+      and needs-you derivation, board-context folding, move/parallel patches
+      and REST calls; `features/boards/BoardsView.ets` is linked from the
+      Agents header and provides board/lane/card management and auto-run
+      controls; `entry/src/test/boards/BoardsTest.ets` covers parsing, status,
+      needs-you, context folding and pure patches
+- [ ] Boards terminal pane view
 - [x] Settings → Connection: the active host and its state (Connected /
       Connecting… / Offline / Not connected), as the other clients word it
 - [x] Providers list in Settings (`GET /api/providers`): name, type, model
