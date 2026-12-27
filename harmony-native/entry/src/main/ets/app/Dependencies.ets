@@ -2,6 +2,7 @@ import { Logger } from '../platform/Logger';
 import { ThreadLedger } from '../core/ledger/ThreadLedger';
 import { HostTransport } from '../core/networking/HostTransport';
 import { ThreadSocket } from '../core/networking/ThreadSocket';
+import { HandoffSocket } from '../core/networking/HandoffSocket';
 
 /**
  * App-scoped object graph: the one place that holds the long-lived
@@ -22,6 +23,8 @@ export class Dependencies {
 
   private transport: HostTransport | undefined = undefined;
   private socket: ThreadSocket | undefined = undefined;
+  private questionSocket: HandoffSocket | undefined = undefined;
+  private approvalSocket: HandoffSocket | undefined = undefined;
 
   static shared(): Dependencies {
     if (Dependencies.instance === undefined) {
@@ -62,8 +65,34 @@ export class Dependencies {
     this.socket = socket;
   }
 
+  /** The `/ws/handoff/user-questions` socket for the current host. */
+  getQuestionSocket(): HandoffSocket | undefined {
+    return this.questionSocket;
+  }
+
+  setQuestionSocket(socket: HandoffSocket | undefined): void {
+    if (this.questionSocket !== undefined && this.questionSocket !== socket) {
+      this.questionSocket.stop();
+    }
+    this.questionSocket = socket;
+  }
+
+  /** The `/ws/handoff/tool-approvals` socket for the current host. */
+  getApprovalSocket(): HandoffSocket | undefined {
+    return this.approvalSocket;
+  }
+
+  setApprovalSocket(socket: HandoffSocket | undefined): void {
+    if (this.approvalSocket !== undefined && this.approvalSocket !== socket) {
+      this.approvalSocket.stop();
+    }
+    this.approvalSocket = socket;
+  }
+
   /** Drops the connection and the socket, keeping the ledger. */
   disconnect(): void {
+    this.setQuestionSocket(undefined);
+    this.setApprovalSocket(undefined);
     this.setSocket(undefined);
     this.setTransport(undefined);
   }

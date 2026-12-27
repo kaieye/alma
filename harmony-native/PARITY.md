@@ -329,6 +329,43 @@ healthy ≥5s session.
       provider opens actions (Set API key / Models), the Models sheet toggles
       each model (`GET`/`PUT /api/providers/:id/models`)
 - [ ] Appearance theme, voice, push
+- [x] Handoff questions (`core/networking/HandoffQuestions.ets`, port of
+      `HandoffQuestions.swift` / `HandoffQuestions.kt`): `UserQuestion`,
+      `PendingQuestion.from(json)`, `QuestionAnswer` with its wire shape
+      (`{selected, custom?}`), option toggling and custom-answer clearing
+- [x] Handoff tool approvals (`core/networking/HandoffApprovals.ets`, port of
+      `HandoffApprovals.swift` / `HandoffApprovals.kt`): `PendingApproval.from(json)`
+      with `command`, `description`, `danger`, `message` and the `asked` fallback
+- [x] REST wiring in `AlmaApi.ets`: `pendingQuestions()`,
+      `respondQuestion()` (`POST /api/handoff/user-questions`
+      `{requestId, response:{action, answers?}}`), `pendingApprovals()`,
+      `respondApproval()` (`POST /api/handoff/tool-approvals`
+      `{requestId, response:{action}}`), `setAutoApproveToolRequests()` and
+      `autoApproveToolRequests()` (`GET`/`PUT /api/settings` `security`)
+- [x] `core/networking/HandoffSocket.ets` (`HandoffSocket` +
+      `HandoffFrame.parse`): dials `/ws/handoff/user-questions` or
+      `/ws/handoff/tool-approvals` over `HostTransport.openWebSocket()`, publishes
+      `Connected` / `Show(request)` / `Resolved(requestId)`, redials 1s -> 2s ->
+      4s -> 8s; pure frame parsing extracted for the host previewer
+- [x] Chat handoff cards (`features/chat/ChatView.ets`): pending question card
+      (options, single/multi select, custom answer, secret password field,
+      Submit / Skip through `accept`/`decline`) and approval card (`Deny`,
+      `Allow in Chat`, `Allow` -> `deny`/`allow_always`/`allow_once`, the danger
+      colour hint, and "Run every tool without asking from now on"); matched to
+      the open thread by `threadId`, or shown when the request has none
+- [x] Handoff sockets wired in `AppShell.ets` / `Dependencies.ets`: every
+      `Connected` (re)connect triggers a fresh `GET` of both pending lists,
+      `Show` upserts and `Resolved` removes by `requestId`, with optimistic
+      rollback on a failed answer; handoff sockets are closed on disconnect
+- [x] Settings › Security: "Auto-approve all tool requests" switch backed by
+      `GET`/`PUT /api/settings {security:{autoApproveToolRequests}}
+      (`features/settings/SettingsView.ets`, `AppShell.setAutoApproveToolRequests`)
+- [x] 13 local handoff cases (`entry/src/test/handoff/HandoffTest.ets`):
+      `PendingQuestion`/`PendingApproval` parsing (options, multiSelect,
+      allowCustomAnswer, isSecret, command/description/danger/message),
+      `QuestionAnswer` wire shape, `HandoffFrame` filtering of `resolved` and
+      malformed frames, and `HandoffSocket` events over a fake transport
+- [ ] Appearance theme, voice, push
 
 ### Relay tunnel — what is proven on a real device
 

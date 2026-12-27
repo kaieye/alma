@@ -57,6 +57,10 @@ export struct SettingsView {
   skills: SkillInfo[] = [];
   /** Toggles one skill's enabled flag on the host. */
   onToggleSkill: ((id: string, enabled: boolean) => void) | undefined = undefined;
+  /** Settings › General › "Auto-approve all tool requests" on the host. */
+  autoApproveToolRequests: boolean = false;
+  /** Sets `security.autoApproveToolRequests` on the host. */
+  onSetAutoApproveToolRequests: ((on: boolean) => void) | undefined = undefined;
 
   build() {
     Column() {
@@ -240,6 +244,39 @@ export struct SettingsView {
           .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 8, bottom: 8 })
         }, (skill: SkillInfo) => skill.id)
       }
+
+      // Security: the same auto-approve switch the Mac's Settings › General
+      // has (`security.autoApproveToolRequests`); turning it on makes every
+      // later tool run without a card.
+      Row() {
+        Text('Security')
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
+      Row({ space: 8 }) {
+        Column({ space: 2 }) {
+          Text('Auto-approve all tool requests')
+            .fontSize(Tokens.textBody)
+            .fontColor(this.fg())
+          Text('Run every tool without asking from now on')
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.secondary())
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.autoApproveToolRequests })
+          .selectedColor(this.dark() ? Palette.primaryDark : Palette.primary)
+          .onChange((isOn: boolean) => {
+            if (isOn !== this.autoApproveToolRequests) {
+              this.onSetAutoApproveToolRequests?.(isOn);
+            }
+          })
+      }
+      .width('100%')
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
 
       // Connection: what the host is, as the other clients show it in
       // Settings → Connection.
