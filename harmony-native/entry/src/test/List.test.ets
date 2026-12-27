@@ -9,6 +9,7 @@ import threadGroupingTest from './threads/ThreadGroupingTest';
 import tableParserTest from './markdown/TableParserTest';
 import deviceIdentityTest from './pairing/DeviceIdentityTest';
 import deepLinkTest from './pairing/DeepLinkTest';
+import pairingStoreDecodeTest from './pairing/PairingStoreDecodeTest';
 import pairingReplacedTest from './pairing/PairingReplacedTest';
 import speechTextTest from './speech/SpeechTextTest';
 import notificationsTest from './platform/NotificationsTest';
@@ -40,6 +41,7 @@ export default function testsuite() {
   tableParserTest();
   deviceIdentityTest();
   deepLinkTest();
+  pairingStoreDecodeTest();
   pairingReplacedTest();
   speechTextTest();
   notificationsTest();

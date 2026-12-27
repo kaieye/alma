@@ -341,12 +341,21 @@ export struct ChatView {
       });
     this.dictation = session;
     this.dictating = true;
-    session.start('zh-CN').then((ok: boolean) => {
-      if (!ok) {
+    const context = this.getUIContext().getHostContext();
+    SpeechRecognizeSession.ensureMicrophone(context).then((allowed: boolean) => {
+      if (!allowed) {
         this.dictating = false;
         this.dictation = undefined;
-        this.error = 'Speech recognition is unavailable on this device.';
+        this.error = 'Microphone access is off. Allow it in Settings to dictate.';
+        return;
       }
+      session.start('zh-CN').then((ok: boolean) => {
+        if (!ok) {
+          this.dictating = false;
+          this.dictation = undefined;
+          this.error = 'Speech recognition is unavailable on this device.';
+        }
+      });
     });
   }
 

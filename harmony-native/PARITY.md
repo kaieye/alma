@@ -174,6 +174,14 @@ not duplicate.
 - [x] Rows persisted under the same keys (`pairings.v2`, `pairings.active`)
       via `@ohos.data.preferences` (`features/pairing/PairingStore.ets`), with
       same-host re-pairing reusing the row (`isSameMac`)
+- [x] Restart keeps the pairing: `PairingStore` reads the saved rows with
+      `preferences.getSync` (the async `get` returns a Promise, which `String()`
+      turned into `[object Promise]` and every launch dropped the saved
+      pairings — caught on the emulator: the file had the row, the app went
+      back to the pairing screen). Verified on the emulator: after a restart
+      the app opens the thread list and reconnects with the stored pairing.
+      A `PairingStore.decodeForTests` seam covers the persisted-row JSON codec
+      in `test/pairing/PairingStoreDecodeTest.ets`.
 - [x] The connect code in `@ohos.security.asset` (`features/pairing/SecretStore.ets`):
       stored on save, restored on load, removed on forget; a row whose code is
       gone is dropped on load, as both clients do

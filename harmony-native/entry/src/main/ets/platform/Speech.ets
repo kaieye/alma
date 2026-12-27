@@ -1,4 +1,5 @@
 import { speechRecognizer, textToSpeech } from '@kit.CoreSpeechKit';
+import { abilityAccessCtrl, Permissions } from '@kit.AbilityKit';
 import { SpeechText } from '../core/speech/SpeechText';
 import { Logger } from './Logger';
 
@@ -55,6 +56,29 @@ export class SpeechRecognizeSession {
     this.onPartial = onPartial;
     this.onFinal = onFinal;
     this.onError = onError;
+  }
+
+  /**
+   * Asks for the microphone permission the first time dictation is used (a
+   * user_grant permission in module.json5). A denial is reported as `false`
+   * so the composer says speech is unavailable instead of failing silently.
+   */
+  static async ensureMicrophone(context: Object | undefined): Promise<boolean> {
+    if (context === undefined) {
+      return true;
+    }
+    try {
+      const at = abilityAccessCtrl.createAtManager();
+      const result = await at.requestPermissionsFromUser(context as Object as never,
+        ['ohos.permission.MICROPHONE'] as Array<Permissions>);
+      if (result.authResults.length === 0) {
+        return true;
+      }
+      return result.authResults[0] === 0;
+    } catch (e) {
+      // The host previewer has no ability access manager; let the engine try.
+      return true;
+    }
   }
 
   /**

@@ -55,7 +55,12 @@ export class PairingStore {
     }
     let raw: preferences.ValueType;
     try {
-      raw = store.get(PairingStore.LIST_KEY, '[]');
+      // `preferences.Preferences.get(key, def)` is asynchronous in this API
+      // (Promise<ValueType>) — without await it returns a Promise, String()
+      // turns it into "[object Promise]" and every saved pairing is lost on
+      // the next launch. Use getSync: the value is already in memory once the
+      // store is opened.
+      raw = store.getSync(PairingStore.LIST_KEY, '[]');
     } catch (e) {
       Logger.warn('pairing store is unreadable');
       return [];
@@ -97,7 +102,7 @@ export class PairingStore {
       return undefined;
     }
     try {
-      const id = store.get(PairingStore.ACTIVE_KEY, '');
+      const id = store.getSync(PairingStore.ACTIVE_KEY, '');
       return String(id).length > 0 ? String(id) : undefined;
     } catch (e) {
       return undefined;
@@ -177,7 +182,7 @@ export class PairingStore {
     await SecretStore.remove(id);
     try {
       await store.put(PairingStore.LIST_KEY, PairingStore.encode(kept));
-      if (String(store.get(PairingStore.ACTIVE_KEY, '')) === id) {
+      if (String(store.getSync(PairingStore.ACTIVE_KEY, '')) === id) {
         await store.put(PairingStore.ACTIVE_KEY, '');
       }
       await store.flush();
@@ -259,6 +264,11 @@ export class PairingStore {
       } as PairingRow);
     }
     return JSON.stringify(out);
+  }
+
+  /** Test seam for the persisted-row JSON codec. */
+  static decodeForTests(text: string): Pairing[] {
+    return PairingStore.decode(text);
   }
 
   private static decode(text: string): Pairing[] {

@@ -11,6 +11,10 @@
     {
       "name": "EntryAbility_label",
       "value": "Alma"
+    },
+    {
+      "name": "microphone_reason",
+      "value": "Dictate messages into the composer"
     }
   ]
 }
