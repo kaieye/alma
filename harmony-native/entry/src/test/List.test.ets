@@ -25,6 +25,8 @@ import terminalPrefsTest from './design/TerminalPrefsTest';
 import connectionLogTest from './logging/ConnectionLogTest';
 import appSettingsTest from './settings/AppSettingsTest';
 import boardsTest from './boards/BoardsTest';
+import leadTest from './lead/LeadTest';
+import legionTest from './legion/LegionTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -67,4 +69,6 @@ export default function testsuite() {
   connectionLogTest();
   appSettingsTest();
   boardsTest();
+  leadTest();
+  legionTest();
 }
