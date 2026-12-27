@@ -339,6 +339,7 @@ export struct AppShell {
           models: this.models,
           onLoadUsage: (id: string, model: string) => this.loadUsage(id, model),
           onUploadImage: (data: Uint8Array, mediaType: string) => this.uploadImage(data, mediaType),
+          onLoadImage: (src: string) => this.loadImage(src),
           pendingQuestions: this.pendingQuestions,
           pendingApprovals: this.pendingApprovals,
           onAnswerQuestion: (requestId: string, action: string, answers: QuestionAnswer[] | undefined) => {
@@ -2521,6 +2522,15 @@ export struct AppShell {
     }
     this.workspacePath = path;
     this.showWorkspace = true;
+  }
+
+  /** Fetches an image's bytes behind the paired transport (AlmaApi.imageData). */
+  private loadImage(src: string): Promise<Uint8Array | undefined> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(undefined);
+    }
+    return api.imageData(src);
   }
 
   private fg(): string {

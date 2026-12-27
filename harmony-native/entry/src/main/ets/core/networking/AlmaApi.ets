@@ -3,6 +3,8 @@ import { HostTransport } from './HostTransport';
 import { PendingQuestion, QuestionAnswer } from './HandoffQuestions';
 import { PendingApproval } from './HandoffApprovals';
 import { util } from '@kit.ArkTS';
+import { http } from '@kit.NetworkKit';
+import { Base64 } from '../images/Base64';
 import { Logger } from '../../platform/Logger';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
 import {
@@ -316,6 +318,125 @@ export class AlmaApi {
       return uploaded;
     } catch (e) {
       return undefined;
+    }
+  }
+
+  /**
+   * Fetches the bytes an image src names (`imageData` on Android/iOS): a
+   * `data:` base64 URL, a host-local URL (`http://localhost:23001/api/…`) or
+   * `/api/…` path fetched over the paired transport, a file on the host
+   * (`/api/files-abs-binary?path=…`), or a remote http(s) URL fetched
+   * directly.
+   */
+  async imageData(src: string): Promise<Uint8Array | undefined> {
+    if (src.length === 0) {
+      return undefined;
+    }
+    if (src.startsWith('data:')) {
+      return Base64.fromDataUrl(src);
+    }
+    const local = AlmaApi.localImagePath(src);
+    if (local !== undefined) {
+      if (local.startsWith('/api/files-abs-binary')) {
+        const response = await this.client.fetch('GET', local, new Map<string, string>());
+        return response.status >= 200 && response.status <= 299 ? response.body : undefined;
+      }
+      if (local.startsWith('/api/')) {
+        const response = await this.client.fetch('GET', local, new Map<string, string>());
+        return response.status >= 200 && response.status <= 299 ? response.body : undefined;
+      }
+    }
+    // A file on the computer: /api/files-abs-binary?path=…
+    const macPath = AlmaApi.macFilePath(src);
+    if (macPath !== undefined) {
+      const response = await this.client.fetch('GET',
+        `/api/files-abs-binary?path=${encodeURIComponent(macPath)}`, new Map<string, string>());
+      return response.status >= 200 && response.status <= 299 ? response.body : undefined;
+    }
+    // A remote URL: straight HTTP, as Android reads URL(url).readBytes().
+    if (src.startsWith('http://') || src.startsWith('https://')) {
+      return AlmaApi.remoteBytes(src);
+    }
+    return undefined;
+  }
+
+  /** A host-local or backend path (`/api/…`), else undefined. */
+  static localImagePath(src: string): string | undefined {
+    if (src.startsWith('/api/') || src.startsWith('/ws/')) {
+      return src;
+    }
+    if (!src.startsWith('http://') && !src.startsWith('https://')) {
+      return undefined;
+    }
+    const match = /^https?:\/\/([^/]+)(\/.*)$/.exec(src);
+    if (match === null) {
+      return undefined;
+    }
+    const host = match[1];
+    const hostOnly = host.split(':')[0];
+    if (hostOnly === 'localhost' || hostOnly === '127.0.0.1' || hostOnly === '[::1]' || hostOnly === '::1') {
+      return match[2];
+    }
+    return undefined;
+  }
+
+  /** A file path on the computer from an image src, else undefined. */
+  static macFilePath(src: string): string | undefined {
+    if (src.startsWith('file:')) {
+      let path = src;
+      if (path.startsWith('file://')) {
+        const rest = path.substring(7);
+        const at = rest.indexOf('/');
+        path = at >= 0 ? rest.substring(at) : '';
+        if (path.length === 0) {
+          return undefined;
+        }
+      } else if (path.startsWith('file:')) {
+        path = path.substring(5);
+      }
+      try {
+        return decodeURIComponent(path);
+      } catch (e) {
+        return path;
+      }
+    }
+    if (src.startsWith('//')) {
+      return undefined;
+    }
+    if (src.startsWith('/api/') || src.startsWith('/ws/')) {
+      return undefined;
+    }
+    if (src.startsWith('/')) {
+      try {
+        return decodeURIComponent(src);
+      } catch (e) {
+        return src;
+      }
+    }
+    return undefined;
+  }
+
+  private static async remoteBytes(url: string): Promise<Uint8Array | undefined> {
+    const request = http.createHttp();
+    try {
+      const response = await request.request(url, {
+        method: http.RequestMethod.GET,
+        connectTimeout: 15000,
+        readTimeout: 30000,
+        expectDataType: http.HttpDataType.ARRAY_BUFFER
+      });
+      if (response.responseCode < 200 || response.responseCode > 299) {
+        return undefined;
+      }
+      const raw = response.result;
+      if (raw instanceof ArrayBuffer) {
+        return new Uint8Array(raw);
+      }
+      return undefined;
+    } catch (e) {
+      return undefined;
+    } finally {
+      request.destroy();
     }
   }
 

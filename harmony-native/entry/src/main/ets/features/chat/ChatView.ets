@@ -12,6 +12,7 @@ import { systemDark } from '../settings/SettingsTheme';
 import { Logger } from '../../platform/Logger';
 import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
+import { RemoteImage } from '../../design/RemoteImage';
 import { MarkdownSplitter, MarkdownBlock, BlockKind } from '../../core/markdown/MarkdownSplitter';
 import { InlineMarkdown, InlineSpan, InlineStyle } from '../../core/markdown/InlineMarkdown';
 import { TableParser, MarkdownTable, TableAlign } from '../../core/markdown/TableParser';
@@ -50,6 +51,8 @@ export struct ChatView {
   onLoadUsage: ((id: string, model: string) => Promise<ContextUsage | undefined>) | undefined = undefined;
   /** Uploads one image to the host (`POST /api/attachments/image`). */
   onUploadImage: ((data: Uint8Array, mediaType: string) => Promise<UploadedImage | undefined>) | undefined = undefined;
+  /** Fetches an image's bytes behind the paired transport (AlmaApi.imageData). */
+  onLoadImage: ((src: string) => Promise<Uint8Array | undefined>) | undefined = undefined;
   /** Pending AskUserQuestion requests; the shell pushes them down. */
   @Prop pendingQuestions: PendingQuestion[] = [];
   /** Pending tool approvals; the shell pushes them down. */
@@ -1313,11 +1316,10 @@ export struct ChatView {
         ForEach(message.attachments, (attachment: MessageAttachment, index: number) => {
           // A file part: an image preview when it is one, else a file chip.
           if (attachment.mediaType.startsWith('image/') && attachment.url.length > 0) {
-            Image(attachment.url)
-              .width('100%')
-              .constraintSize({ maxHeight: 240 })
-              .objectFit(ImageFit.Contain)
-              .borderRadius(8)
+            RemoteImage({
+              src: attachment.url,
+              loadImage: this.onLoadImage
+            })
           } else {
             Text(attachment.filename.length > 0 ? attachment.filename : (attachment.mediaType.length > 0 ? attachment.mediaType : 'file'))
               .fontSize(this.fs(Tokens.textCaption))

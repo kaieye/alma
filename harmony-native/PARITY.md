@@ -361,12 +361,14 @@ healthy ≥5s session.
       `content-type` (same raw-bytes request as Android `AlmaApi.uploadImage` /
       iOS `uploadAPI.uploadImage`) then sends `generate_response` with a `file`
       part `{type, mediaType, url, filename}` ahead of the text part — the
-      image can go with text or alone. **Not done:** chat images whose `url` is
-      the host's `http://localhost:<port>/api/gallery/cache/…` are still drawn
-      directly by `Image(url)`; they are not yet fetched over the paired
-      transport (`AlmaApi.imageData` on the other clients), so a newly uploaded
-      photo's preview in the sent row will not load on the phone until image
-      fetching lands. The chunked upload route
+      image can go with text or alone. Image bytes are fetched behind the
+      paired transport (`AlmaApi.imageData` + `design/RemoteImage.ets`): a
+      `data:` base64 URL decodes with `core/images/Base64.ets`, a host-local
+      `http://localhost:…/api/…` or `/api/…` URL is fetched over the tunnel
+      (so a gallery-cache preview loads on the phone), a Mac file path goes
+      through `/api/files-abs-binary?path=`, a remote URL straight HTTP — the
+      same rules as Android's `AlmaApi.imageData`; 7 local cases
+      (`test/images/Base64Test.ets`). The chunked upload route
       (`/api/attachments/chunk`) and non-image files are not ported (neither
       client's picker path uses them for chat photos)
 - [x] Message actions: long press opens a sheet with Copy (system clipboard,
@@ -501,8 +503,8 @@ healthy ≥5s session.
       guarded: a device without the speech service says so instead of
       throwing. **Not done:** the desktop's own TTS voice
       (`POST /api/tts/generate`) and voice notes (audio recording/upload) are
-      not ported; the Settings → Voice toggles are pending the `harmony/c`
-      Settings root (prefs exist in `SpeechPrefs`).
+      not ported; the Settings → Voice toggles (`Read Alma's replies aloud`,
+      `Dictation`) are in the `harmony/c` Settings root.
 - [x] `ChatMessageDto.sendKey()` — the row identity across the
       optimistic → server swap (postmortem/364) — and the chat `ForEach` now
       keys rows by it instead of the raw id (`ChatView.ets`).
