@@ -28,6 +28,7 @@ import { PendingApproval } from '../core/networking/HandoffApprovals';
 import { ChatView } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
 import { AgentsView } from '../features/agents/AgentsView';
+import { BoardsClient } from '../core/networking/BoardsClient';
 import { Logger } from '../platform/Logger';
 import { DeepLink } from '../platform/DeepLink';
 import { CryptoProbe } from '../platform/CryptoProbe';
@@ -95,6 +96,7 @@ export struct AppShell {
   /** Bumped when the saved list choices arrive, so the list reads them again. */
   @State private prefsRevision: number = 0;
   private api: AlmaApi | undefined = undefined;
+  @State private boardsClient: BoardsClient | undefined = undefined;
   /** The host's settings document (`GET /api/settings`). */
   @State private settings: AppSettings = new AppSettings();
   @State private settingsKnown: boolean = false;
@@ -225,6 +227,7 @@ export struct AppShell {
           loadTask: (id: string) => this.loadAgentTask(id),
           onResumeTask: (id: string) => this.resumeAgentTask(id),
           herdr: Dependencies.shared().getHerdr(),
+          boardsClient: this.boardsClient,
           herdrAvailable: this.herdrAvailable,
           herdrOnline: this.herdrOnline,
           onClose: () => {
@@ -595,6 +598,7 @@ export struct AppShell {
         });
       Dependencies.shared().disconnect();
       this.api = undefined;
+      this.boardsClient = undefined;
       this.threads = [];
       this.workspaces = [];
       this.labels = [];
@@ -720,6 +724,7 @@ export struct AppShell {
         if (!sameHost) {
           Dependencies.shared().disconnect();
           this.api = undefined;
+          this.boardsClient = undefined;
           this.threads = [];
           this.workspaces = [];
           this.models = [];
@@ -773,6 +778,7 @@ export struct AppShell {
         .then(async () => {
           const api = new AlmaApi(client, device);
           this.api = api;
+          this.boardsClient = new BoardsClient(client, device);
           const threads = await api.threads();
           this.threads = threads;
           this.workspaces = await api.workspaces();
@@ -1873,6 +1879,7 @@ export struct AppShell {
         if (this.pairing?.id === id) {
           Dependencies.shared().disconnect();
           this.api = undefined;
+          this.boardsClient = undefined;
           this.pairing = undefined;
           this.openThread = undefined;
           this.showSettings = false;
