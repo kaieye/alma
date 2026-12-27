@@ -6,6 +6,7 @@ import { ChatMessage, ChatMessageMetadata } from '../../core/ledger/ChatModels';
 import { Palette, Tokens } from '../../design/Tokens';
 import { Logger } from '../../platform/Logger';
 import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
+import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
 import { MarkdownSplitter, MarkdownBlock, BlockKind } from '../../core/markdown/MarkdownSplitter';
 import { InlineMarkdown, InlineSpan, InlineStyle } from '../../core/markdown/InlineMarkdown';
 import { TableParser, MarkdownTable, TableAlign } from '../../core/markdown/TableParser';
@@ -62,9 +63,19 @@ export struct ChatView {
   @State private expandedTools: string[] = [];
   /** Keys of the `<details>` blocks the reader expanded (`messageId#blockId`). */
   @State private openDetails: string[] = [];
+  /** Dictation: whether the microphone is open, and the text so far. */
+  @State private dictating: boolean = false;
+  /** The message being read aloud, if any (its key for the speaker button). */
+  @State private speakingId: string = '';
 
   /** Unsubscribes from the thread socket when the view goes away. */
   private unsubscribe: (() => void) | undefined = undefined;
+  /** Reads replies aloud (one engine reused while the chat is open). */
+  private readonly reader: SpeechReader = new SpeechReader();
+  /** The dictation session while the microphone is open. */
+  private dictation: SpeechRecognizeSession | undefined = undefined;
+  /** The draft before dictation started, so partial text replaces its own tail. */
+  private dictationBase: string = '';
 
   aboutToAppear(): void {
     this.load();
@@ -79,6 +90,8 @@ export struct ChatView {
   aboutToDisappear(): void {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.stopDictation();
+    this.reader.release();
   }
 
   /** A different thread was opened in the same view: load it. */
@@ -175,7 +188,7 @@ export struct ChatView {
             this.messageActions(message);
           }))
         }
-      }, (message: ChatMessageDto) => message.id)
+      }, (message: ChatMessageDto) => message.sendKey())
     }
     .width('100%')
     .layoutWeight(1)
@@ -234,6 +247,17 @@ export struct ChatView {
           .onChange((value: string) => {
             this.draft = value;
           })
+        Button(this.dictating ? '⏹' : '🎤')
+          .fontSize(Tokens.textCaption)
+          .width(40)
+          .height(40)
+          .borderRadius(10)
+          .fontColor(this.dictating ? this.danger() : this.secondary())
+          .backgroundColor(Color.Transparent)
+          .enabled(SpeechPrefs.dictationEnabled && !this.sending)
+          .onClick(() => {
+            this.toggleDictation();
+          })
         Button('📎')
           .fontSize(Tokens.textCaption)
           .width(40)
@@ -286,6 +310,84 @@ export struct ChatView {
       });
   }
 
+  /**
+   * Dictation: open the microphone and stream the recognized text into the
+   * composer. Partial results replace the tail they came from, so the draft
+   * reads naturally while the user talks; the final result stays in the box.
+   */
+  private toggleDictation(): void {
+    if (this.dictating) {
+      this.stopDictation();
+      return;
+    }
+    this.dictationBase = this.draft;
+    const session = new SpeechRecognizeSession(
+      (partial: string): void => {
+        this.draft = this.dictationBase.length > 0
+          ? `${this.dictationBase} ${partial}`.trim()
+          : partial;
+      },
+      (finalText: string): void => {
+        this.draft = this.dictationBase.length > 0
+          ? `${this.dictationBase} ${finalText}`.trim()
+          : finalText;
+        this.dictating = false;
+        this.dictation = undefined;
+      },
+      (message: string): void => {
+        this.error = message;
+        this.dictating = false;
+        this.dictation = undefined;
+      });
+    this.dictation = session;
+    this.dictating = true;
+    session.start('zh-CN').then((ok: boolean) => {
+      if (!ok) {
+        this.dictating = false;
+        this.dictation = undefined;
+        this.error = 'Speech recognition is unavailable on this device.';
+      }
+    });
+  }
+
+  private stopDictation(): void {
+    this.dictation?.cancel();
+    this.dictation = undefined;
+    this.dictating = false;
+  }
+
+  /** Reads the last Alma reply aloud (the speaker button / auto-read). */
+  private readLastReply(): void {
+    let last: ChatMessageDto | undefined = undefined;
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      if (this.messages[i].role !== 'user' && this.messages[i].text.length > 0) {
+        last = this.messages[i];
+        break;
+      }
+    }
+    if (last === undefined) {
+      return;
+    }
+    this.speakMessage(last);
+  }
+
+  /** Reads one message aloud; tapping again stops it. */
+  private speakMessage(message: ChatMessageDto): void {
+    const key = message.sendKey();
+    if (this.speakingId === key) {
+      this.reader.stop();
+      this.speakingId = '';
+      return;
+    }
+    this.speakingId = key;
+    this.reader.speak(message.text).then((ok: boolean) => {
+      if (!ok) {
+        this.speakingId = '';
+        this.error = 'Text to speech is unavailable on this device.';
+      }
+    });
+  }
+
   /** Long press: the message's actions (Copy, Delete). */
   private messageActions(message: ChatMessageDto): void {
     this.getUIContext().showActionSheet({
@@ -302,6 +404,12 @@ export struct ChatView {
           title: 'Copy',
           action: () => {
             this.copyMessage(message);
+          }
+        },
+        {
+          title: this.speakingId === message.sendKey() ? 'Stop reading' : 'Read aloud',
+          action: () => {
+            this.speakMessage(message);
           }
         },
         {
@@ -603,6 +711,9 @@ export struct ChatView {
       // The turn ended: stop the spinner. A `generation_error` also shows its
       // message, as the other clients do.
       this.generating = false;
+      if (event.type === 'generation_completed' && SpeechPrefs.readReplies) {
+        this.readLastReply();
+      }
       if (event.type === 'generation_error') {
         const message = event.raw['error'];
         this.error = typeof message === 'string' ? message as string : 'The turn failed.';

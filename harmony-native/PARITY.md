@@ -371,7 +371,26 @@ healthy ≥5s session.
 - [x] Provider add form, API key sheet, and model selection sheet: tapping a
       provider opens actions (Set API key / Models), the Models sheet toggles
       each model (`GET`/`PUT /api/providers/:id/models`)
-- [ ] Appearance theme, voice, push
+- [x] Voice — dictation and read-aloud (HarmonyOS Core Speech Kit,
+      `platform/Speech.ets` + `core/speech/SpeechText.ets`): the composer's
+      🎤 opens `speechRecognizer` (offline zh-CN PCM) and streams partials
+      into the draft (the final result stays; tapping ⏹ cancels); a message's
+      long-press menu has Read aloud / Stop reading, and
+      `SpeechPrefs.readReplies` reads the last Alma reply when a turn
+      completes. `SpeechText` ports Android/iOS `SpeechText.spoken` /
+      `sentences` / `chunks` / `language` (markdown stripped, sentence split
+      that keeps "3.14", Han/Latin chunk limits, punctuation-only pieces
+      riding the prior sentence) with 10 local cases
+      (`entry/src/test/speech/SpeechTextTest.ets`). The engine calls are
+      guarded: a device without the speech service says so instead of
+      throwing. **Not done:** the desktop's own TTS voice
+      (`POST /api/tts/generate`) and voice notes (audio recording/upload) are
+      not ported; the Settings → Voice toggles are pending the `harmony/c`
+      Settings root (prefs exist in `SpeechPrefs`).
+- [x] `ChatMessageDto.sendKey()` — the row identity across the
+      optimistic → server swap (postmortem/364) — and the chat `ForEach` now
+      keys rows by it instead of the raw id (`ChatView.ets`).
+- [ ] Appearance theme (pending `harmony/c`), push (not started)
 
 ### Relay tunnel — what is proven on a real device
 

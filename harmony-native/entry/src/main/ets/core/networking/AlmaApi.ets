@@ -1006,6 +1006,16 @@ export class ChatMessageDto {
   attachments: MessageAttachment[] = [];
   createdAt: string = '';
 
+  /**
+   * The row's identity across the optimistic -> server swap: the send
+   * identity, never the raw id (postmortem/364). The chat list keys rows by
+   * this so the sent bubble is not composed again when the server's row takes
+   * its place.
+   */
+  sendKey(): string {
+    return this.optimisticId !== undefined && this.optimisticId.length > 0 ? this.optimisticId : this.id;
+  }
+
   static from(raw: Record<string, Object> | undefined): ChatMessageDto | undefined {
     if (raw === undefined) {
       return undefined;
