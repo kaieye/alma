@@ -1,4 +1,5 @@
 import { HostTransport, SocketLike } from './HostTransport';
+import { MessageAttachment } from './AlmaApi';
 import { Logger } from '../../platform/Logger';
 
 /**
@@ -131,18 +132,33 @@ export class ThreadSocket {
    * Sends a user message: the `generate_response` call both existing clients
    * make. `optimisticId` is the placeholder the client already inserted, which
    * the server echoes in the persisted row's metadata (postmortem/364).
+   *
+   * `attachments` become `file` parts ahead of the text part, exactly as
+   * Android's `ThreadSocket.kt:204` and iOS's `ThreadSocket.swift:229` send
+   * them: `{type:'file', mediaType, url, filename}`.
    */
-  sendMessage(threadId: string, text: string, optimisticId: string, model?: string): boolean {
+  sendMessage(threadId: string, text: string, optimisticId: string, model?: string, attachments?: MessageAttachment[]): boolean {
     const socket = this.socket;
     if (socket === undefined || socket.state() !== 1) {
       Logger.warn('send: no open thread socket');
       return false;
     }
     const parts: Record<string, Object>[] = [];
-    const textPart: Record<string, Object> = {};
-    textPart['type'] = 'text';
-    textPart['text'] = text;
-    parts.push(textPart);
+    const files = attachments ?? [];
+    for (const attachment of files) {
+      const filePart: Record<string, Object> = {};
+      filePart['type'] = 'file';
+      filePart['mediaType'] = attachment.mediaType;
+      filePart['url'] = attachment.url;
+      filePart['filename'] = attachment.filename;
+      parts.push(filePart);
+    }
+    if (text.length > 0) {
+      const textPart: Record<string, Object> = {};
+      textPart['type'] = 'text';
+      textPart['text'] = text;
+      parts.push(textPart);
+    }
 
     const userMessage: Record<string, Object> = {};
     userMessage['role'] = 'user';

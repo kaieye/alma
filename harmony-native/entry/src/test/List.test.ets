@@ -7,6 +7,8 @@ import utf8Test from './markdown/Utf8Test';
 import innerFrameTest from './relay/InnerFrameTest';
 import threadGroupingTest from './threads/ThreadGroupingTest';
 import tableParserTest from './markdown/TableParserTest';
+import markdownExtrasTest from './markdown/MarkdownExtrasTest';
+import messagePartsTest from './markdown/MessagePartsTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -31,4 +33,6 @@ export default function testsuite() {
   innerFrameTest();
   threadGroupingTest();
   tableParserTest();
+  markdownExtrasTest();
+  messagePartsTest();
 }

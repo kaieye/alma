@@ -8,7 +8,7 @@ import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
-import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow } from '../core/networking/AlmaApi';
+import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage } from '../core/networking/AlmaApi';
 import { ThreadGrouping, GroupableThread, WorkspaceRef, ThreadGroup, FoldedResult } from '../core/threads/ThreadGrouping';
 import { ThreadSocket } from '../core/networking/ThreadSocket';
 import { ChatView } from '../features/chat/ChatView';
@@ -188,6 +188,7 @@ export struct AppShell {
           ledger: Dependencies.shared().ledger,
           models: this.models,
           onLoadUsage: (id: string, model: string) => this.loadUsage(id, model),
+          onUploadImage: (data: Uint8Array, mediaType: string) => this.uploadImage(data, mediaType),
           onBack: () => {
             this.openThread = undefined;
           }
@@ -795,6 +796,15 @@ export struct AppShell {
       return Promise.resolve(undefined);
     }
     return api.contextUsage(id, model);
+  }
+
+  /** Uploads one image to the host's gallery cache. */
+  private uploadImage(data: Uint8Array, mediaType: string): Promise<UploadedImage | undefined> {
+    const api = this.api;
+    if (api === undefined) {
+      return Promise.resolve(undefined);
+    }
+    return api.uploadImage(data, mediaType);
   }
 
   /** Adds or removes one emoji reaction on a message. */

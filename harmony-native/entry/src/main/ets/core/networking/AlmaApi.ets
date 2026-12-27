@@ -243,6 +243,39 @@ export class AlmaApi {
     }
   }
 
+  /**
+   * `POST /api/attachments/image` — upload raw image bytes to the host's
+   * gallery cache. Returns the HTTP URL the message's `file` part carries
+   * (`uploadAttachmentImage` in `electron/server.ts:37808`, Android
+   * `AlmaApi.kt:661`, iOS `AlmaAPI.swift:713`).
+   */
+  async uploadImage(data: Uint8Array, mediaType: string): Promise<UploadedImage | undefined> {
+    const headers = new Map<string, string>();
+    headers.set('accept', 'application/json');
+    headers.set('content-type', mediaType);
+    const response = await this.client.fetch('POST', '/api/attachments/image', headers, data);
+    if (response.status < 200 || response.status > 299) {
+      Logger.warn(`upload image -> ${response.status}`);
+      return undefined;
+    }
+    try {
+      const text = decodeUtf8(response.body);
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const url = AlmaApi.stringField(parsed, 'url');
+      if (url === undefined || url.length === 0) {
+        return undefined;
+      }
+      const uploaded = new UploadedImage();
+      uploaded.url = url;
+      uploaded.filename = AlmaApi.stringField(parsed, 'filename') ?? '';
+      uploaded.mediaType = AlmaApi.stringField(parsed, 'mediaType') ?? mediaType;
+      uploaded.filePath = AlmaApi.stringField(parsed, 'filePath');
+      return uploaded;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
   /** `DELETE /api/messages/:messageId` — remove one message. */
   async deleteMessage(messageId: string): Promise<boolean> {
     const headers = new Map<string, string>();
@@ -861,11 +894,54 @@ export class ContextUsage {
   }
 }
 
+/** The answer of `POST /api/attachments/image`. */
+export class UploadedImage {
+  url: string = '';
+  filename: string = '';
+  mediaType: string = '';
+  /** The file's on-disk gallery-cache path on the host, when it sent one. */
+  filePath: string | undefined = undefined;
+}
+
 /** One file/attachment part of a message. */
 export class MessageAttachment {
   mediaType: string = '';
   url: string = '';
   filename: string = '';
+}
+
+/** One tool-call part of a message: its name, state and the text of its input/output. */
+export class ToolCallPart {
+  toolName: string = '';
+  /** 'input-streaming' | 'input-available' | 'output-available' | 'output-error' ... */
+  state: string = '';
+  /** The input, formatted as text (pretty-printed JSON when it is an object). */
+  inputText: string = '';
+  /** The output, formatted as text (pretty-printed JSON when it is an object). */
+  outputText: string = '';
+  /** The error message when the call failed. */
+  errorText: string = '';
+}
+
+/** Formats an arbitrary JSON value (parsed or raw) for a tool input/output panel. */
+export function formatToolPayload(value: Object | undefined): string {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  if (typeof value === 'string') {
+    return value as string;
+  }
+  if (typeof value === 'number') {
+    return `${value as number}`;
+  }
+  if (typeof value === 'boolean') {
+    return (value as boolean) ? 'true' : 'false';
+  }
+  try {
+    return JSON.stringify(value, undefined, 2);
+  } catch (e) {
+    return '';
+  }
 }
 
 export class ChatMessageDto {
@@ -885,6 +961,8 @@ export class ChatMessageDto {
   hasTool: boolean = false;
   /** The tool call's state: 'input-streaming' | 'output-available' | 'error'... */
   toolState: string = '';
+  /** Every tool part the message carries, for the expandable call cards. */
+  tools: ToolCallPart[] = [];
   /** File/image parts the message carries. */
   attachments: MessageAttachment[] = [];
   createdAt: string = '';
@@ -942,6 +1020,17 @@ export class ChatMessageDto {
             if (state !== undefined) {
               dto.toolState = state;
             }
+            // Carry the full tool part for the expandable card: input (or rawInput),
+            // output (some hosts send `result`), and any error text.
+            const tool = new ToolCallPart();
+            tool.toolName = name !== undefined && name.length > 0 ? name : 'tool';
+            tool.state = state ?? '';
+            const rawInput = part['input'] ?? part['rawInput'];
+            tool.inputText = formatToolPayload(rawInput);
+            const rawOutput = part['output'] ?? part['result'];
+            tool.outputText = formatToolPayload(rawOutput);
+            tool.errorText = AlmaApi.stringField(part, 'errorText') ?? '';
+            dto.tools.push(tool);
             continue;
           }
           if (text !== undefined) {
