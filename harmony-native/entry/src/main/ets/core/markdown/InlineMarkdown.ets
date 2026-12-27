@@ -1,0 +1,128 @@
+/**
+ * Inline Markdown marks: `**bold**`, `*italic*`, `` `code` ``, `[text](url)`.
+ *
+ * Port of the inline half of `ios-native/Alma/Markdown/ProseView.swift` and
+ * `android-native/.../markdown/TextMarks.kt`, reduced to the marks the chat
+ * list needs. It returns a flat list of spans; the renderer draws each with its
+ * own style. Pure logic, so it is tested.
+ *
+ * A mark that is still streaming (an unclosed `**`) stays literal text: the
+ * closing marker may be the next delta, and flipping the style back and forth
+ * is worse than showing the stars for one more frame.
+ */
+export enum InlineStyle {
+  Plain,
+  Bold,
+  Italic,
+  Code,
+  Link
+}
+
+export class InlineSpan {
+  readonly text: string;
+  readonly style: InlineStyle;
+  /** The href for a Link span, else empty. */
+  readonly href: string;
+
+  constructor(text: string, style: InlineStyle, href: string) {
+    this.text = text;
+    this.style = style;
+    this.href = href;
+  }
+}
+
+export class InlineMarkdown {
+  /** Splits a line into styled spans. Unclosed marks stay plain. */
+  static parse(line: string): InlineSpan[] {
+    const spans: InlineSpan[] = [];
+    let plainStart = 0;
+    let i = 0;
+
+    const pushPlain = (end: number): void => {
+      if (end > plainStart) {
+        spans.push(new InlineSpan(line.substring(plainStart, end), InlineStyle.Plain, ''));
+      }
+    };
+
+    while (i < line.length) {
+      const ch = line.charAt(i);
+
+      // Inline code: `…` — the simplest mark, no nesting.
+      if (ch === '`') {
+        const close = line.indexOf('`', i + 1);
+        if (close > i + 1) {
+          pushPlain(i);
+          spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Code, ''));
+          i = close + 1;
+          plainStart = i;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+
+      // Bold: **…** (must close; an unclosed mark stays plain).
+      if (ch === '*' && line.charAt(i + 1) === '*') {
+        const close = line.indexOf('**', i + 2);
+        if (close > i + 2) {
+          pushPlain(i);
+          spans.push(new InlineSpan(line.substring(i + 2, close), InlineStyle.Bold, ''));
+          i = close + 2;
+          plainStart = i;
+          continue;
+        }
+        i += 2;
+        continue;
+      }
+
+      // Italic: *…* — only when not part of a ** pair.
+      if (ch === '*' && line.charAt(i + 1) !== '*' && line.charAt(i - 1) !== '*') {
+        const close = line.indexOf('*', i + 1);
+        if (close > i + 1 && line.charAt(close + 1) !== '*') {
+          pushPlain(i);
+          spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Italic, ''));
+          i = close + 1;
+          plainStart = i;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+
+      // Link: [text](url)
+      if (ch === '[') {
+        const closeBracket = line.indexOf(']', i + 1);
+        if (closeBracket > i && line.charAt(closeBracket + 1) === '(') {
+          const closeParen = line.indexOf(')', closeBracket + 2);
+          if (closeParen > closeBracket + 1) {
+            pushPlain(i);
+            const text = line.substring(i + 1, closeBracket);
+            const href = line.substring(closeBracket + 2, closeParen);
+            spans.push(new InlineSpan(text, InlineStyle.Link, href));
+            i = closeParen + 1;
+            plainStart = i;
+            continue;
+          }
+        }
+        i += 1;
+        continue;
+      }
+
+      i += 1;
+    }
+    pushPlain(line.length);
+    if (spans.length === 0) {
+      spans.push(new InlineSpan(line, InlineStyle.Plain, ''));
+    }
+    return spans;
+  }
+
+  /** The line with every mark removed (for previews / search). */
+  static plainText(line: string): string {
+    let out = '';
+    for (const span of InlineMarkdown.parse(line)) {
+      out += span.text;
+    }
+    return out;
+  }
+}

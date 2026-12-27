@@ -173,7 +173,7 @@ Node with `ALMA_HEADLESS=1`, not inside Electron.
     - `cmd/almapack/` - Packaging, signing, update feeds
 - `electron/` - The backend (`server.ts`, database, agents, MCP, bots, CLI); its Electron shell (`main.ts`, `preload.ts`, windows/IPC) is retired
 - `shared/` - Code and data the backend and the clients share (`shared/locales/*.json` feed `desktop-native/internal/i18n`)
-- `ios-native/`, `android-native/` - The mobile apps
+- `ios-native/`, `android-native/`, `harmony-native/` - The mobile apps (HarmonyOS is ArkTS/ArkUI, a self-contained DevEco project; see `harmony-native/README.md`)
 
 ### AI Provider Management System
 

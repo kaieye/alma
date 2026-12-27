@@ -1,0 +1,269 @@
+import { HostTransport, SocketLike } from './HostTransport';
+import { Logger } from '../../platform/Logger';
+
+/**
+ * The `/ws/threads` socket over the encrypted tunnel: every thread event, plus
+ * the send calls (`generate_response`).
+ *
+ * Port of `ios-native/Alma/Networking/ThreadSocket.swift` and
+ * `android-native/.../networking/ThreadSocket.kt`, reduced to the events the
+ * thread list and chat need:
+ *
+ *   message_added / message_updated / message_streaming   a message changed
+ *   message_delta                                          streamed text grew
+ *   thread_generating                                      a turn started/ended
+ *   generation_completed / generation_error                a turn finished
+ *   message_deleted / message_rollback                     a message went away
+ *   thread_updated / title_generated                       thread metadata
+ */
+export class ThreadSocket {
+  /** A session that lasted this long was healthy: the redial delay resets. */
+  private static readonly HEALTHY_SESSION_MS: number = 5000;
+  private static readonly MAX_REDIAL_MS: number = 8000;
+
+  private readonly client: HostTransport;
+  private socket: SocketLike | undefined = undefined;
+  private listeners: Array<(event: ThreadEvent) => void> = [];
+  private state: string = 'closed';
+  private redialMs: number = 1000;
+  private redialTimer: number = -1;
+  private openedAt: number = 0;
+  private closedByUser: boolean = false;
+
+  constructor(client: HostTransport) {
+    this.client = client;
+  }
+
+  /** Subscribe to thread events. Returns a function that unsubscribes. */
+  onEvent(listener: (event: ThreadEvent) => void): () => void {
+    this.listeners.push(listener);
+    return () => {
+      const at = this.listeners.indexOf(listener);
+      if (at >= 0) {
+        this.listeners.splice(at, 1);
+      }
+    };
+  }
+
+  getState(): string {
+    return this.state;
+  }
+
+  /** Opens `/ws/threads` through the tunnel. */
+  connect(): void {
+    if (this.socket !== undefined) {
+      return;
+    }
+    this.closedByUser = false;
+    this.state = 'connecting';
+    const socket = this.client.openWebSocket('/ws/threads');
+    this.socket = socket;
+
+    socket.onopen = (): void => {
+      this.state = 'open';
+      this.openedAt = Date.now();
+      Logger.info('threads socket open');
+    };
+    socket.onmessage = (data: string | ArrayBuffer): void => {
+      if (typeof data !== 'string') {
+        return;
+      }
+      const event = ThreadEvent.fromJson(data);
+      if (event !== undefined) {
+        for (const listener of this.listeners) {
+          listener(event);
+        }
+      }
+    };
+    socket.onclose = (code: number, reason: string): void => {
+      this.state = 'closed';
+      this.socket = undefined;
+      Logger.info(`threads socket closed: ${code} ${reason}`);
+      if (!this.closedByUser) {
+        this.scheduleRedial();
+      }
+    };
+    socket.onerror = (message: string): void => {
+      Logger.warn(`threads socket error: ${message}`);
+    };
+  }
+
+  /** Closes the socket and stops any pending redial. */
+  close(): void {
+    this.closedByUser = true;
+    if (this.redialTimer !== -1) {
+      clearTimeout(this.redialTimer);
+      this.redialTimer = -1;
+    }
+    const socket = this.socket;
+    this.socket = undefined;
+    this.state = 'closed';
+    socket?.close(1000, 'client closed');
+  }
+
+  /**
+   * Redial after a drop: 1s, 2s, 4s, up to 8s, reset after a healthy session
+   * (>= 5s). Same schedule as `ThreadSocket.kt:109-147`.
+   */
+  private scheduleRedial(): void {
+    if (this.redialTimer !== -1 || this.closedByUser) {
+      return;
+    }
+    const lived = this.openedAt > 0 ? Date.now() - this.openedAt : 0;
+    if (lived >= ThreadSocket.HEALTHY_SESSION_MS) {
+      this.redialMs = 1000;
+    }
+    const delay = this.redialMs;
+    this.redialMs = Math.min(this.redialMs * 2, ThreadSocket.MAX_REDIAL_MS);
+    this.redialTimer = setTimeout(() => {
+      this.redialTimer = -1;
+      if (!this.closedByUser) {
+        this.connect();
+      }
+    }, delay);
+  }
+
+  isOpen(): boolean {
+    return this.state === 'open';
+  }
+
+  /**
+   * Sends a user message: the `generate_response` call both existing clients
+   * make. `optimisticId` is the placeholder the client already inserted, which
+   * the server echoes in the persisted row's metadata (postmortem/364).
+   */
+  sendMessage(threadId: string, text: string, optimisticId: string, model?: string): boolean {
+    const socket = this.socket;
+    if (socket === undefined || socket.state() !== 1) {
+      Logger.warn('send: no open thread socket');
+      return false;
+    }
+    const parts: Record<string, Object>[] = [];
+    const textPart: Record<string, Object> = {};
+    textPart['type'] = 'text';
+    textPart['text'] = text;
+    parts.push(textPart);
+
+    const userMessage: Record<string, Object> = {};
+    userMessage['role'] = 'user';
+    userMessage['parts'] = parts;
+
+    const metadata: Record<string, Object> = {};
+    metadata['optimisticId'] = optimisticId;
+
+    const data: Record<string, Object> = {};
+    data['threadId'] = threadId;
+    data['tools'] = ['__auto__'];
+    data['enabledMCPServerIds'] = [];
+    data['userMessage'] = userMessage;
+    data['userMessageMetadata'] = metadata;
+    data['fromQuickChat'] = false;
+    if (model !== undefined && model.length > 0) {
+      data['model'] = model;
+    }
+
+    const envelope: Record<string, Object> = {};
+    envelope['type'] = 'generate_response';
+    envelope['data'] = data;
+    socket.send(JSON.stringify(envelope));
+    Logger.info(`sent generate_response to ${threadId}`);
+    return true;
+  }
+
+  /**
+   * Regenerates the reply to the thread's last user message:
+   * `generate_response` with `regenerate: true` and no user message, which is
+   * what the desktop's "retry from the conversation end" sends.
+   */
+  regenerate(threadId: string, model?: string): boolean {
+    const socket = this.socket;
+    if (socket === undefined || socket.state() !== 1) {
+      return false;
+    }
+    const data: Record<string, Object> = {};
+    data['threadId'] = threadId;
+    data['tools'] = ['__auto__'];
+    data['enabledMCPServerIds'] = [];
+    // The regenerate call carries no user message at all (not a null one):
+    // the host treats a missing field as "reuse the last turn".
+    data['regenerate'] = true;
+    data['fromQuickChat'] = false;
+    if (model !== undefined && model.length > 0) {
+      data['model'] = model;
+    }
+    const envelope: Record<string, Object> = {};
+    envelope['type'] = 'generate_response';
+    envelope['data'] = data;
+    socket.send(JSON.stringify(envelope));
+    return true;
+  }
+
+  /** Mid-turn steering: `steer_generation`, same body shape. */
+  steer(threadId: string, text: string, optimisticId: string): boolean {
+    const socket = this.socket;
+    if (socket === undefined || socket.state() !== 1) {
+      return false;
+    }
+    const textPart: Record<string, Object> = {};
+    textPart['type'] = 'text';
+    textPart['text'] = text;
+    const userMessage: Record<string, Object> = {};
+    userMessage['role'] = 'user';
+    userMessage['parts'] = [textPart];
+    const metadata: Record<string, Object> = {};
+    metadata['optimisticId'] = optimisticId;
+    const data: Record<string, Object> = {};
+    data['threadId'] = threadId;
+    data['tools'] = ['__auto__'];
+    data['enabledMCPServerIds'] = [];
+    data['userMessage'] = userMessage;
+    data['userMessageMetadata'] = metadata;
+    data['fromQuickChat'] = false;
+    const envelope: Record<string, Object> = {};
+    envelope['type'] = 'steer_generation';
+    envelope['data'] = data;
+    socket.send(JSON.stringify(envelope));
+    return true;
+  }
+}
+
+/** One event off `/ws/threads`. */
+export class ThreadEvent {
+  type: string = '';
+  /** The `data` object, kept as a JSON string for the fields the screens read. */
+  raw: Record<string, Object> = {};
+
+  static fromJson(text: string): ThreadEvent | undefined {
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const type = parsed['type'];
+      if (typeof type !== 'string') {
+        return undefined;
+      }
+      const event = new ThreadEvent();
+      event.type = type as string;
+      const data = parsed['data'];
+      if (data !== undefined && typeof data === 'object') {
+        event.raw = data as Record<string, Object>;
+      }
+      return event;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  threadId(): string | undefined {
+    const v = this.raw['threadId'] ?? this.raw['id'];
+    return typeof v === 'string' ? v as string : undefined;
+  }
+
+  messageId(): string | undefined {
+    const v = this.raw['messageId'] ?? this.raw['id'];
+    return typeof v === 'string' ? v as string : undefined;
+  }
+
+  isGenerating(): boolean | undefined {
+    const v = this.raw['isGenerating'];
+    return typeof v === 'boolean' ? v as boolean : undefined;
+  }
+}

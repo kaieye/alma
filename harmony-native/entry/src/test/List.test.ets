@@ -1,0 +1,34 @@
+import pairingLinkTest from './pairing/PairingLinkTest';
+import relayCryptoTest from './relay/RelayCryptoTest';
+import threadLedgerTest from './ledger/ThreadLedgerTest';
+import markdownSplitterTest from './markdown/MarkdownSplitterTest';
+import inlineMarkdownTest from './markdown/InlineMarkdownTest';
+import utf8Test from './markdown/Utf8Test';
+import innerFrameTest from './relay/InnerFrameTest';
+import threadGroupingTest from './threads/ThreadGroupingTest';
+import tableParserTest from './markdown/TableParserTest';
+
+/**
+ * Local unit test list (`*.ets` under `src/test`), run on the host target with
+ * `hvigorw test -p module=entry@default` — no phone needed.
+ *
+ * Hypium registers suites by *calling* `describe` at module load. Wrapping a
+ * suite's `describe` inside an `it` body registers nothing and the run reports
+ * one unexecuted case, so the suites are called here at the top level.
+ *
+ * `RelayCryptoTest` needs the native `util`/`cryptoFramework` modules, which the
+ * host previewer does not ship, so it only passes on a device. Run the two
+ * suites separately when reading the result: `PairingLink` is the one that must
+ * be green on the previewer.
+ */
+export default function testsuite() {
+  pairingLinkTest();
+  relayCryptoTest();
+  threadLedgerTest();
+  markdownSplitterTest();
+  inlineMarkdownTest();
+  utf8Test();
+  innerFrameTest();
+  threadGroupingTest();
+  tableParserTest();
+}

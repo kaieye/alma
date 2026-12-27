@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Alma for HarmonyOS"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Alma"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Alma"
+    }
+  ]
+}

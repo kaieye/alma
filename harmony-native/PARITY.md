@@ -1,0 +1,443 @@
+# Alma for HarmonyOS — port baseline and parity checklist
+
+This is the acceptance list for the HarmonyOS client, and the freeze point the
+plan asks for before any behaviour is written: what each existing client
+actually does, captured from their source, so a later round can prove it either
+matched or knowingly diverged.
+
+Behaviour reference, in order of authority:
+
+1. `shared/` — the contracts every client is held to (`lib/threadStateLedger.ts`
+   and its test table; `types/`; `locales/`).
+2. `ios-native/Alma/` — the interaction and visual baseline.
+3. `android-native/…/me/yetone/alma/` — how the same task lands on a non-Apple
+   platform (permissions, intents, camera, storage).
+
+Where the two disagree, the row below says so and names the reason. A HarmonyOS
+capability is not assumed absent because one client lacks it.
+
+Legend: `[x]` done and verified in `harmony-native/` · `[~]` partial · `[ ]` not
+started · `[—]` deliberately not ported, reason given.
+
+Captured 2026-12-26 against `main` at `72061c973`.
+
+## 0. Foundation
+
+- [x] DevEco Studio project builds: `assembleHap` green, unsigned HAP produced
+- [x] App opens a window (`EntryAbility` → `pages/Index` → `app/AppShell`)
+- [x] Layer boundaries the plan asks for: `app/` wiring, `features/` per task,
+      `core/` network+relay+ledger, `platform/`, `design/`
+- [x] `app/Dependencies.ets` owns the long-lived collaborators (transport,
+      socket, ledger) for the process; the shell asks it instead of holding
+      them per screen
+- [x] `shared/` is read-only for this client; nothing in it is written
+- [x] Root repo lint/prettier/pre-commit configured to skip `harmony-native/`
+      (its `hvigorfile.ts` belongs to hvigor, its sources are `.ets`)
+- [x] App icon and start window are the product's own: `AppScope/app_icon.png`
+      and the ability's `icon_foreground`/`startIcon` are the Alma mark
+      (`ios-native/.../AppIcon.appiconset`), replacing DevEco's placeholder
+- [x] `ohos.permission.INTERNET` + `GET_NETWORK_INFO` declared; without `INTERNET`
+      every host request fails at runtime with no obvious cause
+- [x] Signing resolves the "installable but not committable" conflict: the
+      machine-local block lives in git-ignored `build-profile.local.json5`
+      (`scripts/signing-config.mjs`), a pre-commit `guard` refuses secrets, and a
+      signed HAP passes `hap-sign-tool verify-app` (`Verify success`)
+- [ ] HarmonyOS CI job that runs the ArkTS ledger tests (parity with the
+      `android-chat-fences` job)
+
+## 1. Pairing — "phone to host"
+
+Reference: `ios-native/Alma/Pairing/` (4 files), `android-native/…/pairing/`
+(4 files), plus `AppModel` on both sides.
+
+### 1.1 Link format (identical on both clients — port as-is)
+
+Two shapes, both on the `alma` scheme:
+
+```
+plain (LAN / direct):  alma://connect?u=<https connect URL>
+E2E (encrypted relay): alma://connect?u=<relay origin>&k=<connect code>&e2e=1
+```
+
+Parse rules (`ios-native/Alma/Pairing/PairingLink.swift:18-32`,
+`android-native/…/pairing/PairingLink.kt:23-42`):
+
+- `u` is required and its scheme must be `http` or `https`.
+- `e2e` counts only when the value is exactly `"1"` **and** `k` is non-empty;
+  `e2e=1` with no `k` silently downgrades to a direct pairing (both clients).
+- The origin's path prefix is kept (self-hosted relay behind a reverse proxy).
+- Any failure collapses into one message: "That isn't an Alma pairing link."
+  Neither client distinguishes malformed-percent from wrong-scheme from missing `u`.
+
+- [x] `PairingLink` parse + 14 local unit cases: plaintext, E2E, `e2e=1`
+      without `k`, relay origin carrying a path prefix, route written as a path,
+      whitespace, missing `u`, non-http(s) target, wrong scheme, wrong route,
+      malformed percent-encoding, garbage, repeated parameter, a value with `+`
+      (`entry/src/test/pairing/PairingLinkTest.ets`; 14/14 pass)
+- [x] A deliberately broken `e2e` downgrade makes exactly that case fail,
+      confirmed by flipping the rule and re-running
+
+### 1.2 Entries to the pairing screen
+
+| Entry | iOS | Android | HarmonyOS |
+|---|---|---|---|
+| First launch, not paired | `RootView.swift:68-69` renders `PairingView` as the root | `RootView.kt:56-61`, `pairing == null` | `[x]` `app/AppShell.ets` root gate |
+| Settings → Add a Device | `SettingsView.swift:167`, sheet `:520-521` | `SettingsView.kt:262-264`, sheet `:179-185` | `[x]` Settings → Add a Device opens `PairingView` with its close button |
+| Mac switcher menu → Add a Device | `MacSwitcher.swift:43`, sheet `:74-88` | `ComputerSwitcher.kt:50`, sheet `:110-119` | `[ ]` (no switcher yet) |
+| Scan QR | `PairingView.swift:33-42` → `QRScannerView` | `PairingView.kt:66-68` → `QRScannerView` | `[x]` via Scan Kit |
+| Paste a link (typed into an alert field) | `PairingView.swift:74-80` | `PairingView.kt:91-101` | `[x]` bottom sheet |
+| Deep link `alma://connect?…` | `AlmaApp.swift:81-83` → confirm alert `RootView.swift:123-133` | `AlmaActivity.kt:255-256` → confirm alert `RootView.kt:136-149` | `[x]` scheme + `viewData` in `module.json5`, confirm dialog in `AppShell` |
+| Local-network discovery | **absent** | **absent** | `[—]` neither client has it; LAN is a post-pairing route only |
+
+Two facts worth keeping: "Paste a pairing link" does **not** read the clipboard
+on either client — it is a text field the user pastes into. And the pairing
+screen performs **no** network work: it parses, saves, switches state, and the
+root swaps to the thread list. All connecting happens after.
+
+- [x] Pairing screen built: icon, title/subtitle, both buttons, bottom hint,
+      88px icon with radius 22, 34 bold title, 50-high prominent button
+      (`features/pairing/PairingView.ets`)
+- [x] Scan route through HarmonyOS Scan Kit (`@kit.ScanKit`,
+      `startScanForResult` with `QR_CODE`), not a hand-rolled camera; no
+      `CAMERA` permission of its own
+- [x] Paste route as a bottom sheet with a plain `TextInput`; the clipboard is
+      not read, matching both clients
+- [x] Every string in en + zh-Hans, taken from the two clients
+      (`PairingStrings.ets`)
+- [x] `Alma` / `Add a Device` root gate: no host paired → pairing page, else
+      the next screen (`app/AppShell.ets`)
+- [x] Confirm alert before a deep-link pairing, with the host and the
+      "End-to-end encrypted." / "Not end-to-end encrypted." line
+- [x] Cancel on the confirm alert does nothing (both clients)
+
+### 1.3 Pairing screen (port the geometry, not just the strings)
+
+Top-to-bottom: app icon 88px with radius 22, 28px below it; title at 34,
+bold (`Alma` on first launch, `Add a Device` when opened from elsewhere);
+subtitle `.body`/secondary, 6px above; then two buttons 12px apart and 24px
+horizontal padding: a prominent `Scan QR code` (height ~50–64, radius 14) and a
+plain-text `Paste a pairing link` (`.subheadline`/medium/secondary); a
+`.footnote`/tertiary line at the bottom, 18/24 padding: "On your computer, open
+Alma → Settings → Remote Access."; a 30px circular close button at top-right,
+only when opened as a sheet.
+
+| String (en) | zh-Hans |
+|---|---|
+| `Alma` / `Add a Device` | — / `添加设备` |
+| `Your computer's agent, in your pocket.` | `把电脑上的 Agent 装进口袋。` |
+| `Scan QR code` | `扫描二维码` |
+| `Paste a pairing link` | `粘贴配对链接` |
+| `On your computer, open Alma → Settings → Remote Access.` | `在电脑上打开 Alma → 设置 → 远程访问。` |
+| `Paste pairing link` | `粘贴配对链接` |
+| `alma://connect?…` (placeholder) | untranslated on both |
+| `Connect` / `Cancel` / `OK` / `Close` | `连接` / `取消` / `好` / `关闭` |
+| `Couldn't pair` | `无法配对` |
+| `That isn't an Alma pairing link.` | `这不是 Alma 配对链接。` |
+| `Camera access is off` | `相机权限已关闭` |
+| `Allow the camera in Settings, or paste the pairing link instead.` | `请在设置中允许使用相机，或改为粘贴配对链接。` |
+| `Open Settings` | `打开设置` |
+| `Scan the QR in Alma → Settings → Remote Access` | `扫描 Alma → 设置 → 远程访问 中的二维码` |
+| `Connect Alma to this computer?` | `要把 Alma 连接到这台电脑吗？` |
+| `End-to-end encrypted.` / `Not end-to-end encrypted.` | `端到端加密。` / `未进行端到端加密。` |
+| `The pairing link is invalid.` | `配对链接无效。` |
+| `This computer's pairing code was changed. Pair again.` | `这台电脑的配对码已更改，请重新配对。` |
+
+**Known divergence, subtitle on the "add a device" screen:**
+
+- iOS: "Switch between your devices from the title of your chats."
+  (`PairingView.swift:27`)
+- Android: "Switch between your devices in Settings." (`PairingView.kt:59`),
+  which is an Android-only localization key
+  (`assets/l10n/zh-Hans.android.strings:16`) because Android's switcher lives in
+  Settings *and* the title. HarmonyOS should pick whichever is true for its own
+  navigation once that exists, and say so here.
+
+### 1.4 Storage after a successful pairing (identical keys, port as-is)
+
+| What | Key | Where |
+|---|---|---|
+| All pairings, JSON rows `id/target/e2e/pairedAt/name/deviceId/noDisplay` | `pairings.v2` | `UserDefaults` (iOS) / `SharedPreferences` (Android) |
+| Active pairing id | `pairings.active` | same |
+| Connect code, **E2E only** | `connectCode.<pairingId>` | Keychain (iOS) / Keystore-wrapped prefs (Android) |
+| Device identity | `deviceId.<sha256("target|code")[:24]>` | Keychain, value `x-alma-device` |
+
+Rules to keep: a direct (non-E2E) pairing stores **no** code; an E2E row whose
+code cannot be read back is **dropped** on load; a rows are reused when
+`isSameMac` (`target` and `code` both equal) so re-pairing the same host does
+not duplicate.
+
+- [x] Rows persisted under the same keys (`pairings.v2`, `pairings.active`)
+      via `@ohos.data.preferences` (`features/pairing/PairingStore.ets`), with
+      same-host re-pairing reusing the row (`isSameMac`)
+- [x] The connect code in `@ohos.security.asset` (`features/pairing/SecretStore.ets`):
+      stored on save, restored on load, removed on forget; a row whose code is
+      gone is dropped on load, as both clients do
+
+### 1.5 Connection sequence after pairing, and the status machine
+
+State (`AppModel.swift:9-16`, `AppModel.kt:66-73`): `unpaired → connecting →
+online`, plus `offline(reason)` and a reconnect path with backoff
+(2s → 4s → … → 30s). A reconnect note appears only when paired, silent for 3s,
+then "Connecting…" / "Connection lost · Reconnecting", and after 10s
+"Reconnecting · <N>s · Tap to retry".
+
+Order (`AppModel.swift:499-590`, `AppModel.kt:630-689`): pick backend
+(`RelayBackend` when E2E, else `DirectBackend`) → attach translator → construct
+API client and thread socket → `status = connecting` → start `/ws/threads`, then
+`/ws/handoff/user-questions` and `/ws/handoff/tool-approvals` → restore cached
+thread list before the network answers → construct agents → bootstrap
+(settings, models, threads, workspaces, thread labels in parallel) → on success
+`status = online`, then learn the host name from `/api/health`, register push,
+ask for notifications once.
+
+Timeouts to reuse rather than invent (`RelayTunnel.kt:259-338`): relay handshake
+20s, LAN probe 700ms, LAN handshake 3s, tunnel probe 1.5s, tunnel handshake 6s,
+pong 10s, presence probe 8s. Socket redial 1s → 2s → 4s → 8s, reset after a
+healthy ≥5s session.
+
+### Built since the tunnel crypto was proven (2026-12-27)
+
+- [x] `core/relay/AeadStream.ets` — AES-256-GCM seal/open with the 12-byte
+      counter nonce, the 1024-frame replay window and the `nonce||ct||tag`
+      frame layout
+- [x] `core/relay/InnerFrame.ets` — JSON and binary inner-frame codec
+- [x] `core/relay/E2ESession.ets` — the initiator handshake (`hi`/`ok`,
+      confirm-tag verification, key derivation, outbox)
+- [x] `core/relay/RelayClient.ets` — one encrypted WebSocket, HTTP-over-tunnel
+      (`hreq`/`hres`/`hchunk`/`hend`), and the tunneled WebSocket bridge
+- [x] `core/networking/AlmaApi.ets` — `/api/health`, `/api/threads`,
+      `/api/threads/:id`
+- [x] `core/networking/ThreadSocket.ets` — `/ws/threads` and `generate_response`
+- [x] `core/ledger/ThreadLedger.ets` + `ChatModels.ets` — the full ledger port
+      (merge precedence, reconcile recency fence, vanish guard, fetch
+      sequencing, path ordering, cache metadata, entry fence, handshake claim)
+- [x] 45 local unit cases (PairingLink 14, RelayCrypto 5, ThreadLedger 26),
+      all green; the ledger suite was shown to catch a deliberately broken
+      recency fence
+- [x] `features/pairing/SecretStore.ets` — the connect code in the platform
+      keystore (`@ohos.security.asset`), restored on load
+- [x] `features/chat/ChatView.ets` — messages, composer, send through the
+      ledger (optimistic bubble claimed by `optimisticId`)
+- [x] Deep-link `alma://connect` scheme in `module.json5` (`viewData` +
+      `alma`/`connect`), `EntryAbility` accepts `want.uri` on create and
+      `onNewWant`, and the shell shows the confirm dialog before pairing
+      (`platform/DeepLink.ets`, `AppShell.confirmDeepLink`)
+- [x] Settings screen: the paired-host list and the Forget confirmation
+      (`features/settings/SettingsView.ets`), reachable from the list header
+- [x] New conversation: `POST /api/threads` from the list header
+- [x] Conversation list shows the host's threads and opens one on tap
+- [x] Plaintext (non-E2E) pairing transport: `DirectClient` dials the connect
+      URL as-is (HTTP + WebSocket, no tunnel), and `AlmaApi`/`ThreadSocket` take
+      a `HostTransport` interface so both kinds of pairing work
+      (`core/networking/DirectClient.ets`, `HostTransport.ets`)
+- [x] Thread favourite toggle in the list (`PUT /api/threads/:id`
+      `isFavorited`) and `renameThread`/`deleteThread` in the API client
+- [x] `/ws/threads` redial after a drop: 1s -> 2s -> 4s -> 8s, reset after a
+      healthy >=5s session (`ThreadSocket.scheduleRedial`, same as
+      `ThreadSocket.kt:109-147`); `close()` stops the timer
+- [x] Thread actions in the UI: long-press a row opens a sheet with Rename
+      (a title sheet, not a suffix), Archive and Delete (through
+      `PUT`/`DELETE /api/threads/:id`), plus the favourite star
+- [x] Thread search: a search field in the list header calls
+      `GET /api/search/threads?q=…`; an empty query shows the full list again
+- [x] Projects: `GET /api/workspaces` loaded on connect; a new chat opens a
+      project picker (`POST /api/threads` with `workspaceId`)
+- [x] `threadLabels()` and `models()` on the API client (no screens yet)
+- [x] Workspace grouping in the list: `core/threads/ThreadGrouping.ets` with 11
+      local cases (bucket by workspace root, worktrees under their parent,
+      favorites lead, "No project" last, project order then name); the list
+      renders one `ListItemGroup` per project with a header
+- [x] Archive: `ThreadSummary.gtdStatus` read from `metadata.gtdStatus`; archived
+      chats stay off the list, and the long-press sheet toggles Archive/Unarchive
+      through `PUT /api/threads/:id` `metadata.gtdStatus`
+- [x] Archived chats view: a header toggle switches the list between active and
+      archived chats (`metadata.gtdStatus == "archived"`), with its own empty
+      state; the long-press sheet's Archive/Unarchive moves a chat between them
+- [x] "Show all" fold inside a group: `ThreadGrouping.folded` (5 rows by
+      default, the open chat stays visible, "Show all" reveals the rest;
+      3 local cases)
+- [x] Search respects the current view: the Archived page searches archived
+      chats, the main list searches active ones (a search used to show
+      archived chats in the active list)
+- [ ] Drag order
+- [x] Switching hosts: `pair()` drops the previous transport/socket/threads
+      when the link is a different host (otherwise the new pairing talked to
+      the old host); `forget()` clears workspaces/models/search too
+- [x] Socket listener lifecycle: `ThreadSocket.onEvent` returns an unsubscribe
+      and `ChatView` drops its listener in `aboutToDisappear` (without it,
+      re-entering a chat registered another listener and every event was
+      handled twice); `ChatView.thread` is `@Prop @Watch` so opening another
+      thread reloads instead of reusing the old messages
+- [x] HTTP-over-tunnel timeout: a request the host never answers rejects after
+      120s and sends `hcancel` instead of hanging forever; `RelayClient.connect`
+      rejects on a failed dial instead of resolving in the error state
+- [x] Regenerate: the composer's ↻ sends `generate_response` with
+      `regenerate: true` (the server's retry-from-the-end path, verified
+      against `electron/server.ts:22655-22670`); the send path stays for a
+      normal message
+- [x] `message_delta` parses the real `data.deltas: [{type, text}]` shape
+      (`text_append` joined), and `generation_completed`/`generation_error`
+      stop the spinner (a string `delta` field was wrong — no stream text
+      would have shown)
+- [x] Markdown block splitting (`core/markdown/MarkdownSplitter.ets`) with 15
+      local cases: prose/code/list split, unclosed fence stays code while
+      streaming, blank lines inside a fence, Windows line ends; the chat view
+      renders code blocks in a monospace surface and lists with bullets
+- [x] Inline Markdown marks (`core/markdown/InlineMarkdown.ets`) with 10
+      local cases: bold, italic, inline code, links; an unclosed mark stays
+      plain while streaming. The chat view renders each span with its style
+- [x] Message parts: reasoning text and a tool-call marker render above the
+      answer (`ChatMessageDto.reasoning` / `hasTool` / `toolName`)
+- [x] GFM tables: `core/markdown/TableParser.ets` (8 local cases) detects a
+      header + delimiter + body rows, parses cells and alignment; the splitter
+      emits a Table block (2 cases) and the chat view draws a grid
+- [x] Mermaid: a `mermaid` fence keeps its source under a "mermaid (source)"
+      label instead of pretending to be a drawn diagram (no native renderer yet)
+- [ ] Math, footnotes, details blocks
+- [x] Message actions: long press opens a sheet with Copy (system clipboard,
+      `@ohos.pasteboard`), three reactions 👍/❤️/😂 (`POST
+      /api/messages/:messageId/reactions`), Branch from here (`POST
+      /api/threads/:id/branch`) and Delete (`DELETE /api/messages/:messageId`)
+- [x] Thread load orders messages by `metadata.activePath` through
+      `ThreadLedger.orderedByPath` when the host sends one
+- [x] Tool part detection fixed: the host's parts are `dynamic-tool` (with a
+      `toolName`) or `tool-<name>`, not a plain `tool` type
+      (`Models.kt:296-297`); the message shows the tool name and its `state`
+- [x] Message attachments: a `file` part renders as an image preview (image/*)
+      or a filename chip (`ChatMessageDto.attachments`)
+- [ ] Tool call details (input/output panels), attachment upload
+- [x] Model picker in the chat header (`GET /api/models`, `ModelInfo` with
+      provider and reasoning flag); the chosen model goes out on
+      `generate_response`
+- [x] Agents home (`features/agents/AgentsView.ets`): `GET /api/agents` shows
+      discovered CLIs, running tasks and recent ones, reachable from the list
+      header
+- [x] Agent task detail (`GET /api/agents/tasks/:taskId`): tapping a task in
+      the Agents screen shows its status, prompt and transcript
+- [x] Agent task Resume: `POST /api/agents/tasks/:taskId/resume` from the
+      task detail (shown when the task is not already running)
+- [ ] Agent panes / terminal / board
+- [x] Settings → Connection: the active host and its state (Connected /
+      Connecting… / Offline / Not connected), as the other clients word it
+- [x] Providers list in Settings (`GET /api/providers`): name, type, model
+      count, whether a key is stored, on/off
+- [x] Provider enable/disable toggle in Settings (`PUT /api/providers/:id`
+      `enabled`)
+- [x] Skills list in Settings (`GET /api/skills`) with an enable/disable toggle
+      (`PUT /api/skills/:id`)
+- [x] Provider add form, API key sheet, and model selection sheet: tapping a
+      provider opens actions (Set API key / Models), the Models sheet toggles
+      each model (`GET`/`PUT /api/providers/:id/models`)
+- [ ] Appearance theme, voice, push
+
+### Relay tunnel — what is proven on a real device
+
+- [x] HKDF routing token (`core/relay/RelayCrypto.ets`) is byte-correct: a
+      `relay.alma.now` pairing on a HarmonyOS phone shows
+      "The host is reachable", which only happens when the relay routes the
+      presence probe to the right desktop
+- [x] Reachability probe (`core/relay/HostProbe.ets`): `GET /api/health` for a
+      plaintext link, `GET …/c/<token>/__alma_presence__` + the
+      `x-alma-tunnel-offline` header for a relay link, 8s timeout, unknown-vs-
+      offline decided per link kind as both clients do
+- [x] ECDH P-256 derives a 32-byte shared secret **on the device**
+      (`platform/CryptoProbe.ets`, `[crypto] …` in hilog) — the tunnel's one
+      hard requirement. The host unit-test previewer has no crypto modules, so
+      this had to be measured on a phone
+- [x] AES-256-GCM **on device**: `AES256|GCM|NoPadding` + `GcmParamsSpec` seals
+      4 bytes to 20 ciphertext bytes plus a 16-byte tag
+- [x] Public key export **on device**: `getEncoded()` gives 91-byte X.509 DER
+      whose last 65 bytes are the uncompressed point (`0x04 || X || Y`) — the
+      exact `epk` the handshake sends. Verified end to end: the phone's `epk`
+      (b64url) imports on the desktop with `importKey('raw', epk)` and derives a
+      32-byte ECDH secret
+- [x] **Handshake crypto agrees with the desktop, byte for byte**: the phone's
+      ECDH shared secret and transcript hash, computed from its own ephemeral
+      key against a desktop point whose private key was known, matched what
+      Node's WebCrypto derived independently (`SHARED SECRET MATCH: true`,
+      `transcript match: true`). This validates the transcript layout, the SPKI
+      prefix used to import a peer point, and the HKDF labels
+- [x] `ECCKeyUtil.convertPoint` rejected the point (401); not needed — the DER
+      tail is the wire form
+- [x] The handshake probe that produced those values logged a real shared
+      secret and confirm tag to `hilog`; it has been removed. A diagnostic must
+      never print key material — compare hashes or lengths instead
+- [x] The tunnel code: `E2ESession` (`hi`/`ok` handshake, confirm tags, key
+      derivation), `AeadStream` (AES-256-GCM, 1024-frame replay window),
+      `InnerFrame` (JSON + binary codec), `RelayClient` (HTTP-over-tunnel and
+      the tunneled WebSocket bridge)
+- [ ] **One device run, still outstanding**: re-measure the AES-GCM round trip
+      (the split ciphertext/tag shape `AeadStream.open` uses), the handshake
+      against the real desktop, and a real send/stream. The device disconnected
+      mid-session at ~00:45 and never came back; nothing network-facing has
+      been measured on a phone since.
+
+**Divergence that changes behaviour, decide explicitly before porting:**
+
+- Device revocation: iOS sends `x-alma-device` on every REST and socket request
+  and, on a `403 {"error":"device_revoked"}"`, forgets the pairing
+  (`PairingLink.swift:251-271`, `AppModel.swift:453-458`). **Android defines the
+  header constant but never sends it.** A HarmonyOS client should follow iOS:
+  without it, a host that revokes a phone leaves that phone retrying forever.
+- Re-pairing supersedes a stale row: Android retires the old pairing after the
+  host proves the code was replaced (`PairingLink.kt:97-100`,
+  `AppModel.kt:1354-1385`, test `RepairReplacesPairingTest.kt`); iOS has no
+  equivalent. Porting Android's behaviour is the better default.
+
+## 2. Thread ledger — the contract every client must satisfy
+
+Reference: `shared/lib/threadStateLedger.ts` (482 lines) and
+`shared/lib/threadStateLedger.test.ts` (16 describes, 46 cases). Go, Swift and
+Kotlin ports exist; each is held to the same table.
+
+The one invariant everything else follows:
+
+> A snapshot may only remove a message it can prove is outdated — the id is
+> tombstoned, or the snapshot came from a server fetch **requested after** that
+> message's last live write. Everything else is merge-only, and cache patches
+> never touch the message list at all.
+
+- [x] Row identity is the **send**, not the message id: `metadata.optimisticId ?? id`
+      (`ChatMessage.sendKey()`, `ChatModels.ets`); the ledger never keys rows by id
+- [x] The four ledgers: `liveWrites`, `tombstones`, `pathDropped`,
+      `pendingReplacements` (5-minute TTL), bounded at 1000 entries
+- [x] Merge precedence: same id → optimisticId claim → depth+role (role must
+      match) → same slotId truncate-and-drop → append
+- [x] `reconcileSnapshot` recency fence, keeping live slot ids
+- [x] Entry fence, `isGenuineEntryFetch`, and the three-way
+      `decideSnapshotApplication` before touching the list
+- [x] One-shot new-chat handshake per navigation
+- [x] Vanish guard (10-minute window) and in-place restore, not append
+- [x] Tombstone durability across cache, reconcile and guard
+- [x] Fetch sequence numbers so a slow fetch cannot overwrite a newer one
+      (`beginFetch`/`applyFetch`), plus `withHeldPrefix` and the path ordering
+      helpers (`orderedByPath`, `withLiveIds`, `orderedKeepingExtras`,
+      `placedByPath`)
+- [x] 26 local cases in `entry/src/test/ledger/ThreadLedgerTest.ets`, all green;
+      a deliberately broken recency fence makes exactly one case fail
+- [x] Pure-JS `Utf8` and base64url (`core/markdown/Utf8.ets`,
+      `RelayCrypto.base64UrlEncode/Decode`) so the tunnel's frame codec and
+      token helpers are testable on the host previewer (which ships no
+      `util`/`cryptoFramework` modules); 8 local cases for Utf8
+- [x] 8 local cases for `InnerFrame` (`entry/src/test/relay/InnerFrameTest.ets`):
+      JSON and binary round-trips, bytes as base64url in JSON, UTF-8 text
+      payloads, header carry-through, truncated/malformed rejection
+
+Porting order: the ArkTS ledger plus its tests is a **self-contained first
+deliverable** — pure logic, no UI, no network — and is the cheapest way to start
+satisfying the table above.
+
+## 3. Snapshots
+
+- [ ] Freeze the pairing screen at the same geometry and strings as iOS
+- [ ] Freeze the thread list, chat, agents and settings screens the same way,
+      each recorded before its feature is ported
+- [ ] Record the HarmonyOS-only differences (status bar, safe areas, back
+      gesture, camera permission dialog) next to each screenshot
+
+## 4. Delivery order (from the plan)
+
+Pairing → read the thread list → send → streaming reply → reconnect. Then, in
+parallel, thread actions, message rendering, agents and settings. Then
+platform capability and weak-network testing. One reviewable behaviour per
+change, with the source entry point, automated cases, and on-device evidence.

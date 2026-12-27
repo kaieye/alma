@@ -1,10 +1,11 @@
 // Lint staged .ts/.tsx with the root ESLint config, but skip the independent
 // sub-projects (relay-server / website /
-// desktop-native, the Go app with its vendored mygo TS) — they
+// desktop-native, the Go app with its vendored mygo TS / harmony-native, the
+// ArkTS app whose hvigorfile.ts belongs to hvigor's own toolchain) — they
 // have their own tsconfig/lint and the root type-aware lint can't process
 // them. Passing them explicitly would also trip `--max-warnings 0` with an
 // "ignored file" warning, so we filter them out before invoking eslint.
-const IGNORED = /(?:^|\/)(?:relay-server|website|desktop-native)\//;
+const IGNORED = /(?:^|\/)(?:relay-server|website|desktop-native|harmony-native)\//;
 
 module.exports = {
     '*.{ts,tsx}': files => {
