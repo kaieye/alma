@@ -88,7 +88,7 @@ Parse rules (`ios-native/Alma/Pairing/PairingLink.swift:18-32`,
 |---|---|---|---|
 | First launch, not paired | `RootView.swift:68-69` renders `PairingView` as the root | `RootView.kt:56-61`, `pairing == null` | `[x]` `app/AppShell.ets` root gate |
 | Settings → Add a Device | `SettingsView.swift:167`, sheet `:520-521` | `SettingsView.kt:262-264`, sheet `:179-185` | `[x]` Settings → Add a Device opens `PairingView` with its close button |
-| Mac switcher menu → Add a Device | `MacSwitcher.swift:43`, sheet `:74-88` | `ComputerSwitcher.kt:50`, sheet `:110-119` | `[ ]` (no switcher yet) |
+| Mac switcher menu → Add a Device | `MacSwitcher.swift:43`, sheet `:74-88` | `ComputerSwitcher.kt:50`, sheet `:110-119` | `[x]` list header's computer name opens the switcher (all pairings, the active one ticked, Add a Device); switching persists `pairings.active` and reconnects (`features/threads/ThreadListView.ets`, `AppShell.switchHost`) |
 | Scan QR | `PairingView.swift:33-42` → `QRScannerView` | `PairingView.kt:66-68` → `QRScannerView` | `[x]` via Scan Kit |
 | Paste a link (typed into an alert field) | `PairingView.swift:74-80` | `PairingView.kt:91-101` | `[x]` bottom sheet |
 | Deep link `alma://connect?…` | `AlmaApp.swift:81-83` → confirm alert `RootView.swift:123-133` | `AlmaActivity.kt:255-256` → confirm alert `RootView.kt:136-149` | `[x]` scheme + `viewData` in `module.json5`, confirm dialog in `AppShell` |
@@ -272,6 +272,22 @@ healthy ≥5s session.
 - [x] Search respects the current view: the Archived page searches archived
       chats, the main list searches active ones (a search used to show
       archived chats in the active list)
+- [x] Chat list parity with iOS/Android (`features/threads/ThreadListView.ets`, wired from `AppShell.ets`):
+      Recents (chats by calendar day via `core/threads/ChatDays.ets` — Today/Yesterday/前天/date titles,
+      hour/weekday/date row tails), Projects (sections per workspace, "No project" last, fold + Show all,
+      Pinned/Recent/Manual sort backed by `settings.ui.projectThreadSort` and `ui.projectThreadOrder`),
+      GTD (`Favorites`, statuses from `metadata.gtdStatus` with live `in_progress` via
+      `ThreadGrouping.effectiveGtdStatus`, labels from `/api/thread-labels`); layout switch
+      (Recents/Projects/GTD) and sort sheet at the top; per-phone picks persisted under
+      `threads.layout`, `threads.sort.projects`, `threads.sort.gtd`, `threads.collapsedProjects`
+      (`features/threads/ListPrefs.ets`)
+- [x] Row content parity: title, `Working…` when generating, the ChatDays tail, favourite star, archived
+      filter (header toggle), row long-press sheet adds Set Status (GTD statuses via `metadata.gtdStatus`)
+- [x] `ThreadGrouping.ets` extended: `ChatListSort` (`core/threads/ChatSort.ets`), `dragOrdered` favorites bit,
+      `pinned`, Lead `nested`/`foldLeads`, GTD `effectiveGtdStatus`/`gtdSections`; 20 new local cases
+      (`entry/src/test/threads/ThreadGroupingTest.ets`, `ChatDaysTest.ets`, `ChatSortTest.ets`)
+- [x] Recently Deleted page (`features/threads/RecentlyDeletedView.ets`): `GET /api/trash/threads`, days-left
+      per row, tap asks Restore / Delete Now (second confirm), reachable from the list's foot row
 - [ ] Drag order
 - [x] Switching hosts: `pair()` drops the previous transport/socket/threads
       when the link is a different host (otherwise the new pairing talked to

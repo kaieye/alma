@@ -6,6 +6,8 @@ import inlineMarkdownTest from './markdown/InlineMarkdownTest';
 import utf8Test from './markdown/Utf8Test';
 import innerFrameTest from './relay/InnerFrameTest';
 import threadGroupingTest from './threads/ThreadGroupingTest';
+import chatDaysTest from './threads/ChatDaysTest';
+import chatSortTest from './threads/ChatSortTest';
 import tableParserTest from './markdown/TableParserTest';
 import deviceIdentityTest from './pairing/DeviceIdentityTest';
 import deepLinkTest from './pairing/DeepLinkTest';
@@ -40,6 +42,8 @@ export default function testsuite() {
   utf8Test();
   innerFrameTest();
   threadGroupingTest();
+  chatDaysTest();
+  chatSortTest();
   tableParserTest();
   deviceIdentityTest();
   deepLinkTest();
