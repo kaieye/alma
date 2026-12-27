@@ -702,16 +702,28 @@ export struct ChatView {
           .onClick(() => {
             this.regenerate();
           })
-        Button('Send')
-          .fontSize(this.fs(Tokens.textBody))
-          .height(40)
-          .borderRadius(10)
-          .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
-          .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-          .enabled(!this.sending && !this.uploading && (this.draft.trim().length > 0 || this.pendingImage !== undefined))
-          .onClick(() => {
-            this.send();
-          })
+        if (this.generating) {
+          Button('Stop')
+            .fontSize(this.fs(Tokens.textBody))
+            .height(40)
+            .borderRadius(10)
+            .fontColor(this.danger())
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.stopGenerating();
+            })
+        } else {
+          Button('Send')
+            .fontSize(this.fs(Tokens.textBody))
+            .height(40)
+            .borderRadius(10)
+            .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
+            .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
+            .enabled(!this.sending && !this.uploading && (this.draft.trim().length > 0 || this.pendingImage !== undefined))
+            .onClick(() => {
+              this.send();
+            })
+        }
       }
       .width('100%')
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceMd })
@@ -817,6 +829,18 @@ export struct ChatView {
         this.error = 'Text to speech is unavailable on this device.';
       }
     });
+  }
+
+  /** Stops the running turn: `stop_generation` over the thread socket. */
+  private stopGenerating(): void {
+    const id = this.thread?.id;
+    if (id === undefined) {
+      return;
+    }
+    const ok = this.socket?.stopGeneration(id) ?? false;
+    if (!ok) {
+      this.error = 'Not connected to your computer — the turn was not stopped.';
+    }
   }
 
   /** Long press: the message's actions (Copy, Delete). */

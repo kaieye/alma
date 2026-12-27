@@ -311,6 +311,11 @@ healthy ≥5s session.
       `regenerate: true` (the server's retry-from-the-end path, verified
       against `electron/server.ts:22655-22670`); the send path stays for a
       normal message
+- [x] Stop a running turn: while a turn generates the composer shows a `Stop`
+      button in place of `Send`, sending `stop_generation {threadId}` over
+      `/ws/threads` (`ThreadSocket.stopGeneration`, Android's
+      `stopGeneration`; the server stops the thread's subagents too,
+      `electron/server.ts:22883`)
 - [x] `message_delta` parses the real `data.deltas: [{type, text}]` shape
       (`text_append` joined), and `generation_completed`/`generation_error`
       stop the spinner (a string `delta` field was wrong — no stream text

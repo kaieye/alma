@@ -219,6 +219,21 @@ export class ThreadSocket {
     return true;
   }
 
+  /** Stops the turn: `stop_generation` with the thread id (Android's `stopGeneration`). */
+  stopGeneration(threadId: string): boolean {
+    const socket = this.socket;
+    if (socket === undefined || socket.state() !== 1) {
+      return false;
+    }
+    const data: Record<string, Object> = {};
+    data['threadId'] = threadId;
+    const envelope: Record<string, Object> = {};
+    envelope['type'] = 'stop_generation';
+    envelope['data'] = data;
+    socket.send(JSON.stringify(envelope));
+    return true;
+  }
+
   /** Mid-turn steering: `steer_generation`, same body shape. */
   steer(threadId: string, text: string, optimisticId: string): boolean {
     const socket = this.socket;
