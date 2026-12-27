@@ -72,10 +72,10 @@ export class BoardsClient {
     await this.request('DELETE', `/api/boards/${encodeURIComponent(id)}`);
   }
 
-  async createCard(boardId: string, input: { title: string; column: string }): Promise<BoardCard> {
+  async createCard(boardId: string, title: string, column: string): Promise<BoardCard> {
     const body: Record<string, Object> = {};
-    body['title'] = input.title;
-    body['column'] = input.column;
+    body['title'] = title;
+    body['column'] = column;
     return this.card(await this.request('POST', `/api/boards/${encodeURIComponent(boardId)}/cards`, body));
   }
 

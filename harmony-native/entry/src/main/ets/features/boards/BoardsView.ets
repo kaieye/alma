@@ -268,7 +268,7 @@ export struct BoardsView {
   private createCard(): void {
     if (this.client === undefined || this.current === undefined || this.newCardTitle.trim().length === 0) { return; }
     this.busy = true;
-    this.client.createCard(this.current.board.id, { title: this.newCardTitle.trim(), column: BOARD_COLUMNS[this.columnIndex].id })
+    this.client.createCard(this.current.board.id, this.newCardTitle.trim(), BOARD_COLUMNS[this.columnIndex].id)
       .then((card: BoardCard) => { this.newCardTitle = ''; this.busy = false; this.reloadDetail(); })
       .catch((e: Error) => { this.error = e.message; this.busy = false; });
   }
