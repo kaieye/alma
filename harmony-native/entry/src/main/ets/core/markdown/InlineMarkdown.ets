@@ -15,7 +15,9 @@ export enum InlineStyle {
   Bold,
   Italic,
   Code,
-  Link
+  Link,
+  /** Inline `$…$` LaTeX; the span's text is the LaTeX source. */
+  Math
 }
 
 export class InlineSpan {
@@ -89,6 +91,29 @@ export class InlineMarkdown {
         continue;
       }
 
+      // Inline math: $…$ under Pandoc's rule, so prices stay prices — the
+      // opening $ is not preceded by a word char or another $, is followed by
+      // a non-space, and the closing $ follows a non-space and is not
+      // followed by a digit or another $. Port of MathText.rewrite's dollar
+      // regex (MarkdownExtras.kt / MarkdownExtras.swift).
+      if (ch === '$' && InlineMarkdown.opensDollarMath(line, i)) {
+        const close = line.indexOf('$', i + 1);
+        if (close > i + 1) {
+          const prev = line.charAt(close - 1);
+          const next = close + 1 < line.length ? line.charAt(close + 1) : '';
+          const afterOk = next !== '$' && !(next >= '0' && next <= '9');
+          if (prev !== ' ' && prev !== '\t' && prev !== '\\' && prev !== '$' && afterOk) {
+            pushPlain(i);
+            spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Math, ''));
+            i = close + 1;
+            plainStart = i;
+            continue;
+          }
+        }
+        i += 1;
+        continue;
+      }
+
       // Link: [text](url)
       if (ch === '[') {
         const closeBracket = line.indexOf(']', i + 1);
@@ -115,6 +140,20 @@ export class InlineMarkdown {
       spans.push(new InlineSpan(line, InlineStyle.Plain, ''));
     }
     return spans;
+  }
+
+  /** Whether the `$` at `at` opens inline math (Pandoc's rule). */
+  private static opensDollarMath(line: string, at: number): boolean {
+    const before = at > 0 ? line.charAt(at - 1) : '';
+    if (before === '\\' || before === '$') {
+      return false;
+    }
+    if ((before >= 'A' && before <= 'Z') || (before >= 'a' && before <= 'z')
+      || (before >= '0' && before <= '9') || before === '_') {
+      return false;
+    }
+    const next = at + 1 < line.length ? line.charAt(at + 1) : '';
+    return next.length > 0 && next !== ' ' && next !== '\t' && next !== '$';
   }
 
   /** The line with every mark removed (for previews / search). */

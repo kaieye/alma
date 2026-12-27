@@ -1,10 +1,11 @@
 import { pasteboard } from '@kit.BasicServicesKit';
-import { ChatMessageDto, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage } from '../../core/networking/AlmaApi';
+import { ChatMessageDto, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage, ToolCallPart, UploadedImage } from '../../core/networking/AlmaApi';
 import { ThreadSocket, ThreadEvent } from '../../core/networking/ThreadSocket';
 import { ThreadLedger } from '../../core/ledger/ThreadLedger';
 import { ChatMessage, ChatMessageMetadata } from '../../core/ledger/ChatModels';
 import { Palette, Tokens } from '../../design/Tokens';
 import { Logger } from '../../platform/Logger';
+import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { MarkdownSplitter, MarkdownBlock, BlockKind } from '../../core/markdown/MarkdownSplitter';
 import { InlineMarkdown, InlineSpan, InlineStyle } from '../../core/markdown/InlineMarkdown';
 import { TableParser, MarkdownTable, TableAlign } from '../../core/markdown/TableParser';
@@ -39,6 +40,8 @@ export struct ChatView {
   models: ModelInfo[] = [];
   /** Loads the context-window usage for this thread; the shell supplies it. */
   onLoadUsage: ((id: string, model: string) => Promise<ContextUsage | undefined>) | undefined = undefined;
+  /** Uploads one image to the host (`POST /api/attachments/image`). */
+  onUploadImage: ((data: Uint8Array, mediaType: string) => Promise<UploadedImage | undefined>) | undefined = undefined;
   onBack: (() => void) | undefined = undefined;
 
   @State private messages: ChatMessageDto[] = [];
@@ -51,6 +54,14 @@ export struct ChatView {
   @State private model: string = '';
   /** How full the context is, when the host reports it. */
   @State private usage: ContextUsage | undefined = undefined;
+  /** The image waiting to be sent with the next message, if any. */
+  @State private pendingImage: PickedImage | undefined = undefined;
+  /** Whether the pending image is being uploaded while sending. */
+  @State private uploading: boolean = false;
+  /** Keys of the tool call cards the reader expanded (`messageId#index`). */
+  @State private expandedTools: string[] = [];
+  /** Keys of the `<details>` blocks the reader expanded (`messageId#blockId`). */
+  @State private openDetails: string[] = [];
 
   /** Unsubscribes from the thread socket when the view goes away. */
   private unsubscribe: (() => void) | undefined = undefined;
@@ -76,6 +87,9 @@ export struct ChatView {
     this.error = '';
     this.model = '';
     this.generating = false;
+    this.pendingImage = undefined;
+    this.expandedTools = [];
+    this.openDetails = [];
     this.load();
   }
 
@@ -177,6 +191,31 @@ export struct ChatView {
           .width('100%')
           .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
       }
+      if (this.pendingImage !== undefined) {
+        // The attached image waiting to go with the next message: a chip with
+        // its name and a remove button, as the compositors on both phones have.
+        Row({ space: 8 }) {
+          Text(`📎 ${this.pendingImage.filename}`)
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.fg())
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          Button('✕')
+            .fontSize(Tokens.textCaption)
+            .width(26)
+            .height(26)
+            .borderRadius(13)
+            .fontColor(this.secondary())
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.pendingImage = undefined;
+            })
+        }
+        .width('100%')
+        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 6, bottom: 6 })
+        .backgroundColor(this.inputColor())
+      }
       Row({ space: 8 }) {
         if (this.usage !== undefined) {
           // The context gauge: "48K · 12%", as the composer's ring shows it.
@@ -195,6 +234,17 @@ export struct ChatView {
           .onChange((value: string) => {
             this.draft = value;
           })
+        Button('📎')
+          .fontSize(Tokens.textCaption)
+          .width(40)
+          .height(40)
+          .borderRadius(10)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .enabled(!this.sending && !this.uploading)
+          .onClick(() => {
+            this.pickImage();
+          })
         Button('↻')
           .fontSize(Tokens.textBody)
           .width(40)
@@ -212,7 +262,7 @@ export struct ChatView {
           .borderRadius(10)
           .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
           .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-          .enabled(!this.sending && this.draft.trim().length > 0)
+          .enabled(!this.sending && !this.uploading && (this.draft.trim().length > 0 || this.pendingImage !== undefined))
           .onClick(() => {
             this.send();
           })
@@ -221,6 +271,19 @@ export struct ChatView {
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceMd })
     }
     .width('100%')
+  }
+
+  /** Opens the system photo picker and keeps the chosen image as a pending chip. */
+  private pickImage(): void {
+    ImagePicker.pick()
+      .then((picked: PickedImage | undefined) => {
+        if (picked !== undefined) {
+          this.pendingImage = picked;
+        }
+      })
+      .catch(() => {
+        Logger.warn('image pick failed');
+      });
   }
 
   /** Long press: the message's actions (Copy, Delete). */
@@ -422,11 +485,13 @@ export struct ChatView {
 
   private send(): void {
     const text = this.draft.trim();
+    const image = this.pendingImage;
     const id = this.thread?.id;
-    if (text.length === 0 || id === undefined || this.sending) {
+    if ((text.length === 0 && image === undefined) || id === undefined || this.sending) {
       return;
     }
     this.draft = '';
+    this.pendingImage = undefined;
     this.error = '';
     this.sending = true;
 
@@ -437,6 +502,16 @@ export struct ChatView {
     optimistic.threadId = id;
     optimistic.role = 'user';
     optimistic.text = text;
+    if (image !== undefined) {
+      // Show the picture in the bubble at once. The local bytes have no URL
+      // ArkUI can draw, so an empty url falls back to the filename chip the
+      // attachment renderer already draws for any non-previewable file.
+      const attachment = new MessageAttachment();
+      attachment.mediaType = image.mediaType;
+      attachment.filename = image.filename;
+      attachment.url = '';
+      optimistic.attachments = [attachment];
+    }
     this.messages = this.messages.concat([optimistic]);
     const ledger = this.ledger;
     if (ledger !== undefined) {
@@ -444,13 +519,56 @@ export struct ChatView {
     }
 
     const model = this.model.length > 0 ? this.model : this.thread?.model;
-    const sent = this.socket?.sendMessage(id, text, optimisticId, model) ?? false;
+    if (image === undefined) {
+      this.sendNow(id, text, optimisticId, model, []);
+      return;
+    }
+    // Upload the picture first, then send its URL as a `file` part (same order
+    // as Android's `send`: `uploadInlineImages` then `generate_response`).
+    const upload = this.onUploadImage;
+    if (upload === undefined) {
+      this.sendNow(id, text, optimisticId, model, []);
+      return;
+    }
+    this.uploading = true;
+    upload(image.data, image.mediaType)
+      .then((uploaded: UploadedImage | undefined) => {
+        this.uploading = false;
+        if (uploaded === undefined) {
+          this.sending = false;
+          this.error = 'Couldn\'t send the photo to your computer.';
+          this.draft = text;
+          this.pendingImage = image;
+          this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== optimisticId);
+          return;
+        }
+        const attachment = new MessageAttachment();
+        attachment.mediaType = uploaded.mediaType.length > 0 ? uploaded.mediaType : image.mediaType;
+        attachment.url = uploaded.url;
+        attachment.filename = uploaded.filename.length > 0 ? uploaded.filename : image.filename;
+        this.sendNow(id, text, optimisticId, model, [attachment]);
+      })
+      .catch(() => {
+        this.uploading = false;
+        this.sending = false;
+        this.error = 'Couldn\'t send the photo to your computer.';
+        this.draft = text;
+        this.pendingImage = image;
+        this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== optimisticId);
+      });
+  }
+
+  /** Sends the `generate_response` frame and unwinds the optimistic bubble on failure. */
+  private sendNow(id: string, text: string, optimisticId: string, model: string | undefined, attachments: MessageAttachment[]): void {
+    const sent = this.socket?.sendMessage(id, text, optimisticId, model, attachments) ?? false;
     this.sending = false;
     if (!sent) {
       this.error = 'Not connected to your computer — the message was not sent.';
       // Put the words back so the reader does not lose them, and take the
       // optimistic bubble back out: it never left the phone.
-      this.draft = text;
+      if (text.length > 0) {
+        this.draft = text;
+      }
       this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== optimisticId);
       return;
     }
@@ -516,27 +634,24 @@ export struct ChatView {
     if (id === undefined) {
       return;
     }
-    const dto = new ChatMessageDto();
-    dto.id = id;
-    dto.threadId = event.threadId() ?? this.thread?.id ?? '';
-    dto.role = (message as Record<string, Object>)['role'] as string ?? '';
-    dto.text = ChatView.textOf(message as Record<string, Object>);
-
+    // Reuse the wire parser so events carry the same tool parts, attachments
+    // and reasoning the loaded thread rows do.
+    const envelope: Record<string, Object> = {};
+    envelope['id'] = id;
+    const eventThreadId = event.threadId();
+    if (eventThreadId !== undefined) {
+      envelope['threadId'] = eventThreadId;
+    }
+    envelope['message'] = message;
     const metadata = raw['metadata'];
     if (metadata !== undefined && typeof metadata === 'object') {
-      const meta = metadata as Record<string, Object>;
-      const optimisticId = meta['optimisticId'];
-      if (typeof optimisticId === 'string') {
-        dto.optimisticId = optimisticId as string;
-      }
-      const slotId = meta['slotId'];
-      if (typeof slotId === 'string') {
-        dto.slotId = slotId as string;
-      }
-      const depth = meta['depth'];
-      if (typeof depth === 'number') {
-        dto.depth = depth as number;
-      }
+      envelope['metadata'] = metadata;
+    }
+    const parsed = ChatMessageDto.from(envelope);
+    const dto = parsed !== undefined ? parsed : new ChatMessageDto();
+    dto.id = id;
+    if (dto.threadId.length === 0) {
+      dto.threadId = eventThreadId ?? this.thread?.id ?? '';
     }
 
     const ledger = this.ledger;
@@ -595,6 +710,7 @@ export struct ChatView {
         next.optimisticId = list[i].optimisticId;
         next.depth = list[i].depth;
         next.text = list[i].text + appended;
+        ChatView.copyParts(next, list[i]);
         list[i] = next;
         break;
       }
@@ -639,6 +755,9 @@ export struct ChatView {
       dto.optimisticId = m.metadata.optimisticId;
       dto.depth = m.metadata.depth;
       dto.text = existing !== undefined ? existing.text : '';
+      if (existing !== undefined) {
+        ChatView.copyParts(dto, existing);
+      }
       out.push(dto);
     }
     return out;
@@ -682,13 +801,21 @@ export struct ChatView {
           .border({ width: { left: 2 }, color: this.secondary() })
       }
       if (message.hasTool) {
-        Text(`Used ${message.toolName.length > 0 ? message.toolName : 'a tool'}${message.toolState.length > 0 ? ` · ${message.toolState}` : ''}`)
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .width('100%')
-          .padding(8)
-          .borderRadius(6)
-          .backgroundColor(this.inputColor())
+        // Tool calls: one expandable card per tool part. A message from an
+        // older host without the parts list keeps the one-line marker.
+        if (message.tools.length > 0) {
+          ForEach(message.tools, (tool: ToolCallPart, index: number) => {
+            this.toolCard(message.id, tool, index)
+          }, (tool: ToolCallPart, index: number) => `${index}`)
+        } else {
+          Text(`Used ${message.toolName.length > 0 ? message.toolName : 'a tool'}${message.toolState.length > 0 ? ` · ${message.toolState}` : ''}`)
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.secondary())
+            .width('100%')
+            .padding(8)
+            .borderRadius(6)
+            .backgroundColor(this.inputColor())
+        }
       }
       ForEach(MarkdownSplitter.split(message.text.length > 0 ? message.text : '…'), (block: MarkdownBlock) => {
         if (block.kind === BlockKind.Code) {
@@ -713,6 +840,29 @@ export struct ChatView {
           .padding(10)
           .borderRadius(8)
           .backgroundColor(this.inputColor())
+        } else if (block.kind === BlockKind.Math) {
+          // Display math: no native TeX renderer yet, so the LaTeX source is
+          // shown in monospace under a clear label (as Android/iOS fall back
+          // to the source when the math renderer cannot parse it).
+          Column({ space: 4 }) {
+            Text('math')
+              .fontSize(10)
+              .fontColor(this.secondary())
+              .width('100%')
+            Text(block.text)
+              .fontSize(Tokens.textCaption)
+              .fontColor(this.fg())
+              .fontFamily('monospace')
+              .width('100%')
+          }
+          .width('100%')
+          .padding(10)
+          .borderRadius(8)
+          .backgroundColor(this.inputColor())
+        } else if (block.kind === BlockKind.Details) {
+          this.detailsBlock(message.id, block)
+        } else if (block.kind === BlockKind.Footnotes) {
+          this.footnotesBlock(block.text)
         } else if (block.kind === BlockKind.Table) {
           this.tableView(block.text)
         } else if (block.kind === BlockKind.List) {
@@ -736,28 +886,217 @@ export struct ChatView {
           .width('100%')
         } else {
           // Prose: inline marks per line, so bold/code read as the desktop's.
-          Column({ space: 2 }) {
-            ForEach(block.text.split('\n'), (line: string, index: number) => {
-              Row({ space: 0 }) {
-                ForEach(InlineMarkdown.parse(line), (span: InlineSpan) => {
-                  Text(span.text)
-                    .fontSize(Tokens.textBody)
-                    .fontColor(span.style === InlineStyle.Code || span.style === InlineStyle.Link ? this.secondary() : this.fg())
-                    .fontWeight(span.style === InlineStyle.Bold ? FontWeight.Bold : FontWeight.Normal)
-                    .fontStyle(span.style === InlineStyle.Italic ? FontStyle.Italic : FontStyle.Normal)
-                    .fontFamily(span.style === InlineStyle.Code ? 'monospace' : '')
-                    .decoration({ type: span.style === InlineStyle.Link ? TextDecorationType.Underline : TextDecorationType.None })
-                }, (span: InlineSpan, i: number) => `${index}-${i}`)
-              }
-              .width('100%')
-            }, (line: string, index: number) => `${index}`)
-          }
-          .alignItems(HorizontalAlign.Start)
-          .width('100%')
+          this.proseLines(block.text)
         }
       }, (block: MarkdownBlock) => `${block.id}`)
     }
     .width('100%')
+  }
+
+  /** Prose lines with inline marks; `$…$` math shows its LaTeX monospace. */
+  @Builder
+  private proseLines(text: string) {
+    Column({ space: 2 }) {
+      ForEach(text.split('\n'), (line: string, index: number) => {
+        Row({ space: 0 }) {
+          ForEach(InlineMarkdown.parse(line), (span: InlineSpan) => {
+            Text(span.style === InlineStyle.Math ? `$${span.text}$` : span.text)
+              .fontSize(Tokens.textBody)
+              .fontColor(span.style === InlineStyle.Code || span.style === InlineStyle.Link || span.style === InlineStyle.Math ? this.secondary() : this.fg())
+              .fontWeight(span.style === InlineStyle.Bold ? FontWeight.Bold : FontWeight.Normal)
+              .fontStyle(span.style === InlineStyle.Italic ? FontStyle.Italic : FontStyle.Normal)
+              .fontFamily(span.style === InlineStyle.Code || span.style === InlineStyle.Math ? 'monospace' : '')
+              .decoration({ type: span.style === InlineStyle.Link ? TextDecorationType.Underline : TextDecorationType.None })
+          }, (span: InlineSpan, i: number) => `${index}-${i}`)
+        }
+        .width('100%')
+      }, (line: string, index: number) => `${index}`)
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  /**
+   * One tool call as an expandable card: the tool's name and state on a tap
+   * row, and its input and output panels when open. Port of the intent of
+   * Android's tool rows (`ActivitySegment.kt` part detail / `MessageRow.kt`'s
+   * tool detail sheet); no JSON tree, plain monospace text.
+   */
+  @Builder
+  private toolCard(messageId: string, tool: ToolCallPart, index: number) {
+    Column({ space: 4 }) {
+      Row({ space: 6 }) {
+        Text(this.toolExpanded(messageId, index) ? '▾' : '▸')
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+        Text(this.toolTitle(tool))
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.fg())
+          .layoutWeight(1)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%')
+      .padding(8)
+      .onClick(() => {
+        this.toggleTool(messageId, index);
+      })
+      if (this.toolExpanded(messageId, index)) {
+        if (tool.inputText.length > 0) {
+          Text('Input')
+            .fontSize(10)
+            .fontColor(this.secondary())
+            .width('100%')
+          Text(tool.inputText)
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.fg())
+            .fontFamily('monospace')
+            .width('100%')
+            .padding(8)
+            .borderRadius(6)
+            .backgroundColor(this.inputColor())
+        }
+        if (tool.outputText.length > 0) {
+          Text('Output')
+            .fontSize(10)
+            .fontColor(this.secondary())
+            .width('100%')
+          Text(tool.outputText)
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.fg())
+            .fontFamily('monospace')
+            .width('100%')
+            .padding(8)
+            .borderRadius(6)
+            .backgroundColor(this.inputColor())
+        }
+        if (tool.errorText.length > 0) {
+          Text('Error')
+            .fontSize(10)
+            .fontColor(this.secondary())
+            .width('100%')
+          Text(tool.errorText)
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.danger())
+            .width('100%')
+            .padding(8)
+            .borderRadius(6)
+            .backgroundColor(this.inputColor())
+        }
+        if (tool.inputText.length === 0 && tool.outputText.length === 0 && tool.errorText.length === 0) {
+          Text('No input or output yet.')
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.secondary())
+            .width('100%')
+            .padding({ left: 8, bottom: 4 })
+        }
+      }
+    }
+    .width('100%')
+    .padding(4)
+    .borderRadius(6)
+    .backgroundColor(this.inputColor())
+  }
+
+  private toolTitle(tool: ToolCallPart): string {
+    const name = tool.toolName.length > 0 ? tool.toolName : 'tool';
+    return tool.state.length > 0 ? `${name} · ${tool.state}` : name;
+  }
+
+  private toolExpanded(messageId: string, index: number): boolean {
+    return this.expandedTools.indexOf(`${messageId}#${index}`) >= 0;
+  }
+
+  private toggleTool(messageId: string, index: number): void {
+    const key = `${messageId}#${index}`;
+    if (this.expandedTools.indexOf(key) >= 0) {
+      this.expandedTools = this.expandedTools.filter((k: string) => k !== key);
+    } else {
+      this.expandedTools = this.expandedTools.concat([key]);
+    }
+  }
+
+  /**
+   * A `<details>` block: the summary row toggles the body, closed until
+   * tapped, as both phones draw it (`DetailsBlockView`).
+   */
+  @Builder
+  private detailsBlock(messageId: string, block: MarkdownBlock) {
+    Column({ space: 4 }) {
+      Row({ space: 6 }) {
+        Text(this.detailsOpen(messageId, block.id) ? '▾' : '▸')
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+        Text(block.summary.length > 0 ? block.summary : 'Details')
+          .fontSize(Tokens.textBody)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.fg())
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .onClick(() => {
+        this.toggleDetails(messageId, block.id);
+      })
+      if (this.detailsOpen(messageId, block.id) && block.text.length > 0) {
+        Column({ space: 4 }) {
+          this.proseLines(block.text)
+        }
+        .width('100%')
+        .padding({ left: 18 })
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  private detailsOpen(messageId: string, blockId: number): boolean {
+    return this.openDetails.indexOf(`${messageId}#${blockId}`) >= 0;
+  }
+
+  private toggleDetails(messageId: string, blockId: number): void {
+    const key = `${messageId}#${blockId}`;
+    if (this.openDetails.indexOf(key) >= 0) {
+      this.openDetails = this.openDetails.filter((k: string) => k !== key);
+    } else {
+      this.openDetails = this.openDetails.concat([key]);
+    }
+  }
+
+  /** The footnotes list, under a rule, in smaller type (`FootnotesView`). */
+  @Builder
+  private footnotesBlock(text: string) {
+    Column({ space: 4 }) {
+      Divider()
+        .color(this.secondary())
+        .strokeWidth(0.5)
+      ForEach(text.split('\n'), (note: string, index: number) => {
+        Row({ space: 6 }) {
+          Text(this.footnoteNumber(note))
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.secondary())
+            .width(22)
+          Text(InlineMarkdown.plainText(this.footnoteBody(note)))
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.secondary())
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+      }, (note: string, index: number) => `${index}`)
+    }
+    .width('100%')
+  }
+
+  /** "3" from "3. body" (the number part of a footnote line). */
+  private footnoteNumber(note: string): string {
+    const dot = note.indexOf('. ');
+    return dot > 0 ? note.substring(0, dot) : '';
+  }
+
+  /** The note's body from "3. body". */
+  private footnoteBody(note: string): string {
+    const dot = note.indexOf('. ');
+    return dot > 0 ? note.substring(dot + 2) : note;
   }
 
   /**
@@ -816,19 +1155,14 @@ export struct ChatView {
     return '•';
   }
 
-  private static textOf(message: Record<string, Object>): string {
-    const parts = message['parts'];
-    if (!Array.isArray(parts)) {
-      return '';
-    }
-    const texts: string[] = [];
-    for (const part of parts as Record<string, Object>[]) {
-      const text = part['text'];
-      if (typeof text === 'string') {
-        texts.push(text as string);
-      }
-    }
-    return texts.join('\n\n');
+  /** Carries the non-ledger parts (tools, attachments, reasoning) across a copy. */
+  private static copyParts(target: ChatMessageDto, source: ChatMessageDto): void {
+    target.reasoning = source.reasoning;
+    target.toolName = source.toolName;
+    target.hasTool = source.hasTool;
+    target.toolState = source.toolState;
+    target.tools = source.tools;
+    target.attachments = source.attachments;
   }
 
   private fg(): string {

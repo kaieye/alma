@@ -298,7 +298,46 @@ healthy ≥5s session.
       emits a Table block (2 cases) and the chat view draws a grid
 - [x] Mermaid: a `mermaid` fence keeps its source under a "mermaid (source)"
       label instead of pretending to be a drawn diagram (no native renderer yet)
-- [ ] Math, footnotes, details blocks
+- [x] Math, footnotes and `<details>` blocks (`core/markdown/MarkdownExtras.ets`,
+      `MarkdownSplitter.ets`, `InlineMarkdown.ets`; 16 + 1 local cases in
+      `test/markdown/MarkdownExtrasTest.ets`): `$$…$$` and `\[…\]` display math
+      blocks keep their LaTeX (`\[…\]` only when `TeXProse` says the body is
+      TeX, not escaped prose brackets); unclosed math/details stay that block
+      while streaming (as a fence does); `<details><summary>…</summary>…`
+      becomes a Details block with its summary and body (nested depth tracked);
+      `[^id]` definitions move into a Footnotes block numbered by first mention
+      with references turned into superscripts (inside fences/code spans left
+      alone, undefined references stay literal); inline `$…$` follows Pandoc's
+      rule so prices stay prices. `ChatView` draws math as labelled monospace
+      LaTeX, details as a tap-to-toggle collapsible block, and footnotes as a
+      numbered list under a rule. **Not done:** no native TeX rasterizer
+      (JLaTeXMath/SwiftMath have no HarmonyOS counterpart yet), so math shows
+      its source
+- [x] Tool call details (`AlmaApi.ets` `ToolCallPart` + `formatToolPayload`,
+      5 local cases in `test/markdown/MessagePartsTest.ets`): `ChatMessageDto`
+      parses every `dynamic-tool` / `tool-<name>` part into `tools` with
+      `toolName`, `state`, `inputText` (input/rawInput, JSON pretty-printed),
+      `outputText` (output/result) and `errorText`; `ChatView` draws one
+      tap-to-expand card per tool call (name · state, then Input / Output /
+      Error panels in monospace), and message events parse through the same
+      `ChatMessageDto.from` so live streamed tool parts reach the cards
+- [x] Attachment upload (`platform/ImagePicker.ets`, `AlmaApi.uploadImage`,
+      `ThreadSocket.sendMessage` attachments): the composer has a 📎 button that
+      opens HarmonyOS `photoAccessHelper.PhotoViewPicker` (images only, no
+      storage permission needed — the picker URI grants temporary read), reads
+      the bytes with `fileIo`, keeps a pending chip that can be removed, and on
+      Send uploads via `POST /api/attachments/image` with the image's
+      `content-type` (same raw-bytes request as Android `AlmaApi.uploadImage` /
+      iOS `uploadAPI.uploadImage`) then sends `generate_response` with a `file`
+      part `{type, mediaType, url, filename}` ahead of the text part — the
+      image can go with text or alone. **Not done:** chat images whose `url` is
+      the host's `http://localhost:<port>/api/gallery/cache/…` are still drawn
+      directly by `Image(url)`; they are not yet fetched over the paired
+      transport (`AlmaApi.imageData` on the other clients), so a newly uploaded
+      photo's preview in the sent row will not load on the phone until image
+      fetching lands. The chunked upload route
+      (`/api/attachments/chunk`) and non-image files are not ported (neither
+      client's picker path uses them for chat photos)
 - [x] Message actions: long press opens a sheet with Copy (system clipboard,
       `@ohos.pasteboard`), three reactions 👍/❤️/😂 (`POST
       /api/messages/:messageId/reactions`), Branch from here (`POST
@@ -310,7 +349,6 @@ healthy ≥5s session.
       (`Models.kt:296-297`); the message shows the tool name and its `state`
 - [x] Message attachments: a `file` part renders as an image preview (image/*)
       or a filename chip (`ChatMessageDto.attachments`)
-- [ ] Tool call details (input/output panels), attachment upload
 - [x] Model picker in the chat header (`GET /api/models`, `ModelInfo` with
       provider and reasoning flag); the chosen model goes out on
       `generate_response`

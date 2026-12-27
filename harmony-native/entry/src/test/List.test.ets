@@ -9,6 +9,8 @@ import threadGroupingTest from './threads/ThreadGroupingTest';
 import tableParserTest from './markdown/TableParserTest';
 import deviceIdentityTest from './pairing/DeviceIdentityTest';
 import deepLinkTest from './pairing/DeepLinkTest';
+import markdownExtrasTest from './markdown/MarkdownExtrasTest';
+import messagePartsTest from './markdown/MessagePartsTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -35,4 +37,6 @@ export default function testsuite() {
   tableParserTest();
   deviceIdentityTest();
   deepLinkTest();
+  markdownExtrasTest();
+  messagePartsTest();
 }
