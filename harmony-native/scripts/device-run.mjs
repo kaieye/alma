@@ -37,8 +37,42 @@ function devices() {
     }
 }
 
-function logs() {
-    const out = hdc('shell', `hilog -x | grep 'AlmaHarmony' | tail -40`);
+/**
+ * Targets `hdc list targets` prints but cannot talk to. A stale emulator
+ * entry (`127.0.0.1:5555` with nothing listening) stays in that list, and
+ * picking it makes every later command fail with "need connect-key" —
+ * which reads like a signing problem but is not one. A real phone on USB
+ * answers, so it wins over the emulator whenever both are listed.
+ *
+ * `--target <id>` pins one explicitly.
+ */
+function usable(list) {
+    const pinned = pinnedTarget();
+    if (pinned.length > 0) {
+        return pinned;
+    }
+    const usb = list.filter(t => !/^127\.0\.0\.1:/.test(t));
+    const candidates = usb.length > 0 ? usb : list;
+    for (const target of candidates) {
+        try {
+            const answer = run(HDC, ['-t', target, 'shell', 'echo ok'], { timeout: 8000 });
+            if (answer.includes('ok')) {
+                return target;
+            }
+        } catch {
+            // Not answering: try the next one.
+        }
+    }
+    return '';
+}
+
+function pinnedTarget() {
+    const index = process.argv.indexOf('--target');
+    return index >= 0 && index + 1 < process.argv.length ? process.argv[index + 1] : '';
+}
+
+function logs(target) {
+    const out = hdc('-t', target, 'shell', `hilog -x | grep 'AlmaHarmony' | tail -40`);
     return out;
 }
 
@@ -48,9 +82,15 @@ if (list.length === 0) {
     console.error('no device connected (hdc list targets is empty)');
     process.exit(1);
 }
+const target = usable(list);
+if (target.length === 0) {
+    console.error(`no reachable device among: ${list.join(', ')}`);
+    console.error('A stale emulator entry (127.0.0.1:5555) is usually the cause; unplug nothing and pass --target <id>, or start the emulator.');
+    process.exit(1);
+}
 
 if (!onlyLogs) {
-    console.log(`device: ${list[0]}`);
+    console.log(`device: ${target}`);
 
     console.log('building…');
     const env = {
@@ -66,24 +106,37 @@ if (!onlyLogs) {
         console.error(build.split('\n').filter(l => /error|Error/i.test(l)).join('\n'));
         process.exit(1);
     }
-
+    // A HAP packed without a signingConfig is unsigned, and the device refuses
+    // it. hvigor only warns, so check the artefact rather than the log.
     const hap = `${process.cwd()}/entry/build/default/outputs/default/entry-default-signed.hap`;
     if (!existsSync(hap)) {
         console.error('no signed hap; run: node scripts/signing-config.mjs fix');
         process.exit(1);
     }
+    if (build.includes('No signingConfig found for product')) {
+        console.error('hvigor packed without a signingConfig; run: node scripts/signing-config.mjs fix');
+        process.exit(1);
+    }
 
     console.log('installing…');
-    const install = hdc('install', '-r', hap);
+    const install = hdc('-t', target, 'install', '-r', hap);
     if (!install.includes('successfully')) {
         console.error(install);
         process.exit(1);
     }
 
     console.log('launching…');
-    hdc('shell', 'power-shell wakeup');
-    hdc('shell', 'hilog -r');
-    const start = hdc('shell', `aa start -a ${ABILITY} -b ${BUNDLE}`);
+    // A locked screen rejects `aa start` with 10106102, which reads like a
+    // signing failure. Keep the screen awake and wake it before launching.
+    hdc('-t', target, 'shell', 'power-shell timeout -o 600000');
+    hdc('-t', target, 'shell', 'power-shell wakeup');
+    hdc('-t', target, 'shell', 'hilog -r');
+    let start = hdc('-t', target, 'shell', `aa start -a ${ABILITY} -b ${BUNDLE}`);
+    if (!start.includes('successfully') && start.includes('10106102')) {
+        // The screen went back to sleep between the wake and the start.
+        hdc('-t', target, 'shell', 'power-shell wakeup');
+        start = hdc('-t', target, 'shell', `aa start -a ${ABILITY} -b ${BUNDLE}`);
+    }
     if (!start.includes('successfully')) {
         console.error(start);
         process.exit(1);
@@ -92,4 +145,4 @@ if (!onlyLogs) {
 }
 
 console.log('--- logs ---');
-console.log(logs());
+console.log(logs(target));

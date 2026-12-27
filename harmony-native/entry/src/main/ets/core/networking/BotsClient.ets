@@ -3,7 +3,7 @@ import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
 import { HostTransport } from './HostTransport';
 import { TunnelHttpResponse } from '../relay/RelayClient';
 import { Wire } from '../herdr/HerdrModels';
-import { BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalToday, PersonalRoutine, AvatarStyle } from '../personal/PersonalModels';
+import { BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalToday, PersonalRoutine, PersonalRoutineRun, AvatarStyle } from '../personal/PersonalModels';
 
 /** `/api/personal/*`, `/api/bots*` and `/api/rooms` on the paired computer. */
 export class BotsClient {
@@ -41,10 +41,14 @@ export class BotsClient {
   }
 
   async routines(): Promise<PersonalRoutine[]> {
+    return PersonalRoutine.list(await this.cronRows('/api/cron/jobs'));
+  }
+
+  private async cronRows(path: string): Promise<Record<string, Object>[]> {
     const headers = new Map<string, string>();
     headers.set('accept', 'application/json');
     this.device?.apply(headers);
-    const response = await this.transport.fetch('GET', '/api/cron/jobs', headers);
+    const response = await this.transport.fetch('GET', path, headers);
     if (response.status < 200 || response.status > 299) {
       throw new Error(`The computer answered with HTTP ${response.status}.`);
     }
@@ -59,7 +63,7 @@ export class BotsClient {
           rows.push(entry as Record<string, Object>);
         }
       }
-      return PersonalRoutine.list(rows);
+      return rows;
     } catch (e) {
       throw new Error('The computer returned an invalid routines response.');
     }
@@ -69,6 +73,40 @@ export class BotsClient {
     const body: Record<string, Object> = {};
     body['enabled'] = enabled;
     await this.request('POST', `/api/cron/jobs/${encodeURIComponent(id)}/toggle`, body);
+  }
+
+  async routineRuns(id: string): Promise<PersonalRoutineRun[]> {
+    const rows = await this.cronRows(`/api/cron/jobs/${encodeURIComponent(id)}/runs?limit=5`);
+    const runs: PersonalRoutineRun[] = [];
+    for (const row of rows) {
+      const run = PersonalRoutineRun.from(row);
+      if (run !== undefined) {
+        runs.push(run);
+      }
+    }
+    return runs;
+  }
+
+  async updateRoutineEffort(id: string, effort: string): Promise<PersonalRoutine> {
+    const payload: Record<string, Object> = {};
+    payload['reasoningEffort'] = effort;
+    const patch: Record<string, Object> = {};
+    patch['payload'] = payload;
+    const raw = await this.request('PUT', `/api/cron/jobs/${encodeURIComponent(id)}`, patch);
+    const routine = PersonalRoutine.from(raw);
+    if (routine === undefined) {
+      throw new Error('The computer returned no updated routine.');
+    }
+    return routine;
+  }
+
+  async runRoutine(id: string): Promise<void> {
+    const body: Record<string, Object> = {};
+    await this.request('POST', `/api/cron/jobs/${encodeURIComponent(id)}/run`, body);
+  }
+
+  async deleteRoutine(id: string): Promise<void> {
+    await this.request('DELETE', `/api/cron/jobs/${encodeURIComponent(id)}`);
   }
 
   async bot(id: string): Promise<PersonalBot | undefined> {

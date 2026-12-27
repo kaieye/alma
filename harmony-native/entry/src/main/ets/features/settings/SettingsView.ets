@@ -21,6 +21,7 @@ import { ModelInfo, ProviderConfig, SkillInfo } from '../../core/networking/Alma
 import { ConnectionLog } from '../../core/logging/ConnectionLog';
 import { Tokens } from '../../design/Tokens';
 import { SpeechPrefs } from '../../platform/Speech';
+import { ThreadHome, ThreadHomeBack } from '../../core/threads/ThreadHome';
 
 /**
  * The Settings navigation stack, as the other clients name their pages
@@ -71,6 +72,12 @@ export struct SettingsView {
   onClose: (() => void) | undefined = undefined;
   /** Opens the pairing page to add another host. */
   onAddDevice: (() => void) | undefined = undefined;
+  @Prop phoneUse: string = 'computer';
+  @Prop launchPage: string = 'home';
+  @Prop homeMode: string = 'alma';
+  onPhoneUse: ((value: string) => void) | undefined = undefined;
+  onLaunchPage: ((value: string) => void) | undefined = undefined;
+  back: ThreadHomeBack | undefined = undefined;
   /** The current connection: 'online' | 'connecting' | 'offline' | 'idle'. */
   connState: string = 'idle';
   /** The host the active pairing dials. */
@@ -117,6 +124,12 @@ export struct SettingsView {
   private appearanceUnsub: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
+    if (this.back !== undefined) {
+      this.back.handle = () => {
+        this.goBack();
+        return true;
+      };
+    }
     this.themeMode = SettingsStore.themeMode();
     this.textSizeKey = SettingsStore.textSizeKey();
     this.hostTheme = this.settingsKnown ? this.settings.theme : 'system';
@@ -129,8 +142,48 @@ export struct SettingsView {
   }
 
   aboutToDisappear(): void {
+    if (this.back !== undefined) {
+      this.back.handle = undefined;
+    }
     this.appearanceUnsub?.();
     this.appearanceUnsub = undefined;
+  }
+
+  private goBack(): void {
+    if (this.path === SettingsPage.ROOT) {
+      this.onClose?.();
+    } else if (this.path.startsWith(SettingsPage.PROVIDER_DETAIL)) {
+      this.path = SettingsPage.PROVIDERS;
+    } else {
+      this.refreshTerminalTitles();
+      this.terminalRevision++;
+      this.path = SettingsPage.ROOT;
+    }
+  }
+
+  private pickHomeOption(use: boolean): void {
+    const choices = use ? ThreadHome.useChoices() : (this.homeMode === 'both' ? ['home', 'chats', 'herdr'] : ['home', 'chats']);
+    const selected = use ? this.phoneUse : this.launchPage;
+    const items: SheetInfo[] = choices.map((value: string): SheetInfo => {
+      const title = use ? ThreadHome.useTitle(value) : ThreadHome.launchTitle(value);
+      return {
+        title: value === selected ? `✓ ${title}` : title,
+        action: () => {
+          if (use) {
+            this.onPhoneUse?.(value);
+          } else {
+            this.onLaunchPage?.(value);
+          }
+        }
+      };
+    });
+    this.getUIContext().showActionSheet({
+      title: use ? 'Use' : 'Open at Launch',
+      message: '',
+      autoCancel: true,
+      confirm: { value: 'Cancel', action: () => {} },
+      sheets: items
+    });
   }
 
   /** The shell loaded or saved the settings document: keep the host-theme row
@@ -450,6 +503,27 @@ export struct SettingsView {
                 if (active !== undefined) {
                   this.confirmForget(active);
                 }
+              })
+            }
+          }
+        }
+
+        ListItemGroup({ header: this.header('') }) {
+          ListItem() {
+            SettingsRow({
+              title: 'Use',
+              value: ThreadHome.useTitle(this.phoneUse),
+              dark: this.dark(),
+              onTap: () => this.pickHomeOption(true)
+            })
+          }
+          if (this.homeMode !== 'herdr') {
+            ListItem() {
+              SettingsRow({
+                title: 'Open at Launch',
+                value: ThreadHome.launchTitle(this.homeMode === 'alma' && this.launchPage === 'herdr' ? 'home' : this.launchPage),
+                dark: this.dark(),
+                onTap: () => this.pickHomeOption(false)
               })
             }
           }

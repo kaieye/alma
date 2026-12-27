@@ -18,7 +18,7 @@ import { RecentlyDeletedView } from '../features/threads/RecentlyDeletedView';
 import { ThreadSocket, ThreadEvent } from '../core/networking/ThreadSocket';
 import { Notifications } from '../platform/Notifications';
 import { HerdrClient, HerdrEvent } from '../core/networking/HerdrClient';
-import { AppSettings, CodingAgent, DesktopUpdate } from '../core/settings/AppSettings';
+import { AppSettings, CodingAgent, DesktopUpdate, Feature } from '../core/settings/AppSettings';
 import { ConnectionLog } from '../core/logging/ConnectionLog';
 import { SettingsHandlers } from '../features/settings/SettingsHandlers';
 import { SettingsStore } from '../features/settings/SettingsStore';
@@ -31,15 +31,22 @@ import { SettingsView } from '../features/settings/SettingsView';
 import { AgentsView } from '../features/agents/AgentsView';
 import { BoardsClient } from '../core/networking/BoardsClient';
 import { WorkspaceClient } from '../core/networking/WorkspaceClient';
+import { TerminalNotice } from '../core/workspace/TerminalClient';
 import { WorkspaceView } from '../features/workspace/WorkspaceView';
 import { LeadClient } from '../core/networking/LeadClient';
 import { LegionClient } from '../core/networking/LegionClient';
+import { WindowChrome } from '../platform/WindowChrome';
 import { Logger } from '../platform/Logger';
 import { DeepLink } from '../platform/DeepLink';
 import { CryptoProbe } from '../platform/CryptoProbe';
 import { Palette, Tokens } from '../design/Tokens';
 import { BotsClient } from '../core/networking/BotsClient';
 import { PersonalHomeView } from '../features/personal/PersonalHomeView';
+import { PersonalBot, BotRoom, PersonalOverview } from '../core/personal/PersonalModels';
+import { ThreadHome, ThreadHomeBack } from '../core/threads/ThreadHome';
+import { ThreadHomeFace } from '../core/threads/ThreadHomeBots';
+
+const CHAT_SIDEBAR_WIDTH: number = 310;
 
 /**
  * The application shell: lifecycle, current host, navigation.
@@ -54,6 +61,9 @@ import { PersonalHomeView } from '../features/personal/PersonalHomeView';
  */
 @Component
 export struct AppShell {
+  back: ThreadHomeBack = new ThreadHomeBack();
+  private settingsBack: ThreadHomeBack = new ThreadHomeBack();
+  private workspaceBack: ThreadHomeBack = new ThreadHomeBack();
   @State private pairing: Pairing | undefined = undefined;
   @State private presence: HostPresence = HostPresence.Unknown;
   @State private probing: boolean = false;
@@ -73,6 +83,27 @@ export struct AppShell {
   @State private showAgents: boolean = false;
   @State private showPersonal: boolean = false;
   private returnToPersonal: boolean = false;
+  private returnToAgents: boolean = false;
+  @State private homeWidth: number = 0;
+  @State private homeHeight: number = 0;
+  @State private phoneUse: string = 'computer';
+  @State private launchPage: string = 'home';
+  @State private personalHome: boolean = true;
+  @State private homeMode: string = 'alma';
+  @State private personalAvailable: boolean = false;
+  @State private personalThreadId: string = '';
+  private personalProbing: boolean = false;
+  @State private bots: PersonalBot[] = [];
+  @State private rooms: BotRoom[] = [];
+  private botsLoading: boolean = false;
+  private botsReload: boolean = false;
+  private homePending: boolean = true;
+  private switchedHost: boolean = false;
+  private connectAttempt: number = 0;
+  @State private refreshingList: boolean = false;
+  private activeSearch: string = '';
+  private activeSearchResults: ThreadSummary[] = [];
+  private searchRequest: number = 0;
   /** Whether the host has herdr (`/api/herdr/info` answered with a bool online);
    *  null while asking, false on an older Alma. */
   @State private herdrAvailable: boolean | undefined = undefined;
@@ -103,9 +134,7 @@ export struct AppShell {
   @State private projectOrder: string[] = [];
   /** This phone's list choices, loaded from preferences before the first list. */
   private listPrefs: ListPrefs = new ListPrefs();
-  private listPrefsLoaded: boolean = false;
-  /** Bumped when the saved list choices arrive, so the list reads them again. */
-  @State private prefsRevision: number = 0;
+  @State private listPrefsLoaded: boolean = false;
   private api: AlmaApi | undefined = undefined;
   private botsClient: BotsClient | undefined = undefined;
   @State private boardsClient: BoardsClient | undefined = undefined;
@@ -113,6 +142,11 @@ export struct AppShell {
   private workspaceClient: WorkspaceClient | undefined = undefined;
   /** The workspace page: whether it is open, its project id and start path. */
   @State private showWorkspace: boolean = false;
+  @State private showWorkspaceScreen: boolean = false;
+  @State private hostHasDisplay: boolean = false;
+  /** The latest terminal_created / terminal_closed for the open chat, handed
+   *  to the workspace panel's Terminal tab (the shell owns the socket). */
+  @State private terminalNotice: TerminalNotice = TerminalNotice.none();
   @State private workspaceId: string = '';
   @State private workspacePath: string = '';
   @State private leadClient: LeadClient | undefined = undefined;
@@ -152,6 +186,7 @@ export struct AppShell {
 
   aboutToAppear(): void {
     Dependencies.shared().start();
+    this.back.handle = () => this.goBack();
     const context = this.getUIContext().getHostContext();
     // Phone-local preferences (theme, text size, terminal font/scheme/size,
     // connection log) load before the first paint so the views resolve the
@@ -167,6 +202,9 @@ export struct AppShell {
     this.appearanceUnsub = SettingsStore.onChange(() => {
       this.themeMode = SettingsStore.themeMode();
       this.textSizeKey = SettingsStore.textSizeKey();
+      // The system bars follow the appearance too: Android repaints them in
+      // `DisposableEffect(dark)`, iOS leaves them to the system material.
+      WindowChrome.appearanceChanged(this.getUIContext().getHostContext() as common.Context | undefined, this.dark());
     });
     // Persists the connection log buffer when lines were added.
     this.logTimer = setInterval(() => {
@@ -177,9 +215,14 @@ export struct AppShell {
     }, 5000);
     if (context !== undefined) {
       this.listPrefs.load(context as common.Context).then(() => {
+        this.phoneUse = this.listPrefs.phoneUse;
+        this.launchPage = this.listPrefs.launchPage;
+        this.personalHome = this.listPrefs.personalHome;
         this.listPrefsLoaded = true;
-        this.prefsRevision = this.prefsRevision + 1;
+        this.updateHome();
       });
+    } else {
+      this.listPrefsLoaded = true;
     }
     this.restore();
     // The host unit-test previewer has no crypto modules, so the tunnel's
@@ -218,6 +261,7 @@ export struct AppShell {
   }
 
   aboutToDisappear(): void {
+    this.back.handle = undefined;
     this.deepLinkUnsubscribe?.();
     this.deepLinkUnsubscribe = undefined;
     this.threadLinkUnsubscribe?.();
@@ -268,31 +312,57 @@ export struct AppShell {
             this.pair(link);
           }
         })
-      } else if (this.showPersonal) {
-        PersonalHomeView({
-          client: this.botsClient,
-          themeMode: this.themeMode,
-          onOpenThreadId: (id: string) => this.openThreadId(id),
-          onClose: () => { this.showPersonal = false; }
-        })
-      } else if (this.showAgents) {
-        AgentsView({
-          info: this.agentsInfo,
-          themeMode: this.themeMode,
-          loadTask: (id: string) => this.loadAgentTask(id),
-          onResumeTask: (id: string) => this.resumeAgentTask(id),
-          herdr: Dependencies.shared().getHerdr(),
-          boardsClient: this.boardsClient,
-          leadClient: this.leadClient,
-          legionClient: this.legionClient,
-          onOpenThread: (id: string) => { this.openThreadById(id); },
-          herdrAvailable: this.herdrAvailable,
-          herdrOnline: this.herdrOnline,
-          onClose: () => {
-            this.showAgents = false;
+      } else {
+        Stack({ alignContent: Alignment.TopStart }) {
+          Column() {
+            this.hostPage()
+          }
+          .width(this.splitHome() ? CHAT_SIDEBAR_WIDTH : '100%')
+          .height('100%')
+          .visibility(this.hasDetail() && !this.splitHome() ? Visibility.Hidden : Visibility.Visible)
+          if (this.hasDetail()) {
+            Column() {
+              this.detailPage()
+            }
+            .width(this.splitHome() ? this.homeWidth - CHAT_SIDEBAR_WIDTH : '100%')
+            .height('100%')
+            .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
+            .position({ x: this.splitHome() ? CHAT_SIDEBAR_WIDTH : 0, y: 0 })
+          } else if (this.splitHome()) {
+            Column() {
+              Text('No chat open')
+                .fontSize(this.fs(Tokens.textBody))
+                .fontColor(this.secondary())
+            }
+            .justifyContent(FlexAlign.Center)
+            .width(this.homeWidth - CHAT_SIDEBAR_WIDTH)
+            .height('100%')
+            .position({ x: CHAT_SIDEBAR_WIDTH, y: 0 })
+          }
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
+        .onAreaChange((_: Area, area: Area) => {
+          const width = Number(area.width);
+          const height = Number(area.height);
+          if (width > 0 && height > 0 && (width !== this.homeWidth || height !== this.homeHeight)) {
+            this.homeWidth = width;
+            this.homeHeight = height;
+            this.updateHome();
           }
         })
-      } else if (this.addingDevice) {
+        .bindContentCover(this.renameOpen, this.renameSheet(), { modalTransition: ModalTransition.DEFAULT })
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  private detailPage() {
+    Column() {
+      if (this.addingDevice) {
         // The pairing page opened from Settings: it has a close button and
         // hands back once a host is paired (`PairingView.onDone`).
         PairingView({
@@ -310,6 +380,17 @@ export struct AppShell {
           workspaceId: this.workspaceId,
           startPath: this.workspacePath,
           client: this.workspaceClient,
+          transport: Dependencies.shared().getTransport(),
+          threadId: this.openThread?.id ?? '',
+          threadTitle: this.openThread?.title ?? '',
+          hostSettings: this.settings,
+          themeMode: this.themeMode,
+          terminalNotice: this.terminalNotice,
+          canShowScreen: this.hostHasDisplay,
+          screenOpen: this.showWorkspaceScreen,
+          encrypted: this.pairing?.link.e2e === true,
+          back: this.workspaceBack,
+          onScreen: (open: boolean) => { this.showWorkspaceScreen = open; },
           onClose: () => {
             this.showWorkspace = false;
           }
@@ -331,11 +412,17 @@ export struct AppShell {
             this.forget(id);
           },
           onClose: () => {
-            this.showSettings = false;
+            this.closeSettings();
           },
           onAddDevice: () => {
             this.addingDevice = true;
           },
+          phoneUse: this.phoneUse,
+          launchPage: this.launchPage,
+          homeMode: this.homeMode,
+          onPhoneUse: (value: string) => this.pickPhoneUse(value),
+          onLaunchPage: (value: string) => this.pickLaunchPage(value),
+          back: this.settingsBack,
           connState: this.connState,
           hostLabel: this.pairing?.title() ?? '',
           providers: this.providers,
@@ -350,12 +437,56 @@ export struct AppShell {
             this.setAutoApproveToolRequests(on);
           }
         })
+      } else if (this.showPersonal) {
+        PersonalHomeView({
+          client: this.botsClient,
+          themeMode: this.themeMode,
+          models: this.models,
+          onOpenThreadId: (id: string) => this.openThreadId(id),
+          onClose: () => { this.showPersonal = false; }
+        })
+      } else if (this.showAgents) {
+        Column() {
+          if (this.homeMode === 'herdr') {
+            Row() {
+              Blank()
+              this.homeButton('Settings', () => this.openSettings())
+            }
+            .width('100%')
+            .padding({ right: 12, top: 4 })
+          }
+          Column() {
+            AgentsView({
+              info: this.agentsInfo,
+              themeMode: this.themeMode,
+              loadTask: (id: string) => this.loadAgentTask(id),
+              onResumeTask: (id: string) => this.resumeAgentTask(id),
+              herdr: Dependencies.shared().getHerdr(),
+              boardsClient: this.boardsClient,
+              leadClient: this.leadClient,
+              legionClient: this.legionClient,
+              onOpenThread: (id: string) => { this.openThreadById(id); },
+              herdrAvailable: this.herdrAvailable,
+              herdrOnline: this.herdrOnline,
+              onClose: () => {
+                if (this.homeMode !== 'herdr') {
+                  this.showAgents = false;
+                }
+              }
+            })
+          }
+          .width('100%')
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .height('100%')
       } else if (this.openThread !== undefined) {
         // `@Watch` on ChatView.thread reloads when another thread is opened;
         // ArkTS reuses the component instance across threads otherwise.
         ChatView({
           thread: this.openThread,
           initialDraft: this.pendingDraft,
+          draftHostId: this.pairing?.id ?? '',
           themeMode: this.themeMode,
           api: (id: string) => this.loadThread(id),
           onDeleteMessage: (id: string) => this.deleteMessage(id),
@@ -385,18 +516,8 @@ export struct AppShell {
           onOpenWorkspace: () => {
             this.openWorkspace();
           },
-          onBack: () => {
-            this.openThread = undefined;
-            // A compose link's draft belongs to the opening it prefilled.
-            this.pendingDraft = undefined;
-            if (this.returnToPersonal) {
-              this.returnToPersonal = false;
-              this.showPersonal = true;
-            }
-          }
+          onBack: () => this.closeChat()
         })
-      } else {
-        this.hostPage()
       }
     }
     .width('100%')
@@ -406,102 +527,10 @@ export struct AppShell {
   @Builder
   private hostPage() {
     Column() {
-      // Header: the actions beside the list (the host's name lives in the
-      // list). Six actions do not fit one phone-width row at a readable size,
-      // so they sit on two: navigation on the first (Archived, Personal,
-      // Agents, Settings), the list's own actions on the second (+ New,
-      // Refresh) — nothing is clipped on a narrow screen.
-      Row({ space: 4 }) {
-        Button(this.showArchived ? 'Chats' : 'Archived')
-          .fontSize(this.fs(Tokens.textCaption))
-          .height(32)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.showArchived = !this.showArchived;
-            this.searchQuery = '';
-            this.searchResults = [];
-          })
-        Button('Personal')
-          .fontSize(this.fs(Tokens.textCaption))
-          .height(32)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.showPersonal = true;
-            this.showAgents = false;
-            this.showSettings = false;
-            this.openThread = undefined;
-          })
-        Button('Agents')
-          .fontSize(this.fs(Tokens.textCaption))
-          .height(32)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.openAgents();
-          })
-        Button('Settings')
-          .fontSize(this.fs(Tokens.textCaption))
-          .height(32)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.openSettings();
-          })
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: 0 })
-
-      // The list's own actions on their own line, so the navigation row above
-      // never crowds them off a phone's width.
-      Row({ space: 4 }) {
-        Blank()
-        Button('+ New')
-          .fontSize(this.fs(Tokens.textCaption))
-          .height(30)
-          .borderRadius(8)
-          .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
-          .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-          .onClick(() => {
-            this.newThread();
-          })
-        Button('Refresh')
-          .fontSize(this.fs(Tokens.textCaption))
-          .height(30)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.connect();
-          })
-      }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, bottom: Tokens.spaceSm })
-
-      // Search: a plain field; an empty query shows the whole list again.
-      TextInput({ placeholder: 'Search conversations…', text: this.searchQuery })
-        .width('100%')
-        .height(36)
-        .borderRadius(10)
-        .backgroundColor(this.inputColor())
-        .fontColor(this.fg())
-        .placeholderColor(this.secondary())
-        .margin({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceSm })
-        .onChange((value: string) => {
-          this.searchQuery = value;
-          this.runSearch(value);
-        })
-
-      if (this.connState === 'connecting') {
+      this.listHeader()
+      if (this.connState === 'connecting' || !this.listPrefsLoaded) {
         Column({ space: 10 }) {
-          LoadingProgress()
-            .width(32)
-            .height(32)
+          LoadingProgress().width(32).height(32)
           Text('Connecting to your computer…')
             .fontSize(this.fs(Tokens.textBody))
             .fontColor(this.secondary())
@@ -522,98 +551,476 @@ export struct AppShell {
             .borderRadius(10)
             .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
             .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-            .onClick(() => {
-              this.connect();
-            })
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.visibleThreads().length === 0) {
-        Column({ space: 8 }) {
-          Text(this.showArchived ? 'No archived chats.' : 'No conversations yet.')
-            .fontSize(this.fs(Tokens.textBody))
-            .fontColor(this.secondary())
+            .onClick(() => this.connect())
         }
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        ThreadListView({
-          threads: this.showArchived ? this.visibleThreads() : this.threads,
-          showArchivedOnly: this.showArchived,
-          workspaces: this.workspaces,
-          labels: this.labels,
-          searchResults: this.searchResults,
-          searchQuery: this.searchQuery,
-          openThreadId: this.openThread?.id,
-          pairings: this.pairings,
-          activePairingId: this.pairing?.id,
-          hostName: this.pairing?.title() ?? '',
-          connLabel: this.connLabel(),
-          online: this.connState === 'online',
-          projectThreadSort: this.projectThreadSort,
-          projectThreadOrder: this.projectThreadOrder,
-          projectOrder: this.projectOrder,
-          initialLayout: this.listPrefs.layout,
-          initialProjectsSort: this.listPrefs.projectsSort,
-          initialGtdSort: this.listPrefs.gtdSort,
-          initialCollapsed: this.listPrefs.collapsed,
-          onOpen: (id: string) => {
-            const t = this.findThread(id);
-            if (t !== undefined) {
-              this.openThread = t;
-            }
-          },
-          onToggleFavorite: (thread: ThreadSummary) => {
-            this.toggleFavorite(thread);
-          },
-          onThreadActions: (thread: ThreadSummary) => {
-            this.threadActions(thread);
-          },
-          onLayoutPicked: (key: string) => {
-            const context = this.getUIContext().getHostContext();
-            if (context !== undefined) {
-              this.listPrefs.setLayout(context as common.Context, key);
-            }
-          },
-          onProjectsSortPicked: (raw: string) => {
-            const context = this.getUIContext().getHostContext();
-            if (context !== undefined) {
-              this.listPrefs.setProjectsSort(context as common.Context, raw);
-            }
-          },
-          onGtdSortPicked: (raw: string) => {
-            const context = this.getUIContext().getHostContext();
-            if (context !== undefined) {
-              this.listPrefs.setGtdSort(context as common.Context, raw);
-            }
-          },
-          onMacSortPicked: (mode: string) => {
-            this.setProjectThreadSort(mode);
-          },
-          onCollapsedChanged: (ids: string[]) => {
-            const context = this.getUIContext().getHostContext();
-            if (context !== undefined) {
-              this.listPrefs.setCollapsed(context as common.Context, ids);
-            }
-          },
-          onSwitchHost: (id: string) => {
-            this.switchHost(id);
-          },
-          onAddDevice: () => {
-            this.openAddDeviceFromList();
-          },
-          onOpenTrash: () => {
-            this.showTrash = true;
+        Stack({ alignContent: Alignment.TopStart }) {
+          Column() {
+            this.threadList(false, this.showArchived ? this.activeSearch : this.searchQuery,
+              this.showArchived ? this.activeSearchResults : this.searchResults)
           }
-        })
+          .width('100%')
+          .height('100%')
+          .visibility(this.showArchived ? Visibility.Hidden : Visibility.Visible)
+          if (this.showArchived) {
+            Column() {
+              this.threadList(true, this.searchQuery, this.searchResults)
+            }
+            .width('100%')
+            .height('100%')
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
       }
     }
     .width('100%')
     .height('100%')
     .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
-    .bindContentCover(this.renameOpen, this.renameSheet(), { modalTransition: ModalTransition.DEFAULT })
+  }
+
+  @Builder
+  private listHeader() {
+    Column({ space: 6 }) {
+      Row({ space: 4 }) {
+        if (this.showArchived || this.personalIsRoot()) {
+          this.homeButton('‹', () => this.backFromList())
+        }
+        if (this.showArchived) {
+          Text('Archived')
+            .fontSize(this.fs(Tokens.textTitle))
+            .fontColor(this.fg())
+            .fontWeight(FontWeight.Medium)
+            .layoutWeight(1)
+        } else {
+          Text(this.pairings.length > 1 ? `${this.pairing?.title() ?? ''} ▾` : (this.pairing?.title() ?? 'Alma'))
+            .fontSize(this.fs(Tokens.textTitle))
+            .fontColor(this.fg())
+            .fontWeight(FontWeight.Medium)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+            .onClick(() => this.openSwitcher())
+          if (this.homeMode === 'both' || this.hasLegacyAgents()) {
+            this.homeButton(this.homeMode === 'both' ? 'herdr' : 'Agents', () => this.openAgents())
+          }
+          this.homeButton('Settings', () => this.openSettings())
+          if (this.connState === 'online') {
+            this.homeButton('+ New', () => this.newThread())
+          }
+        }
+      }
+      .width('100%')
+      if (this.connState === 'online') {
+        Row({ space: 4 }) {
+          TextInput({ placeholder: 'Search chats', text: this.searchQuery })
+            .layoutWeight(1)
+            .height(36)
+            .borderRadius(10)
+            .backgroundColor(this.inputColor())
+            .fontColor(this.fg())
+            .placeholderColor(this.secondary())
+            .onChange((value: string) => {
+              this.searchQuery = value;
+              this.searchResults = [];
+              this.runSearch(value);
+            })
+          if (!this.showArchived) {
+            this.homeButton(this.refreshingList ? 'Refreshing…' : 'Refresh', () => this.refreshList())
+          }
+        }
+        .width('100%')
+      }
+    }
+    .padding({ left: 20, right: 12, top: 8, bottom: 8 })
+    .width('100%')
+  }
+
+  @Builder
+  private homeButton(label: string, action: () => void) {
+    Button(label)
+      .fontSize(this.fs(Tokens.textCaption))
+      .height(36)
+      .padding({ left: 6, right: 6 })
+      .fontColor(this.secondary())
+      .backgroundColor(Color.Transparent)
+      .onClick(action)
+  }
+
+  @Builder
+  private threadList(archived: boolean, query: string, results: ThreadSummary[]) {
+    ThreadListView({
+      threads: this.threads,
+      showArchivedOnly: archived,
+      workspaces: this.workspaces,
+      labels: this.labels,
+      searchResults: results,
+      searchQuery: query,
+      openThreadId: this.splitHome() ? this.openThread?.id : undefined,
+      projectThreadSort: this.projectThreadSort,
+      projectThreadOrder: this.projectThreadOrder,
+      projectOrder: this.projectOrder,
+      initialLayout: this.listPrefs.layout,
+      initialProjectsSort: this.listPrefs.projectsSort,
+      initialGtdSort: this.listPrefs.gtdSort,
+      initialCollapsed: this.listPrefs.collapsed,
+      themeMode: this.themeMode,
+      compactTitles: this.splitHome() || (this.homeWidth > 0 && this.homeWidth < 360),
+      language: this.getUIContext().getHostContext()?.resourceManager.getConfigurationSync().locale ?? 'en',
+      searching: this.searching && archived === this.showArchived,
+      bots: this.bots,
+      rooms: this.rooms,
+      showBots: Feature.shows(this.settings.hiddenFeatures, Feature.Bots.id),
+      personalFace: this.regularWidth() && this.personalHome && this.personalAvailable,
+      personalSelected: this.showPersonal || (this.openThread !== undefined && this.openThread.id === this.personalThreadId),
+      personalThreadId: this.personalThreadId,
+      onFace: (face: ThreadHomeFace) => this.openFace(face),
+      onOpen: (id: string) => {
+        const row = this.findThread(id);
+        if (row !== undefined) {
+          this.homePending = false;
+          this.showPersonal = false;
+          this.openThread = row;
+        }
+      },
+      onToggleFavorite: (thread: ThreadSummary) => this.toggleFavorite(thread),
+      onThreadActions: (thread: ThreadSummary) => this.threadActions(thread),
+      onLayoutPicked: (key: string) => {
+        const context = this.getUIContext().getHostContext();
+        if (context !== undefined) {
+          this.listPrefs.setLayout(context as common.Context, key);
+        }
+      },
+      onProjectsSortPicked: (raw: string) => {
+        const context = this.getUIContext().getHostContext();
+        if (context !== undefined) {
+          this.listPrefs.setProjectsSort(context as common.Context, raw);
+        }
+      },
+      onGtdSortPicked: (raw: string) => {
+        const context = this.getUIContext().getHostContext();
+        if (context !== undefined) {
+          this.listPrefs.setGtdSort(context as common.Context, raw);
+        }
+      },
+      onMacSortPicked: (mode: string) => this.setProjectThreadSort(mode),
+      onCollapsedChanged: (ids: string[]) => {
+        const context = this.getUIContext().getHostContext();
+        if (context !== undefined) {
+          this.listPrefs.setCollapsed(context as common.Context, ids);
+        }
+      },
+      onOpenArchived: () => this.openArchived(),
+      onOpenTrash: () => { this.showTrash = true; }
+    })
+  }
+
+  private hasDetail(): boolean {
+    return this.addingDevice || this.showWorkspace || this.showTrash || this.showSettings ||
+      this.showPersonal || this.showAgents || this.openThread !== undefined;
+  }
+
+  private splitHome(): boolean {
+    return this.regularWidth() && this.homeMode !== 'herdr' && !this.showAgents &&
+      !this.showSettings && !this.addingDevice && !this.showTrash && !this.showWorkspace &&
+      !this.returnToAgents;
+  }
+
+  private regularWidth(): boolean {
+    // Match the other phones: a compact phone rotated sideways stays one column.
+    return this.homeWidth >= 600 && this.homeHeight >= 600;
+  }
+
+  private personalIsRoot(): boolean {
+    return this.connState === 'online' && this.personalHome && this.personalAvailable &&
+      this.homeMode !== 'herdr' && !this.regularWidth();
+  }
+
+  private pickPhoneUse(value: string): void {
+    this.phoneUse = value;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      this.listPrefs.setPhoneUse(context as common.Context, value);
+    }
+    this.updateHome();
+  }
+
+  private pickLaunchPage(value: string): void {
+    this.launchPage = value;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      this.listPrefs.setLaunchPage(context as common.Context, value);
+    }
+  }
+
+  private closeSettings(): void {
+    this.showSettings = false;
+    this.updateHome();
+  }
+
+  private updateHome(): void {
+    const pairing = this.pairing;
+    if (!this.listPrefsLoaded || this.connState !== 'online' || pairing === undefined) {
+      return;
+    }
+    const known = ThreadHome.shown(this.phoneUse, this.settingsKnown, this.settings.almaEnabled,
+      this.settings.herdrEnabled, this.herdrAvailable);
+    const old = this.homeMode;
+    this.homeMode = known ?? this.listPrefs.shownFor(pairing.id) ?? 'alma';
+    if (known !== undefined) {
+      const context = this.getUIContext().getHostContext();
+      if (context !== undefined) {
+        this.listPrefs.setShown(context as common.Context, pairing.id, known);
+      }
+    }
+    if (this.homeMode === 'alma' && old !== 'alma') {
+      this.showAgents = false;
+      this.returnToAgents = false;
+    } else if (this.homeMode === 'herdr') {
+      this.showPersonal = false;
+      this.returnToPersonal = false;
+      if (this.herdrAvailable === true && this.openThread === undefined) {
+        this.showAgents = true;
+      }
+    }
+    if (!this.homePending || this.showSettings || this.addingDevice || this.homeWidth === 0) {
+      return;
+    }
+    if (this.pendingThreadFromLink !== undefined || this.pendingComposeText !== undefined || this.openThread !== undefined) {
+      this.homePending = false;
+      return;
+    }
+    // Let a host answer before applying a saved herdr launch target.
+    const expectsHerdrOnly = this.phoneUse === 'herdr' ||
+      (this.phoneUse === 'computer' && this.settingsKnown && !this.settings.almaEnabled && this.settings.herdrEnabled);
+    if (known === undefined && (this.launchPage === 'herdr' || this.homeMode === 'herdr' || expectsHerdrOnly)) {
+      return;
+    }
+    const target = ThreadHome.landing(this.homeMode, this.launchPage, this.personalHome,
+      this.regularWidth(), this.switchedHost);
+    if (target === 'home' && this.personalProbing) {
+      return;
+    }
+    this.homePending = false;
+    if (target === 'home' && this.personalAvailable) {
+      this.showPersonal = true;
+    } else if (target === 'herdr' && this.herdrAvailable === true) {
+      this.showAgents = true;
+    }
+  }
+
+  private goBack(): boolean {
+    if (this.pairing === undefined || this.renameOpen) {
+      return false;
+    }
+    if (this.addingDevice) {
+      this.addingDevice = false;
+    } else if (this.showWorkspace) {
+      if (this.showWorkspaceScreen) {
+        this.showWorkspaceScreen = false;
+      } else if (this.workspaceBack.handle?.() !== true) {
+        this.showWorkspace = false;
+      }
+    } else if (this.showTrash) {
+      this.showTrash = false;
+    } else if (this.showSettings) {
+      return this.settingsBack.handle?.() ?? false;
+    } else if (this.openThread !== undefined) {
+      this.closeChat();
+    } else if (this.showAgents || this.showPersonal) {
+      // These pages own their nested navigation.
+      return false;
+    } else if (this.showArchived || this.personalIsRoot()) {
+      this.backFromList();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  private closeChat(): void {
+    this.openThread = undefined;
+    this.pendingDraft = undefined;
+    this.showPersonal = this.returnToPersonal && this.homeMode !== 'herdr';
+    this.showAgents = this.homeMode === 'herdr' || this.returnToAgents;
+    this.returnToPersonal = false;
+    this.returnToAgents = false;
+  }
+
+  private openArchived(): void {
+    this.homePending = false;
+    this.activeSearch = this.searchQuery;
+    this.activeSearchResults = this.searchResults;
+    this.showArchived = true;
+    this.searchQuery = '';
+    this.searchResults = [];
+    this.searching = false;
+    this.searchRequest++;
+  }
+
+  private backFromList(): void {
+    if (this.showArchived) {
+      this.showArchived = false;
+      this.searchQuery = this.activeSearch;
+      this.searchResults = this.activeSearchResults;
+      this.searching = false;
+      this.searchRequest++;
+    } else if (this.personalIsRoot()) {
+      this.showPersonal = true;
+    }
+  }
+
+  private openSwitcher(): void {
+    const sheets: SheetInfo[] = this.pairings.map((pairing: Pairing): SheetInfo => {
+      const active = pairing.id === this.pairing?.id;
+      return {
+        title: active ? `✓ ${pairing.title()}` : pairing.title(),
+        action: () => {
+          if (!active) {
+            this.switchHost(pairing.id);
+          }
+        }
+      };
+    });
+    sheets.push({ title: 'Add a Device', action: () => this.openAddDeviceFromList() });
+    this.getUIContext().showActionSheet({
+      title: 'Computers',
+      message: '',
+      autoCancel: true,
+      confirm: { value: 'Cancel', action: () => {} },
+      sheets: sheets
+    });
+  }
+
+  private resetHome(switched: boolean): void {
+    this.connectAttempt++;
+    this.showWorkspace = false;
+    this.showWorkspaceScreen = false;
+    this.hostHasDisplay = false;
+    this.homeMode = 'alma';
+    this.homePending = true;
+    this.switchedHost = switched;
+    this.showPersonal = false;
+    this.showAgents = false;
+    this.showArchived = false;
+    this.returnToPersonal = false;
+    this.returnToAgents = false;
+    this.activeSearch = '';
+    this.activeSearchResults = [];
+    this.searching = false;
+    this.searchRequest++;
+    this.settingsKnown = false;
+    this.settings = new AppSettings();
+    this.herdrAvailable = undefined;
+    this.herdrOnline = true;
+    this.agentsInfo = new AgentsInfo();
+    this.personalAvailable = false;
+    this.personalThreadId = '';
+    this.personalProbing = false;
+    this.bots = [];
+    this.rooms = [];
+    this.botsLoading = false;
+    this.botsReload = false;
+    this.refreshingList = false;
+    this.socketUnsubscribe?.();
+    this.socketUnsubscribe = undefined;
+    this.generatingIds = [];
+  }
+
+  private probePersonal(): void {
+    const client = this.botsClient;
+    if (client === undefined || !this.personalHome) {
+      return;
+    }
+    this.personalProbing = true;
+    client.personal().then((overview: PersonalOverview) => {
+      if (this.botsClient === client) {
+        this.personalAvailable = true;
+        this.personalThreadId = overview.threadId;
+      }
+    }).catch(() => {
+      // An older computer can still show Chats without a personal home.
+    }).finally(() => {
+      if (this.botsClient === client) {
+        this.personalProbing = false;
+        this.updateHome();
+      }
+    });
+  }
+
+  private refreshHomeBots(): void {
+    const client = this.botsClient;
+    if (client === undefined) {
+      return;
+    }
+    if (this.botsLoading) {
+      this.botsReload = true;
+      return;
+    }
+    this.botsLoading = true;
+    // One failed endpoint leaves its last good rows in place. A burst of
+    // events gets one follow-up read after the in-flight read finishes.
+    Promise.all([
+      client.bots().catch((): PersonalBot[] => this.bots),
+      client.rooms().catch((): BotRoom[] => this.rooms)
+    ]).then((rows: [PersonalBot[], BotRoom[]]) => {
+      if (this.botsClient !== client) {
+        return;
+      }
+      this.bots = rows[0];
+      this.rooms = rows[1];
+      this.botsLoading = false;
+      if (this.botsReload) {
+        this.botsReload = false;
+        this.refreshHomeBots();
+      }
+    });
+  }
+
+  private refreshList(): void {
+    const api = this.api;
+    if (api === undefined || this.refreshingList) {
+      return;
+    }
+    this.refreshingList = true;
+    api.threads().then((threads: ThreadSummary[]) => {
+      if (this.api === api) {
+        this.threads = threads;
+      }
+    }).catch(() => {
+      Logger.warn('could not refresh the chat list');
+    }).finally(() => {
+      if (this.api === api) {
+        this.refreshingList = false;
+      }
+    });
+    this.refreshHomeBots();
+  }
+
+  private openFace(face: ThreadHomeFace): void {
+    this.homePending = false;
+    if (face.personal || (face.bot?.isDefault === true && this.personalIsRoot())) {
+      this.showPersonal = true;
+      this.openThread = undefined;
+    } else if (face.threadId.length > 0) {
+      this.openThreadById(face.threadId);
+    } else if (face.bot !== undefined) {
+      const client = this.botsClient;
+      client?.openBotChat(face.bot.id).then((id: string) => {
+        if (this.botsClient === client) {
+          this.openThreadById(id);
+          this.refreshHomeBots();
+        }
+      }).catch((error: Error) => {
+        if (this.botsClient === client) {
+          this.getUIContext().showAlertDialog({ title: 'Could not open bot chat', message: error.message,
+            primaryButton: { value: 'OK', action: () => {} } });
+        }
+      });
+    }
   }
 
   /** The rename sheet: a title field and Cancel/Rename. */
@@ -699,6 +1106,7 @@ export struct AppShell {
           Logger.warn('could not record the active pairing');
         });
       Dependencies.shared().disconnect();
+      this.resetHome(true);
       this.api = undefined;
       this.botsClient = undefined;
       this.boardsClient = undefined;
@@ -759,19 +1167,6 @@ export struct AppShell {
     return api.purgeThread(id);
   }
 
-  private connLabel(): string {
-    if (this.connState === 'online') {
-      return this.pairing?.link.e2e === true ? 'End-to-end encrypted' : 'Connected';
-    }
-    if (this.connState === 'connecting') {
-      return 'Connecting…';
-    }
-    if (this.connState === 'offline') {
-      return 'Offline';
-    }
-    return 'Not connected';
-  }
-
   private presenceLabel(): string {
     switch (this.presence) {
       case HostPresence.Online:
@@ -795,6 +1190,7 @@ export struct AppShell {
     store.loadAll(context as common.Context)
       .then(async (rows: Pairing[]) => {
         const activeId = await store.activeId(context as common.Context);
+        this.pairings = rows;
         for (const row of rows) {
           if (row.id === activeId) {
             this.pairing = row;
@@ -827,6 +1223,7 @@ export struct AppShell {
           && this.pairing?.link.code === row.link.code;
         if (!sameHost) {
           Dependencies.shared().disconnect();
+          this.resetHome(false);
           this.api = undefined;
           this.botsClient = undefined;
           this.boardsClient = undefined;
@@ -841,6 +1238,7 @@ export struct AppShell {
           this.openThread = undefined;
         }
         this.pairing = row;
+        this.pairings = this.pairings.filter((p: Pairing) => p.id !== row.id).concat([row]);
         this.presence = HostPresence.Unknown;
         this.connect();
       })
@@ -870,6 +1268,7 @@ export struct AppShell {
     }
     this.connState = 'connecting';
     this.connError = '';
+    const attempt = ++this.connectAttempt;
 
     const deps = Dependencies.shared();
     if (deps.getTransport() === undefined) {
@@ -882,8 +1281,14 @@ export struct AppShell {
       return;
     }
     this.openWithIdentity(link).then((device: DeviceHeaders) => {
+      if (attempt !== this.connectAttempt) {
+        return;
+      }
       client.connect()
         .then(async () => {
+          if (attempt !== this.connectAttempt) {
+            return;
+          }
           const api = new AlmaApi(client, device);
           this.api = api;
           this.botsClient = new BotsClient(client, device);
@@ -892,21 +1297,32 @@ export struct AppShell {
           this.leadClient = new LeadClient(client, device);
           this.legionClient = new LegionClient(client, device);
           const threads = await api.threads();
-          this.threads = threads;
-          this.workspaces = await api.workspaces();
-          this.labels = await api.threadLabels();
+          const workspaces = await api.workspaces();
+          const labels = await api.threadLabels();
           const listSettings = await api.listSettings();
+          const models = await api.models();
+          const providers = await api.providers();
+          const skills = await api.skills();
+          if (attempt !== this.connectAttempt) {
+            return;
+          }
+          this.threads = threads;
+          this.workspaces = workspaces;
+          this.labels = labels;
           if (listSettings !== undefined) {
             this.projectThreadSort = listSettings.projectThreadSort;
             this.projectThreadOrder = listSettings.projectThreadOrder;
             this.projectOrder = listSettings.projectOrder;
           }
-          this.models = await api.models();
-          this.providers = await api.providers();
-          this.skills = await api.skills();
+          this.models = models;
+          this.providers = providers;
+          this.skills = skills;
           await this.loadSettings(api);
+          if (attempt !== this.connectAttempt) {
+            return;
+          }
           api.desktopUpdate().then((update: DesktopUpdate | undefined) => {
-            if (update !== undefined) {
+            if (update !== undefined && this.api === api) {
               this.update = update;
             }
           }).catch(() => {
@@ -919,6 +1335,9 @@ export struct AppShell {
           }
           this.watchNotifications(deps.getSocket());
           this.startHerdr(client, device);
+          this.probePersonal();
+          this.refreshHomeBots();
+          this.updateHome();
           this.loadAutoApprove(api);
           this.startHandoffSockets(deps, client);
           Logger.info(`connected: ${threads.length} threads`);
@@ -926,6 +1345,9 @@ export struct AppShell {
           this.applyPendingLinks();
         })
         .catch((e: Error) => {
+          if (attempt !== this.connectAttempt) {
+            return;
+          }
           this.connState = 'offline';
           this.connError = e.message;
           Logger.warn(`connect failed: ${e.message}`);
@@ -946,7 +1368,19 @@ export struct AppShell {
       return;
     }
     this.socketUnsubscribe = socket.onEvent((event: ThreadEvent) => {
+      if (event.type === 'bot_state_changed' || event.type === 'room_state_changed') {
+        this.refreshHomeBots();
+      }
       const threadId = event.threadId();
+      if (event.type === 'terminal_created' || event.type === 'terminal_closed') {
+        // The workspace panel's Terminal tab follows this chat's shells; iOS
+        // routes the same events through WorkspaceModel.handleTerminalEvent.
+        const notice = TerminalNotice.fromEvent(event.raw, this.terminalNotice.seq + 1);
+        if (notice !== undefined && threadId !== undefined && threadId === this.openThread?.id) {
+          this.terminalNotice = notice;
+        }
+        return;
+      }
       if (threadId === undefined) {
         return;
       }
@@ -1029,6 +1463,9 @@ export struct AppShell {
     }
     api.health()
       .then((info: HealthInfo | undefined) => {
+        if (this.api === api && this.pairing?.id === pairing.id) {
+          this.hostHasDisplay = info?.display !== false;
+        }
         if (info === undefined) {
           return;
         }
@@ -1495,7 +1932,7 @@ export struct AppShell {
    *  terminal's "Same as Computer" choice. */
   private async loadSettings(api: AlmaApi): Promise<void> {
     const settings = await api.settings();
-    if (settings === undefined) {
+    if (settings === undefined || this.api !== api) {
       return;
     }
     this.settings = settings;
@@ -1912,12 +2349,23 @@ export struct AppShell {
     const herdr = new HerdrClient(client, device);
     deps.setHerdr(herdr);
     herdr.onEvent((event: HerdrEvent) => {
+      if (deps.getHerdr() !== herdr) {
+        return;
+      }
       this.herdrAvailable = herdr.available;
       this.herdrOnline = herdr.herdrOnline;
     });
     herdr.start().then(() => {
+      if (deps.getHerdr() !== herdr) {
+        herdr.close();
+        return;
+      }
       this.herdrAvailable = herdr.available;
       this.herdrOnline = herdr.herdrOnline;
+      this.updateHome();
+      if (herdr.available === false) {
+        this.loadLegacyAgents();
+      }
     }).catch(() => {
       Logger.warn('herdr start failed');
     });
@@ -1945,33 +2393,28 @@ export struct AppShell {
     this.showPersonal = false;
   }
 
-  /** Loads the agents list and shows the agents screen. */
-  private openAgents(): void {
+  private hasLegacyAgents(): boolean {
+    return this.herdrAvailable === false && this.phoneUse !== 'alma' &&
+      (this.phoneUse !== 'computer' || this.settings.herdrEnabled) &&
+      (this.agentsInfo.running.length > 0 || this.agentsInfo.recent.length > 0);
+  }
+
+  private loadLegacyAgents(): void {
     const api = this.api;
-    if (api === undefined) {
-      return;
-    }
-    const herdr = Dependencies.shared().getHerdr();
-    if (herdr !== undefined) {
-      // The herdr Agents home: the socket's snapshot is already live and
-      // answers whether the host has herdr (`startHerdr` mirrors its state).
-      this.herdrAvailable = herdr.available;
-      this.herdrOnline = herdr.herdrOnline;
-    }
-    if (herdr !== undefined && herdr.available === true) {
-      this.showAgents = true;
-      return;
-    }
-    // No herdr (or an older host that may answer a 404): load the legacy
-    // `/api/agents` list so the fallback view has something to show.
-    api.agents()
-      .then((info: AgentsInfo) => {
+    api?.agents().then((info: AgentsInfo) => {
+      if (this.api === api) {
         this.agentsInfo = info;
-        this.showAgents = true;
-      })
-      .catch(() => {
-        this.showAgents = true;
-      });
+      }
+    }).catch(() => {
+      Logger.warn('could not read legacy agent tasks');
+    });
+  }
+
+  private openAgents(): void {
+    if (this.homeMode !== 'alma' || this.hasLegacyAgents()) {
+      this.showAgents = true;
+      this.homePending = false;
+    }
   }
 
   /** Loads the pairing list and shows the settings screen. */
@@ -2004,6 +2447,7 @@ export struct AppShell {
         this.pairings = this.pairings.filter((p: Pairing) => p.id !== id);
         if (this.pairing?.id === id) {
           Dependencies.shared().disconnect();
+          this.resetHome(false);
           this.api = undefined;
           this.botsClient = undefined;
           this.boardsClient = undefined;
@@ -2340,8 +2784,7 @@ export struct AppShell {
   private openThreadById(id: string): void {
     const found = this.findThread(id);
     if (found !== undefined) {
-      this.showAgents = false;
-      this.openThread = found;
+      this.openRequestedChat(found);
       return;
     }
     const api = this.api;
@@ -2350,14 +2793,27 @@ export struct AppShell {
     }
     api.thread(id).then((detail: ThreadWithMessages | undefined) => {
       const thread = detail?.thread;
-      if (thread !== undefined) {
-        this.showAgents = false;
+      if (thread !== undefined && this.api === api) {
         this.threads = [thread].concat(this.threads);
-        this.openThread = thread;
+        this.openRequestedChat(thread);
       }
     }).catch(() => {
-      Logger.warn('could not open the Lead thread');
+      Logger.warn('could not open the requested chat');
     });
+  }
+
+  private openRequestedChat(thread: ThreadSummary, draft?: string): void {
+    if (this.openThread?.id === thread.id) {
+      return;
+    }
+    this.homePending = false;
+    this.returnToPersonal = this.returnToPersonal || this.showPersonal;
+    this.returnToAgents = this.returnToAgents || this.showAgents;
+    this.showPersonal = false;
+    this.showAgents = false;
+    this.showSettings = false;
+    this.pendingDraft = draft;
+    this.openThread = thread;
   }
 
   /** One thread by id from the loaded list. */
@@ -2375,33 +2831,9 @@ export struct AppShell {
     return undefined;
   }
 
-  /** The rows to show: search results while a query is active, else all. */
-  private visibleThreads(): ThreadSummary[] {
-    if (this.searchQuery.trim().length > 0) {
-      // Search respects the current view: the Archived page searches archived
-      // chats, the main list searches active ones.
-      const filtered: ThreadSummary[] = [];
-      for (const row of this.searchResults) {
-        if (this.showArchived ? row.isArchived() : !row.isArchived()) {
-          filtered.push(row);
-        }
-      }
-      return filtered;
-    }
-    // Archived chats stay off the active list, as the desktop keeps them off
-    // Chats and Projects (metadata.gtdStatus == "archived"); the Archived view
-    // shows exactly those instead.
-    const out: ThreadSummary[] = [];
-    for (const row of this.threads) {
-      if (this.showArchived ? row.isArchived() : !row.isArchived()) {
-        out.push(row);
-      }
-    }
-    return out;
-  }
-
-  /** Runs a host-side search, debounced to the last keystroke. */
+  /** Only the response for the current input and computer can update results. */
   private runSearch(query: string): void {
+    const request = ++this.searchRequest;
     const trimmed = query.trim();
     if (trimmed.length === 0) {
       this.searchResults = [];
@@ -2416,14 +2848,16 @@ export struct AppShell {
     api.searchThreads(trimmed)
       .then((rows: ThreadSummary[]) => {
         // Ignore a result that arrived after the query moved on.
-        if (this.searchQuery.trim() !== trimmed) {
+        if (request !== this.searchRequest || this.api !== api) {
           return;
         }
         this.searchResults = rows;
         this.searching = false;
       })
       .catch(() => {
-        this.searching = false;
+        if (request === this.searchRequest && this.api === api) {
+          this.searching = false;
+        }
       });
   }
 
@@ -2473,6 +2907,8 @@ export struct AppShell {
     if (api === undefined) {
       return;
     }
+    this.homePending = false;
+    this.showPersonal = false;
     if (this.workspaces.length > 0) {
       this.chooseProjectForNewThread();
       return;
@@ -2567,6 +3003,7 @@ export struct AppShell {
       }
     }
     this.workspacePath = path;
+    this.showWorkspaceScreen = false;
     this.showWorkspace = true;
   }
 
@@ -2590,11 +3027,13 @@ export struct AppShell {
     }
     const threadId = this.pendingThreadFromLink;
     if (threadId !== undefined) {
+      this.homePending = false;
       this.pendingThreadFromLink = undefined;
       this.openThreadById(threadId);
     }
     const compose = this.pendingComposeText;
     if (compose !== undefined) {
+      this.homePending = false;
       this.pendingComposeText = undefined;
       this.openCompose(compose);
     }
@@ -2608,14 +3047,13 @@ export struct AppShell {
     }
     api.createThread('New chat')
       .then((thread: ThreadSummary | undefined) => {
-        if (thread === undefined) {
+        if (thread === undefined || this.api !== api) {
           return;
         }
         this.threads = [thread].concat(this.threads);
         // Set the draft before the chat mounts: ChatView reads `initialDraft`
         // when it is created, and a later write would arrive too late.
-        this.pendingDraft = text;
-        this.openThread = thread;
+        this.openRequestedChat(thread, text);
       })
       .catch(() => {
         Logger.warn('could not open a new chat for a compose link');

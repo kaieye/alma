@@ -58,6 +58,7 @@ export struct IconButton {
   @Prop filled: boolean = false;
   /** Accessible name. */
   @Prop label: string = '';
+  @Prop interactive: boolean = true;
   onTap: (() => void) | undefined = undefined;
 
   @State private pressed: boolean = false;
@@ -89,7 +90,8 @@ export struct IconButton {
     .backdropBlur(this.filled ? circleGlass(this.dark).blur : 0)
     .border(this.filled ? { width: 0.8, color: circleGlass(this.dark).rim } : { width: 0 })
     .scale({ x: pressScale(this.pressed), y: pressScale(this.pressed) })
-    .opacity(pressOpacity(this.pressed))
+    .opacity(this.interactive ? pressOpacity(this.pressed) : 0.38)
+    .enabled(this.interactive)
     .animation({ duration: pressDuration(this.pressed), curve: pressCurve(this.pressed) })
     .accessibilityText(this.label)
     .onTouch((event: TouchEvent) => {

@@ -248,6 +248,24 @@ healthy ≥5s session.
 - [x] `/ws/threads` redial after a drop: 1s -> 2s -> 4s -> 8s, reset after a
       healthy >=5s session (`ThreadSocket.scheduleRedial`, same as
       `ThreadSocket.kt:109-147`); `close()` stops the timer
+- [x] Pending text sends follow iOS and Android `SendOutbox` / `SendSettle`.
+      The outbox saves by pairing and thread before the composer clears.
+      A server echo or snapshot with the original optimistic ID settles the
+      send. After a disconnect, a fresh snapshot on the replacement socket
+      waits out the five-second grace period before a bounded resend.
+      The HarmonyOS emulator verified a dropped write, a saved row with no
+      echo, and a process restart with a manual retry. Each retry kept the
+      same send identity and produced one stored message on the test host.
+      Text, reply and quote survive restart. Attachment bytes stay in memory.
+- [x] The ordinary chat uses an ArkUI lazy data source with send-key identity.
+      The emulator opened an empty thread, displayed its first live user
+      message, and rendered the assistant's text delta without reopening.
+- [x] Sequenced text and reasoning deltas respect the host's stream
+      watermark. A gap triggers a bounded refetch, and the current
+      snapshot fills it before buffered fragments are applied. The emulator
+      test host skipped a fragment and sent the following fragment twice.
+      The open chat recovered the missing text and displayed the reply once
+      in the correct order.
 - [x] Thread actions in the UI: long-press a row opens a sheet with Rename
       (a title sheet, not a suffix), Archive and Delete (through
       `PUT`/`DELETE /api/threads/:id`), plus the favourite star
@@ -284,6 +302,12 @@ healthy ≥5s session.
       (`features/threads/ListPrefs.ets`)
 - [x] Row content parity: title, `Working…` when generating, the ChatDays tail, favourite star, archived
       filter (header toggle), row long-press sheet adds Set Status (GTD statuses via `metadata.gtdStatus`)
+- [~] Mobile home and launch parity (`app/AppShell.ets`, `features/threads/ThreadListView.ets`,
+      `core/threads/ThreadHome.ets`, `ThreadHomeBots.ets`): layout titles, Bots and Rooms strip,
+      recents grouped by local date, GTD Archived, Use and Open at Launch preferences, list scroll
+      retention, and wide-screen selection. Day grouping and launch choices have host test coverage.
+      System back, wide-screen layout and avatar sizing still need device verification.
+      A herdr startup opens the Agents home. Reopening the last pane remains pending.
 - [x] `ThreadGrouping.ets` extended: `ChatListSort` (`core/threads/ChatSort.ets`), `dragOrdered` favorites bit,
       `pinned`, Lead `nested`/`foldLeads`, GTD `effectiveGtdStatus`/`gtdSections`; 20 new local cases
       (`entry/src/test/threads/ThreadGroupingTest.ets`, `ChatDaysTest.ets`, `ChatSortTest.ets`)
@@ -328,9 +352,32 @@ healthy ≥5s session.
       local cases: prose/code/list split, unclosed fence stays code while
       streaming, blank lines inside a fence, Windows line ends; the chat view
       renders code blocks in a monospace surface and lists with bullets
-- [x] Inline Markdown marks (`core/markdown/InlineMarkdown.ets`) with 10
+- [x] Inline Markdown marks (`core/markdown/InlineMarkdown.ets`) with 13
       local cases: bold, italic, inline code, links; an unclosed mark stays
       plain while streaming. The chat view renders each span with its style
+- [~] Chat following, links, and drafts (`features/chat/ChatView.ets`,
+      `ChatBrowser.ets`, `ComposerDrafts.ets`): scrolling up pauses following
+      and reveals the floating return-to-bottom button. HTTP(S) Markdown links
+      open a browser with native floating close and more buttons. The
+      floating surfaces fall back to a solid background when blur or motion
+      is disabled. Multiline drafts persist by pairing and thread. ArkTS
+      compilation passed. Device checks still cover scroll and keyboard
+      interaction, material appearance and the full browser button hit area.
+- [~] Reply, quote and edit (`core/chat/MessageReply.ets`,
+      `features/chat/ChatView.ets`, `core/networking/ThreadSocket.ets`):
+      a long-press Reply puts a quote strip above the composer and the send
+      carries `userMessageMetadata.replyTo`; a quoted passage rides beside it
+      as `metadata.cite`. The sent bubble draws the original's first two lines
+      with an accent bar and jumps back to it. Editing a sent message takes its
+      text into the field and resends as `replaceMessageId` with no optimistic
+      id, so the host's `message_added` replaces the row through the ledger's
+      slot; the edit keeps the reply the original carried, and a failed edit
+      puts its words back in the field still as an edit. 16 host cases in
+      `MessageReplyTest` cover the excerpt cap, an optimistic id being
+      refused, an edit owning the field, and the wire shape. Behaviour
+      reference: `shared/lib/messageReply.ts`, `ThreadModel.swift:1335`,
+      `ThreadModel.kt:1290`. Device checks still cover the quote strip, the
+      two-line bubble quote and a tap-to-jump while the list has scrolled.
 - [x] Message parts: reasoning text and a tool-call marker render above the
       answer (`ChatMessageDto.reasoning` / `hasTool` / `toolName`)
 - [x] GFM tables: `core/markdown/TableParser.ets` (8 local cases) detects a
@@ -439,10 +486,18 @@ healthy ≥5s session.
         offline shows the reason
   - [x] Agent chat view (`features/agents/AgentChatView.ets`): one pane's
         messages via `/api/herdr/chat?pane=…&limit=…`, older pages via
-        `before=`, live refresh via `since=`, a composer sending
+        `before=`, a composer sending
         `agent.prompt` (paste fallback `pane.send_text` + Enter when herdr says
         the agent is still starting) and a Stop button (`pane.send_keys` Esc,
         repeated while the pane still reads `working`)
+  - [~] Live pane feeds (`core/herdr/PaneFeeds.ets`, `HerdrClient.ets`):
+        `/ws/herdr/chat` updates the transcript by ID and byte offset, using
+        REST `since=` after a gap or reconnect. A changed transcript session
+        reloads the latest page. `/ws/herdr/screen` supplies ordered terminal
+        frames with `pane.read` as a fallback. Feed callbacks are scoped to
+        the active pane and host. Six new `HerdrModelTest` cases cover cursor
+        and screen state. Direct and relay connections still need device
+        validation for these streams.
   - [x] Shell wiring: `Dependencies` owns the `HerdrClient`, `AppShell`
         starts it after connect, opens the home on `Agents` and mirrors
         availability/online for the home
@@ -450,14 +505,14 @@ healthy ≥5s session.
         delta apply + refusals, the real 80-delta fixture from
         `desktop-native/internal/herdr/testdata/snapshot_deltas.json` ending at
         the Mac's snapshot, feed seq-gap, home ordering, pins, by-workspace,
-        status wording, chat page merge/dedupe, board-context folding; 25 cases
+        status wording, chat page merge/dedupe, board-context folding; 31 cases
         in `HerdrModels`/`HerdrSnapshotDelta`/`Agents home ordering`/
-        `ChatPageMerge`/`BoardContext folding` suites) registered in
+        `ChatPageMerge`/`BoardContext folding` and pane-feed suites) registered in
         `List.test.ets`
   - [x] Terminal screen (`core/herdr/TerminalScreen.ets`,
         `features/agents/TerminalPaneView.ets`, `HerdrClient.screen` /
-        `sendText` / `sendKeys`): the pane's visible screen read with
-        `pane.read` (ANSI format, polled every 1s while visible), ANSI escape
+        `sendText` / `sendKeys`): ANSI screen frames from the live feed or
+        `pane.read`, with ANSI escape
         sequences stripped, tabs/backspace/CR applied, rows reflowed to a
         column width and capped; a monospace scroll view, a text field that
         types via `pane.send_text`, and Esc / Ctrl-C / Enter keys via
@@ -465,10 +520,8 @@ healthy ≥5s session.
         11 local cases (`entry/src/test/herdr/TerminalScreenTest.ets`); the
         Terminal button is in the agent chat header (shown on the emulator
         with the live pane)
-  - [ ] Not ported: the live `/ws/herdr/chat` chat stream and `/ws/herdr/screen`
-        terminal stream (the chat polls `since=` every 2.5s and the terminal
-        polls `pane.read` every 1s instead), terminal colours, tabs/workspace
-        management (new/close/rename), later/archive/groups/mutes, search,
+  - [ ] Remaining: terminal colours, tabs/workspace management
+        (new/close/rename), later/archive/groups/mutes, search,
         the rail, recaps, PRs/landed and attachments (the subagent-task list
         stays as the no-herdr fallback)
 - [x] Boards (`docs/board.md`): `core/boards/BoardModels.ets` and
@@ -584,6 +637,19 @@ healthy ≥5s session.
             the same 15/17 .. 21/17 ratios Android uses), saved locally and
             applied to the list screens (`fs()` in `AppShell`/`ChatView`/
             `AgentsView`) and every Settings page (`SettingsStyle.text`)
+      - [x] Edge-to-edge window (`platform/WindowChrome.ets`,
+            `entryability/EntryAbility.ets`, `pages/Index.ets`): the app draws
+            under the status and navigation bars with transparent bar colours
+            and an icon colour from the saved appearance, and the system avoid
+            area lands in `AppStorage` as `topAvoidArea` / `bottomAvoidArea` so
+            the shell pads its content. Behaviour reference: Android's
+            `enableEdgeToEdge` with a transparent `SystemBarStyle`
+            (`AlmaActivity.kt:106`) and iOS's root `ignoresSafeArea`
+            (`RootView.swift:79`); the window sequence follows the Livo
+            project's proven `setWindowLayoutFullScreen` + transparent bars +
+            avoid-area sync (`Livo-Harmony/entry/…/EntryAbility.ets`).
+            Device checks still cover split-screen and a rotation changing the
+            insets while a page is open
       - [x] Terminal Font (`design/TerminalPrefs.ets` `TerminalFont`: JetBrains
             Mono / Hack / Cascadia Code), Color scheme (`TerminalSchemeStore`
             with Alma light/dark + the 74 generated base46 themes, "Same as
@@ -626,25 +692,82 @@ healthy ≥5s session.
 
 ### Workspace (plan §08) — partial
 
-- [x] `core/networking/WorkspaceClient.ets`: `GET /api/fs/browse` (folder entries),
-      `GET /api/files-abs` (text file contents), `GET /api/workspaces/:id/git/status`
-      (branch, ahead/behind, staged/unstaged/conflicted), `GET
-      /api/workspaces/:id/git/diff?path=&staged=` — the routes Android's
-      `ArtifactAPI.kt` / `GitAPI.kt` use; 4 local cases
-      (`test/workspace/WorkspaceModelsTest.ets`)
-- [x] `features/workspace/WorkspaceView.ets`, opened from the chat header's
-      `Files` button: a `Files` panel (folder browsing; a row tries the folder
-      route first and opens a file's contents when the browse route answers
-      400 — the host's browse entries carry only name+path, like Android) and a
-      `Changes` panel (the git status rows with modified/untracked labels and
-      a tap opening the unified diff in mono-space). Verified on the emulator
-      against the real project (`Workspace · main`, `Changes 7`, folder
-      browsing into `android-native`, a unified diff of a changed file);
-      screenshot `docs/snapshots/08-workspace-diff.png`
-- [ ] Not ported: the Browser / Terminal / Screen panels in the workspace
-      (the pane terminal lives in the herdr agent chat), file editing, git
-      stage/commit/push actions, the in-app browser and remote screen
-      streaming (ScreenLiveView)
+- [~] The chat header's `Files` entry opens `WorkspaceView.ets`. Its Files
+      panel uses the project file tree and relative file routes through the
+      active `HostTransport`, as in iOS and Android. It supports folder
+      drill-down, refreshing, a persisted hidden-files preference, copying
+      plain text, and image previews. Git Changes still uses workspace status
+      and diff. The earlier diff view was verified on the emulator
+      (`docs/snapshots/08-workspace-diff.png`). The new Files panel still
+      needs verification against a paired host over direct and relay paths.
+- [x] Eight cases in `test/workspace/WorkspaceModelsTest.ets` cover file
+      tree, preview routes, and Git models.
+- [~] Terminal tab (`features/workspace/WorkspaceTerminalView.ets`,
+      `core/workspace/TerminalClient.ets`, `TerminalEmulator.ets`,
+      `TerminalKeys.ets`), the same port iOS and Android put in
+      `WorkspaceSheet` -> `TerminalTabView`. It lists a chat's PTYs
+      (`GET /api/terminal/sessions?threadId=`), opens (`POST
+      /api/terminal/create`) and closes (`DELETE /api/terminal/:id`) them, and
+      mirrors each over `/ws/terminal/<id>`: the scrollback replay then
+      `terminal_output`, the server's grid from `terminal_resize` (the phone
+      reports the grid it fits, tmux-style shared sizing), and
+      `terminal_exit` / `terminal_killed` / `error` as the "Session ended"
+      note. `terminal_created` / `terminal_closed` arrive from the shell's
+      thread socket as a notice prop (`AppShell.watchNotifications`), as iOS
+      routes them through `WorkspaceModel.handleTerminalEvent`. Typing is line
+      input: the whole line and its Return go as one `input`, a key bar sends
+      Esc / ` / tab / Ctrl-C / arrows (application-cursor aware), and ⌃ arms
+      the next character as its xterm control byte. Keystrokes leave in order,
+      batched per frame rather than one message per key (Discord: ylorn).
+      The tab hides when Features to Show turns Terminal off.
+      HarmonyOS has no terminal emulator library, so `TerminalEmulator` is
+      the stand-in for SwiftTerm / Termux: cursor motion, erase, insert/delete,
+      SGR colours (shared `TerminalStyle` table, painted through the resolved
+      `TerminalScheme` in `TerminalRenderRun.fg`/`bg`), scroll region, alternate
+      screen and pending wrap. Queries it would answer itself (DSR/DA/colour)
+      are never answered, so no second reply reaches the shell.
+- [x] 21 cases in `test/workspace/TerminalEmulatorTest.ets` cover the
+      emulator, the key table, the socket frames and the session listing.
+- [x] On the emulator over the encrypted relay, the real Mac created a PTY,
+      replayed its saved output when the workspace was reopened, ran commands
+      sent from the line field, and removed the session when closed.
+- [ ] Terminal remaining: no bundled Nerd Fonts (`resources/rawfile` is empty), so the grid uses the
+      system `monospace` and the Terminal Font setting only feeds Settings;
+      pinch-to-size, selection/copy, mouse-wheel reports and the
+      per-session swipe-as-wheel are not ported. The line field's ⌃-armed
+      character is sent on insert and cleared on the next pass (an input-method
+      flush, not the one-shot replace iOS uses), which wants a device check.
+- [~] Browser tab streams the workspace browser's JPEG fallback over
+      `/ws/iab/<threadId>` and forwards taps, wheel gestures, typing, history
+      controls and tab actions. Files can start a static HTML preview and
+      open it in the computer's browser. The emulator verified images, remote
+      taps, scroll, text, HTML preview, pinch zoom, panning, and the coordinate
+      mapping after zoom against an isolated direct host. Recent pages can
+      be opened or removed from the address suggestions and survive an app
+      restart. On the real encrypted relay, the Mac opened the test page and
+      returned its title and tabs. The locked Mac sent no JPEGs over either
+      the relay or a local WebSocket. The emulator displayed a timeout and
+      offered a retry. Browser frame and input verification on an unlocked
+      host and WebRTC remain.
+- [~] Workspace Screen opens a full-size viewer and returns to the previous
+      tab. It receives binary or JSON JPEG frames, acknowledges decoded
+      frames, and reconnects when the socket closes or the picture freezes.
+      It supports display selection, pointer gestures, scrolling, keyboard
+      input and host lock status. Password entry is available on encrypted
+      pairings. The emulator verified binary frames, acknowledgments, tap
+      coordinates, scrolling, text and keys, display switching, lock-state
+      recovery, reconnection and socket release against an isolated direct
+      host. The real Mac's encrypted relay reported 37 JPEG frame
+      acknowledgments and no capture failures. The emulator displayed that
+      Mac's locked status, and the host session closed when the phone left.
+      Password submission against a real host, WebRTC, window selection and
+      the remaining remote desktop controls need verification or
+      implementation.
+- [x] The workspace watcher refreshes the file tree and open previews.
+      The emulator verified a live text update, an added file appearing,
+      and System Back from a file to its directory and then to the root.
+- [ ] Remaining: rendered document previews, file actions, and Git stage,
+      commit, and push.
 
 ### System entries (plan §13) — partial
 
@@ -872,8 +995,14 @@ entry point, automated cases, and on-device evidence.
 - [x] Wire parsing uses `Record<string, Object>` and defensive `Wire` helpers.
       `PersonalModelsTest.ets` covers 15 bot, template, room, overview, Today,
       routine, memory and avatar cases; registered in `List.test.ets`.
-- [~] Still to port from the plan: routine create/edit/delete and run history;
-      personal run and approval detail/actions; Today date ranges and full
+- [x] Personal Routines follows `RoutinesView` on iOS and Android. New opens
+      the Alma companion chat, and a scheduled routine opens a sheet with its
+      prompt, model, reasoning effort, recent runs, Run now and Delete.
+      The emulator verified the sheet against an isolated host, including
+      changing effort, running now, pause/resume and confirmed deletion.
+- [~] Still to port from the plan: bot-specific routine creation and full
+      schedule editing, personal run and approval detail/actions, Today date
+      ranges and full
       result/file routing; memory edit/search/sleep and past-chat/session pages;
       bot profile editing and picture rendering, room creation/member/goal
       management, and bot/group bindings.
@@ -882,6 +1011,28 @@ entry point, automated cases, and on-device evidence.
       Today / Routines / Bots tabs, Today ("Nothing yet today"), Bots (Alma,
       Planner, Developer, Designer with avatars) and Rooms ("No rooms yet");
       screenshot `docs/snapshots/09-personal.png`.
+- [x] On a phone (2026-12-27, `63Q0225B14003448`): the personal home and the
+      Bots & Rooms page render against the real host, and the device walk
+      found three defects the host previewer could not show, all fixed:
+      - the page title sat on the same row as the Today / Routines / Bots
+        buttons, so `Bots & Rooms` clipped to `Bots & ...`; the switch is now
+        its own row under the title.
+      - the avatar letter used the theme's ink, so the Alma companion's own
+        `#1f1f23` avatar drew near-black on near-black and stood empty. The
+        letter now takes whichever of near-black or near-white contrasts more
+        with the tint (`AvatarStyle.luminance`, iOS `BotAvatar.swift:309`'s
+        rule), and a deeply tinted avatar gets a rim in dark mode.
+      - the composer put the text field and four controls on one row, which
+        squeezed the field into a narrow column whose placeholder stacked
+        onto three lines. The field now spans its own row with the actions
+        below it.
+      Verified on the device: the thread list (Bots strip, Recents / Projects /
+      GTD, local-day grouping), an empty chat, a real Markdown conversation
+      (headings, lists, bold, the `50K · 5%` context gauge), and the long-press
+      menu showing `Reply` first on an assistant message (no `Edit`, which
+      only a sent user message gets) with the quote strip rendering
+      `Replying to Alma` and the original's excerpt above the composer.
+      `AvatarStyle.luminance` has a host case pinning the real values.
 
 ## 10. Lead and Legion
 

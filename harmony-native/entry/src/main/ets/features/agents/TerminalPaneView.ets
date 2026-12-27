@@ -1,17 +1,15 @@
-import { HerdrClient } from '../../core/networking/HerdrClient';
+import { HerdrClient, HerdrEvent } from '../../core/networking/HerdrClient';
+import { PaneScreenFeed } from '../../core/herdr/PaneFeeds';
+import { Wire } from '../../core/herdr/HerdrModels';
 import { TerminalScreen } from '../../core/herdr/TerminalScreen';
 import { Palette, Tokens } from '../../design/Tokens';
-import { Logger } from '../../platform/Logger';
 
 /**
- * One herdr pane's terminal screen: the visible text as it changes, read with
- * `pane.read` (`HerdrClient.screen`), plus a composer that types into the pane
+ * One herdr pane's terminal screen: visible text pushed over `/ws/herdr/screen`
+ * with a `pane.read` fallback, plus a composer that types into the pane
  * (`pane.send_text`) and a small key row (`pane.send_keys`).
  *
- * Behaviour reference: `android-native/.../artifacts/TerminalView.kt` and
- * `ios-native/Alma/Artifacts/TerminalView.swift`, reduced to the pane's screen
- * (no colour attributes, no scrollback). The screen is polled every second
- * while the view is visible, as the mobile clients' terminal views do.
+ * The subscription follows both mobile clients' `AgentScreenFeed`.
  */
 @Component
 export struct TerminalPaneView {
@@ -24,71 +22,205 @@ export struct TerminalPaneView {
   @State private error: string = '';
   @State private sending: boolean = false;
 
-  private timer: number = -1;
+  private active: boolean = false;
+  private epoch: number = 0;
+  private frameVersion: number = 0;
+  private live: boolean = false;
+  private gone: boolean = false;
   private loading: boolean = false;
+  private pollTimer: number = -1;
+  private retryTimer: number = -1;
+  private firstFrameTimer: number = -1;
+  private closeStream: (() => void) | undefined = undefined;
+  private unsubscribe: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
-    this.startPolling();
+    this.active = true;
+    this.unsubscribe = this.herdr?.onEvent((event: HerdrEvent) => {
+      if (event.type === 'disposed') {
+        this.detach();
+      }
+    });
+    this.onPaneChanged();
   }
 
   aboutToDisappear(): void {
+    this.detach();
+  }
+
+  private detach(): void {
+    this.active = false;
+    this.epoch += 1;
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+    this.stopFollowing();
     this.stopPolling();
+    clearTimeout(this.retryTimer);
   }
 
   onPaneChanged(): void {
+    if (!this.active) {
+      return;
+    }
+    this.epoch += 1;
+    this.stopFollowing();
+    this.stopPolling();
+    clearTimeout(this.retryTimer);
     this.screen = new TerminalScreen([]);
+    this.draft = '';
     this.error = '';
+    this.sending = false;
+    this.loading = false;
+    this.gone = false;
     this.load();
+    this.follow();
+  }
+
+  private current(epoch: number, herdr: HerdrClient, paneID: string): boolean {
+    return this.active && epoch === this.epoch && herdr === this.herdr && !herdr.isClosed() && paneID === this.paneID;
+  }
+
+  private follow(): void {
+    const client = this.herdr;
+    const paneID = this.paneID;
+    const epoch = this.epoch;
+    if (client === undefined || !this.current(epoch, client, paneID) || paneID.length === 0 || this.gone) {
+      return;
+    }
+    const feed = new PaneScreenFeed();
+    this.closeStream = client.followScreen(paneID, (text: string) => {
+      if (!this.current(epoch, client, paneID)) {
+        return;
+      }
+      const event = Wire.parseObject(text);
+      if (event === undefined) {
+        return;
+      }
+      if (Wire.str(event, 'type') === 'closed') {
+        this.gone = true;
+        this.frameVersion += 1;
+        this.stopFollowing();
+        this.stopPolling();
+        this.error = 'Pane closed';
+        return;
+      }
+      const frame = feed.take(event);
+      if (frame !== undefined) {
+        clearTimeout(this.firstFrameTimer);
+        this.stopPolling();
+        this.live = true;
+        this.frameVersion += 1;
+        this.screen = TerminalScreen.from(frame.text, frame.cols ?? 80, 400);
+        this.error = '';
+      }
+    }, () => {
+      if (!this.current(epoch, client, paneID)) {
+        return;
+      }
+      if (this.live) {
+        this.stopFollowing();
+        this.scheduleFollow(500);
+      } else {
+        this.fallback();
+      }
+    });
+    if (this.closeStream === undefined) {
+      this.fallback();
+      return;
+    }
+    this.firstFrameTimer = setTimeout(() => this.fallback(), 6000);
+  }
+
+  private fallback(): void {
+    this.stopFollowing();
+    this.startPolling();
+    this.scheduleFollow(30000);
+  }
+
+  private scheduleFollow(ms: number): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => this.follow(), ms);
+  }
+
+  private stopFollowing(): void {
+    clearTimeout(this.firstFrameTimer);
+    this.closeStream?.();
+    this.closeStream = undefined;
+    this.live = false;
   }
 
   private startPolling(): void {
     this.load();
-    if (this.timer === -1) {
-      this.timer = setInterval(() => {
+    if (this.pollTimer === -1) {
+      this.pollTimer = setInterval(() => {
         this.load();
       }, 1000);
     }
   }
 
   private stopPolling(): void {
-    if (this.timer !== -1) {
-      clearInterval(this.timer);
-      this.timer = -1;
+    if (this.pollTimer !== -1) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = -1;
     }
   }
 
   private load(): void {
     const herdr = this.herdr;
-    if (herdr === undefined || this.paneID.length === 0 || this.loading) {
+    const paneID = this.paneID;
+    const epoch = this.epoch;
+    if (herdr === undefined || !this.current(epoch, herdr, paneID) || paneID.length === 0 ||
+      this.loading || this.live || this.gone) {
       return;
     }
+    const version = this.frameVersion;
     this.loading = true;
-    herdr.screen(this.paneID, true)
+    herdr.screen(paneID, true)
       .then((text: string) => {
+        if (!this.current(epoch, herdr, paneID)) {
+          return;
+        }
         this.loading = false;
+        if (version !== this.frameVersion) {
+          return;
+        }
         this.screen = TerminalScreen.from(text, 80, 400);
         this.error = '';
       })
       .catch((e: Error) => {
+        if (!this.current(epoch, herdr, paneID)) {
+          return;
+        }
         this.loading = false;
+        if (version !== this.frameVersion) {
+          return;
+        }
         this.error = e.message.length > 0 ? e.message : 'Could not read the screen';
       });
   }
 
   private send(): void {
     const herdr = this.herdr;
+    const paneID = this.paneID;
+    const epoch = this.epoch;
     const text = this.draft.trim();
-    if (herdr === undefined || text.length === 0 || this.sending) {
+    if (herdr === undefined || !this.current(epoch, herdr, paneID) || text.length === 0 || this.sending || this.gone) {
       return;
     }
     this.sending = true;
-    herdr.sendText(this.paneID, text)
+    herdr.sendText(paneID, text)
       .then(() => {
+        if (!this.current(epoch, herdr, paneID)) {
+          return;
+        }
         this.sending = false;
         this.draft = '';
         this.load();
       })
       .catch((e: Error) => {
+        if (!this.current(epoch, herdr, paneID) || this.gone) {
+          return;
+        }
         this.sending = false;
         this.error = e.message.length > 0 ? e.message : 'Could not type into the pane';
       });
@@ -96,14 +228,21 @@ export struct TerminalPaneView {
 
   private sendKey(name: string): void {
     const herdr = this.herdr;
-    if (herdr === undefined) {
+    const paneID = this.paneID;
+    const epoch = this.epoch;
+    if (herdr === undefined || !this.current(epoch, herdr, paneID) || this.gone) {
       return;
     }
-    herdr.sendKeys(this.paneID, [name])
+    herdr.sendKeys(paneID, [name])
       .then(() => {
-        this.load();
+        if (this.current(epoch, herdr, paneID)) {
+          this.load();
+        }
       })
       .catch((e: Error) => {
+        if (!this.current(epoch, herdr, paneID) || this.gone) {
+          return;
+        }
         this.error = e.message.length > 0 ? e.message : 'Could not send the key';
       });
   }
@@ -127,7 +266,7 @@ export struct TerminalPaneView {
               .width('100%')
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Clip })
-          }, (row: string, index: number) => `${index}-${row.length}`)
+          }, (row: string, index: number) => `${index}:${row}`)
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%')

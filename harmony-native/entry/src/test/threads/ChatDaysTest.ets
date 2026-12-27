@@ -1,5 +1,8 @@
 import { describe, it, expect } from '@ohos/hypium';
 import { ChatDays, DayRow, ChatDay } from '../../main/ets/core/threads/ChatDays';
+import { ThreadHome } from '../../main/ets/core/threads/ThreadHome';
+import { ThreadHomeBots, ThreadHomeFace } from '../../main/ets/core/threads/ThreadHomeBots';
+import { BotRoom, PersonalBot } from '../../main/ets/core/personal/PersonalModels';
 
 /**
  * The chat list by day, as iOS `ChatDaysTests.swift` checks it: which day a
@@ -107,11 +110,59 @@ export default function chatDaysTest() {
     });
 
     it('uses the phone time zone when none is given', 0, () => {
-      const offset = ChatDays.localOffset();
-      const now = 1798245600000;
-      // Just formatting with the local offset must not throw and must be non-empty.
-      expect(ChatDays.title(ChatDays.startOfDay(ChatDays.dayNumber(now, offset), offset), now, offset, 'en')).assertEqual('Today');
-      expect(ChatDays.short(now, now, offset, 'en').length > 0).assertTrue();
+      const late = new Date(2026, 10, 1, 23, 59).getTime();
+      const early = new Date(2026, 10, 1, 0, 1).getTime();
+      const tomorrow = new Date(2026, 10, 2, 0, 1).getTime();
+      const days = ChatDays.days([DayRow.chat('late', late), DayRow.chat('early', early), DayRow.chat('next', tomorrow)]);
+      expect(days.length).assertEqual(2);
+      expect(days[1].start).assertEqual(new Date(2026, 10, 1, 0, 0).getTime());
+      expect(ids(days[1].rows)).assertEqual('late,early');
+      expect(ChatDays.title(days[0].start, tomorrow)).assertEqual('Today');
+      expect(ChatDays.title(days[1].start, tomorrow)).assertEqual('Yesterday');
+    });
+  });
+
+  describe('ThreadsHome', () => {
+    it('waits for the computer and falls back to Alma when herdr is unavailable', 0, () => {
+      expect(ThreadHome.shown('computer', false, false, true, true) === undefined).assertTrue();
+      expect(ThreadHome.shown('computer', true, false, true, undefined) === undefined).assertTrue();
+      expect(ThreadHome.shown('computer', true, false, true, true)).assertEqual('herdr');
+      expect(ThreadHome.shown('computer', true, false, true, false)).assertEqual('alma');
+      expect(ThreadHome.shown('computer', true, true, false, true)).assertEqual('alma');
+      expect(ThreadHome.shown('both', true, false, false, true)).assertEqual('both');
+      expect(ThreadHome.shown('alma', false, false, true, true)).assertEqual('alma');
+    });
+
+    it('applies launch preferences and host switching only to available roots', 0, () => {
+      expect(ThreadHome.landing('both', 'home', true, false, false)).assertEqual('home');
+      expect(ThreadHome.landing('both', 'chats', true, false, false)).assertEqual('chats');
+      expect(ThreadHome.landing('both', 'herdr', true, false, false)).assertEqual('herdr');
+      expect(ThreadHome.landing('alma', 'herdr', true, false, false)).assertEqual('home');
+      expect(ThreadHome.landing('herdr', 'chats', true, false, false)).assertEqual('herdr');
+      expect(ThreadHome.landing('both', 'home', false, false, false)).assertEqual('chats');
+      expect(ThreadHome.landing('both', 'home', true, true, false)).assertEqual('chats');
+      expect(ThreadHome.landing('both', 'herdr', true, false, true)).assertEqual('chats');
+    });
+
+    it('leaves only enabled bot chats and rooms to the faces, sorted by latest activity', 0, () => {
+      const alma = PersonalBot.companion([]);
+      alma.threadId = 'personal';
+      const bot = new PersonalBot();
+      bot.id = 'bot';
+      bot.threadId = 'dm';
+      const disabled = new PersonalBot();
+      disabled.threadId = 'disabled';
+      disabled.enabled = false;
+      const room = new BotRoom();
+      room.threadId = 'room';
+      const bots = [bot, disabled, alma];
+      const activity = new Map<string, number>([['dm', 10], ['room', 20]]);
+      const cardIds = ThreadHomeBots.cardIds(bots, [room]);
+      expect(Array.from(cardIds).sort().join(',')).assertEqual('dm,room');
+      const faces = ThreadHomeBots.faces(bots, [room], activity, true, true);
+      expect(faces.map((face: ThreadHomeFace) => face.threadId).join(',')).assertEqual('personal,room,dm');
+      expect(ThreadHomeBots.faces(bots, [room], activity, true, false).length).assertEqual(1);
+      expect(ThreadHomeBots.cardIds([disabled], [room]).size).assertEqual(0);
     });
   });
 }

@@ -23,6 +23,7 @@ import {
   HerdrFeed,
   HerdrSnapshotDelta
 } from '../../main/ets/core/herdr/HerdrModel';
+import { ChatFollow, ChatLoad, PaneChatFeed, PaneScreenFeed } from '../../main/ets/core/herdr/PaneFeeds';
 import { SNAPSHOT_DELTAS_FIXTURE } from './HerdrSnapshotDeltaFixture';
 
 /** Parses a JSON literal into the `Record<string, Object>` tree the feed and
@@ -464,6 +465,83 @@ export default function herdrModelTest() {
       expect(merged.map((i) => i.id).join(',')).assertEqual('a,b,c');
       expect(merged[1].text).assertEqual('2b');
       expect(current[1].text).assertEqual('2');
+    });
+  });
+
+  describe('PaneChatFeed', () => {
+    const latest = HerdrChatAnswer.from(obj('{"session_id":"old","page":{"start":10,"end":50,"items":[{"id":"a","kind":"assistant","text":"partial"}]}}'));
+
+    it('updates a row at the same offset and ignores an older frame', 0, () => {
+      const feed = new PaneChatFeed();
+      expect(feed.take(latest, undefined, 0)).assertEqual(ChatLoad.Ready);
+      feed.follow(obj('{"type":"items","end":50,"items":[{"id":"a","kind":"assistant","text":"complete"}]}'));
+      feed.follow(obj('{"type":"items","end":49,"items":[{"id":"a","kind":"assistant","text":"old"}]}'));
+      expect(feed.items.length).assertEqual(1);
+      expect(feed.items[0].text).assertEqual('complete');
+      expect(feed.end).assertEqual(50);
+    });
+
+    it('catches up when a tick is ahead and replaces on rewinds', 0, () => {
+      const feed = new PaneChatFeed();
+      feed.take(latest, undefined, 0);
+      expect(feed.follow(obj('{"type":"tick","end":95}'))).assertEqual(ChatFollow.CatchUp);
+      expect(feed.follow(obj('{"type":"tick","end":5}'))).assertEqual(ChatFollow.Replace);
+      expect(feed.follow(obj('{"type":"session_changed"}'))).assertEqual(ChatFollow.Replace);
+      const missed = HerdrChatAnswer.from(obj('{"session_id":"old","page":{"start":50,"end":95,"items":[{"id":"b","kind":"assistant"}]}}'));
+      expect(feed.take(missed, feed.since(), 1)).assertEqual(ChatLoad.Ready);
+      expect(feed.items.map((item: AgentChatItem) => item.id).join(',')).assertEqual('a,b');
+      feed.follow(obj('{"type":"items","end":99,"items":[]}'));
+      expect(feed.since()).assertEqual(99);
+    });
+
+    it('requires a fresh tail for a gap or another session', 0, () => {
+      const feed = new PaneChatFeed();
+      feed.take(latest, undefined, 0);
+      const gap = HerdrChatAnswer.from(obj('{"session_id":"old","page":{"start":80,"end":90,"items":[{"id":"g","kind":"assistant"}]}}'));
+      expect(feed.take(gap, feed.since(), 1)).assertEqual(ChatLoad.Replace);
+      expect(feed.since() === undefined).assertTrue();
+      expect(feed.items[0].id).assertEqual('a');
+      expect(feed.take(gap, undefined, 2)).assertEqual(ChatLoad.Ready);
+      expect(feed.items[0].id).assertEqual('g');
+      const other = HerdrChatAnswer.from(obj('{"session_id":"new","page":{"start":90,"end":100,"items":[{"id":"b","kind":"assistant"}]}}'));
+      expect(feed.take(other, feed.since(), 3)).assertEqual(ChatLoad.Replace);
+      expect(feed.take(other, undefined, 4)).assertEqual(ChatLoad.Ready);
+      expect(feed.items.map((item: AgentChatItem) => item.id).join(',')).assertEqual('b');
+    });
+
+    it('keeps history through a transient miss and discards a late older page after replacement', 0, () => {
+      const feed = new PaneChatFeed();
+      feed.take(latest, undefined, 0);
+      const before = feed.generation;
+      const missing = HerdrChatAnswer.from(obj('{"error":{"code":"transcript_not_found"}}'));
+      expect(feed.take(missing, feed.since(), 10)).assertEqual(ChatLoad.Retry);
+      expect(feed.items.length).assertEqual(1);
+      expect(feed.take(missing, feed.since(), 10010)).assertEqual(ChatLoad.Unavailable);
+      expect(feed.items.length).assertEqual(0);
+      feed.take(latest, undefined, 10011);
+      const older = HerdrChatAnswer.from(obj('{"session_id":"old","page":{"start":0,"end":10,"items":[{"id":"z","kind":"user"}]}}'));
+      expect(feed.prepend(older, before)).assertFalse();
+      expect(feed.prepend(older, feed.generation)).assertTrue();
+      expect(feed.items.map((item: AgentChatItem) => item.id).join(',')).assertEqual('z,a');
+    });
+  });
+
+  describe('PaneScreenFeed', () => {
+    it('takes a whole frame across a sequence gap and suppresses older frames', 0, () => {
+      const feed = new PaneScreenFeed();
+      expect(feed.take(obj('{"type":"screen","seq":1,"cols":90,"read":{"text":"one"}}'))?.text).assertEqual('one');
+      const resumed = feed.take(obj('{"type":"screen","seq":4,"read":{"text":"four"}}'));
+      expect(resumed?.text).assertEqual('four');
+      expect(resumed?.cols).assertEqual(90);
+      expect(feed.take(obj('{"type":"screen","seq":4,"read":{"text":"duplicate"}}')) === undefined).assertTrue();
+      expect(feed.take(obj('{"type":"screen","seq":2,"read":{"text":"late"}}')) === undefined).assertTrue();
+      expect(feed.take(obj('{"type":"screen","read":{"text":""}}'))?.text).assertEqual('');
+    });
+
+    it('accepts sequence one on a new connection and ignores incomplete frames', 0, () => {
+      const feed = new PaneScreenFeed();
+      expect(feed.take(obj('{"type":"screen","seq":99,"read":{}}')) === undefined).assertTrue();
+      expect(feed.take(obj('{"type":"screen","seq":1,"read":{"text":"new"}}'))?.text).assertEqual('new');
     });
   });
 

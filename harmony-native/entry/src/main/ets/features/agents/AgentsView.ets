@@ -113,7 +113,7 @@ export struct AgentsView {
     this.unsubscribePins = undefined;
     // The shell may set the prop or the shared graph may already hold the
     // client; either way there is one owner (`Dependencies`).
-    const client = this.herdr ?? Dependencies.shared().getHerdr();
+    const client = this.herdrClient();
     if (client === undefined) {
       return;
     }
@@ -131,13 +131,20 @@ export struct AgentsView {
     this.unsubscribePins = client.onEvent((event: HerdrEvent) => {
       if (event.type === 'pins') {
         this.rebuildOrder();
+      } else if (event.type === 'disposed') {
+        this.openPane = '';
+        this.snapshot = HerdrSnapshot.empty();
+        this.sawSnapshot = false;
+        this.loading = true;
+        this.rebuildOrder();
       }
     });
   }
 
   /** The herdr client the home and the chat view share. */
   private herdrClient(): HerdrClient | undefined {
-    return this.herdr ?? Dependencies.shared().getHerdr();
+    const client = this.herdr;
+    return client !== undefined && !client.isClosed() ? client : Dependencies.shared().getHerdr();
   }
 
   private rebuildOrder(): void {

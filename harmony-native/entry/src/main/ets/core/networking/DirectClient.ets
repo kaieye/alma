@@ -141,45 +141,72 @@ export class DirectTunnelSocket {
     const ws = webSocket.createWebSocket();
     this.socket = ws;
     ws.on('open', () => {
+      if (this.socket !== ws) {
+        return;
+      }
       this.readyState = 1;
       this.onopen?.();
     });
     ws.on('message', (_err: Object, data: string | ArrayBuffer) => {
-      this.onmessage?.(data);
+      if (this.socket === ws && this.readyState === 1) {
+        this.onmessage?.(data);
+      }
     });
-    ws.on('close', (err: Object, value: Object) => {
-      this.readyState = 3;
-      this.onclose?.(1000, '');
+    ws.on('close', () => {
+      this.finish(ws, 1000, '');
     });
     ws.on('error', () => {
-      this.onerror?.('socket error');
+      this.fail(ws, 'socket error');
     });
-    ws.connect(this.url).catch(() => {
-      this.onerror?.(`could not open ${this.url}`);
-    });
+    ws.connect(this.url).then((ok: boolean) => {
+      if (!ok) {
+        this.fail(ws, 'could not open thread socket');
+      }
+    }).catch(() => { this.fail(ws, 'could not open thread socket'); });
   }
 
   send(data: string | ArrayBuffer): void {
-    if (this.readyState !== 1) {
+    const ws = this.socket;
+    if (ws === undefined || this.readyState !== 1) {
       return;
     }
     try {
-      this.socket?.send(data);
-    } catch (e) {
-      this.onerror?.('send failed');
+      ws.send(data).then((ok: boolean) => {
+        if (!ok) {
+          this.fail(ws, 'send failed');
+        }
+      }).catch(() => { this.fail(ws, 'send failed'); });
+    } catch (_) {
+      this.fail(ws, 'send failed');
     }
   }
 
   close(code: number, reason: string): void {
-    if (this.readyState === 3) {
+    const ws = this.socket;
+    if (ws === undefined) {
       return;
     }
-    this.readyState = 2;
+    this.finish(ws, code, reason);
     try {
-      this.socket?.close();
-    } catch (e) {
-      // already closed
+      ws.close().catch(() => {});
+    } catch (_) {
+      // The connection failed before the platform created a live socket.
     }
+  }
+
+  private fail(ws: webSocket.WebSocket, reason: string): void {
+    if (this.socket !== ws) {
+      return;
+    }
+    this.onerror?.(reason);
+    this.close(1006, reason);
+  }
+
+  private finish(ws: webSocket.WebSocket, code: number, reason: string): void {
+    if (this.socket !== ws) {
+      return;
+    }
+    this.socket = undefined;
     this.readyState = 3;
     this.onclose?.(code, reason);
   }

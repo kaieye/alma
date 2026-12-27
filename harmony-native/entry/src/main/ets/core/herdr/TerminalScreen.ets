@@ -1,187 +1,322 @@
-import { Utf8 } from '../markdown/Utf8';
+import { Wire } from './HerdrModels';
+import { TerminalAnsi, TerminalStyle } from './TerminalAnsi';
 
-/**
- * A terminal pane's screen text as rows: ANSI escape sequences stripped, the
- * cursor-free screen reflowed to a column width, carriage returns applied and
- * tabs expanded.
- *
- * Port of the screen half of `android-native/.../artifacts/TerminalView.kt` /
- * `TerminalRows.kt` / `TerminalReflow.kt` and iOS `TerminalView.swift` /
- * `TerminalRows.swift` / `TerminalReflow.swift`, reduced to what the phone's
- * terminal pane shows: plain text, no colour attributes (the ANSI escapes are
- * dropped). Pure logic, unit tested on the host previewer.
- */
-export class TerminalScreen {
-  /** The visible rows, top to bottom, already wrapped to `cols`. */
-  readonly rows: string[];
+const ESC = '\u001b';
+const PLAIN = new TerminalStyle();
+const EXTENDS_GRAPHEME = /[\p{Grapheme_Extend}\p{Mc}\p{Emoji_Modifier}]/u;
+const EMOJI_PRESENTATION = /\p{Emoji_Presentation}/u;
+const PICTOGRAPH = /\p{Extended_Pictographic}/u;
 
-  constructor(rows: string[]) {
-    this.rows = rows;
+/** TerminalCells from both AgentScreen ports: CJK/emoji occupy two cells. */
+class TerminalCells {
+  static width(grapheme: string): number {
+    const cp = grapheme.codePointAt(0) ?? 0;
+    if (cp < 0x80 && grapheme.length === 1) {
+      return 1;
+    }
+    if (grapheme.indexOf('\ufe0f') >= 0 || EMOJI_PRESENTATION.test(grapheme.charAt(0) + grapheme.substring(1, cp > 0xffff ? 2 : 1))) {
+      return 2;
+    }
+    const wide = (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0x303e)
+      || (cp >= 0x3041 && cp <= 0x4dbf) || (cp >= 0x4e00 && cp <= 0x9fff)
+      || (cp >= 0xa000 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3)
+      || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe4f)
+      || (cp >= 0xff00 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6)
+      || (cp >= 0x20000 && cp <= 0x3fffd);
+    return wide ? 2 : 1;
   }
 
-  /** A plain-text screen: rows joined by newlines. */
+  /** Includes the marks and joined emoji that belong in the same grid cell. */
+  static pastGrapheme(text: string, start: number): number {
+    const cp = text.codePointAt(start) ?? 0;
+    let end = start + (cp > 0xffff ? 2 : 1);
+    const next = text.codePointAt(end) ?? 0;
+    if (next < 0x300) {
+      return end;
+    }
+    if (TerminalCells.regional(cp) && TerminalCells.regional(next)) {
+      end += 2;
+    }
+    const pictographic = PICTOGRAPH.test(text.substring(start, end));
+    while (end < text.length) {
+      const code = text.codePointAt(end) ?? 0;
+      const past = end + (code > 0xffff ? 2 : 1);
+      if (code >= 0x300 && EXTENDS_GRAPHEME.test(text.substring(end, past))) {
+        end = past;
+      } else if (code === 0x200d && pictographic && past < text.length) {
+        const joined = text.codePointAt(past) ?? 0;
+        const after = past + (joined > 0xffff ? 2 : 1);
+        if (!PICTOGRAPH.test(text.substring(past, after))) {
+          break;
+        }
+        end = after;
+      } else {
+        break;
+      }
+    }
+    return end;
+  }
+
+  private static regional(cp: number): boolean {
+    return cp >= 0x1f1e6 && cp <= 0x1f1ff;
+  }
+}
+
+export class TerminalCursor {
+  readonly row: number;
+  readonly col: number;
+
+  constructor(row: number, col: number) {
+    this.row = row;
+    this.col = col;
+  }
+
+  static from(raw: Record<string, Object> | undefined): TerminalCursor | undefined {
+    if (raw === undefined || Wire.bool(raw, 'visible') === false) {
+      return undefined;
+    }
+    const row = Wire.num(raw, 'row');
+    const col = Wire.num(raw, 'col');
+    return row !== undefined && col !== undefined && row >= 0 && col >= 0
+      ? new TerminalCursor(Math.floor(row), Math.floor(col)) : undefined;
+  }
+
+  static same(left: TerminalCursor | undefined, right: TerminalCursor | undefined): boolean {
+    return left?.row === right?.row && left?.col === right?.col;
+  }
+}
+
+export class TerminalRun {
+  text: string;
+  cells: number;
+  readonly style: TerminalStyle;
+  readonly cursor: boolean;
+  /** Draw a fallback glyph in its own fixed-width box. */
+  readonly mono: boolean;
+
+  constructor(text: string, cells: number, style: TerminalStyle, cursor: boolean, mono: boolean) {
+    this.text = text;
+    this.cells = cells;
+    this.style = style;
+    this.cursor = cursor;
+    this.mono = mono;
+  }
+}
+
+export class TerminalRow {
+  readonly runs: TerminalRun[];
+  readonly columns: number;
+  readonly text: string;
+  readonly key: string;
+  readonly blank: boolean;
+
+  constructor(runs: TerminalRun[], columns: number) {
+    this.runs = runs;
+    this.columns = columns;
+    this.text = runs.map((run: TerminalRun): string => run.text).join('');
+    this.key = JSON.stringify(runs.map((run: TerminalRun): string => `${run.style.key()}:${run.cursor}:${run.text}`));
+    this.blank = runs.every((run: TerminalRun): boolean =>
+      !run.cursor && !run.style.inverse && run.style.bg === TerminalStyle.DEFAULT_INK && /^ *$/.test(run.text));
+  }
+}
+
+class ScreenGlyph {
+  readonly text: string;
+  readonly columns: number;
+  readonly style: TerminalStyle;
+
+  constructor(text: string, style: TerminalStyle) {
+    this.text = text;
+    this.columns = TerminalCells.width(text);
+    this.style = style;
+  }
+}
+
+const SPACE = new ScreenGlyph(' ', PLAIN);
+
+/** A logical row before wrapping. The two halves of a wide glyph refer to
+ * the same object so overwriting either half clears the old glyph. */
+class TerminalLine {
+  private cells: Array<ScreenGlyph | undefined> = [];
+  private position: number = 0;
+
+  carriageReturn(): void {
+    this.position = 0;
+  }
+
+  backspace(): void {
+    if (this.position === 0) {
+      return;
+    }
+    const atEnd = this.position === this.cells.length;
+    this.position -= 1;
+    const glyph = this.cells[this.position];
+    if (glyph?.columns === 2 && this.cells[this.position - 1] === glyph) {
+      this.position -= 1;
+    }
+    if (atEnd) {
+      this.cells.length = this.position;
+    }
+  }
+
+  tab(style: TerminalStyle): void {
+    const stop = this.position + (8 - this.position % 8);
+    const blank = new ScreenGlyph(' ', style);
+    while (this.position < stop) {
+      this.put(blank);
+    }
+  }
+
+  write(text: string, style: TerminalStyle): void {
+    this.put(new ScreenGlyph(text, style));
+  }
+
+  private put(glyph: ScreenGlyph): void {
+    for (let cell = this.position; cell < this.position + glyph.columns; cell++) {
+      const old = this.cells[cell];
+      if (old?.columns === 2) {
+        const other = this.cells[cell - 1] === old ? cell - 1 : cell + 1;
+        this.cells[other] = undefined;
+      }
+      this.cells[cell] = undefined;
+    }
+    for (let cell = this.position; cell < this.position + glyph.columns; cell++) {
+      this.cells[cell] = glyph;
+    }
+    this.position += glyph.columns;
+  }
+
+  wrap(cols: number, cursorCol: number | undefined, out: TerminalRow[]): void {
+    let runs: TerminalRun[] = [];
+    let width = 0;
+    const end = Math.max(this.cells.length, (cursorCol ?? -1) + 1);
+    for (let cell = 0; cell < end;) {
+      const glyph = this.cells[cell] ?? SPACE;
+      const cursor = cursorCol !== undefined && cursorCol >= cell && cursorCol < cell + glyph.columns;
+      if (width > 0 && cols > 0 && width + glyph.columns > cols) {
+        out.push(new TerminalRow(runs, width));
+        runs = [];
+        width = 0;
+      }
+      const mono = glyph.text.length === 1 && glyph.text.charCodeAt(0) < 0x80;
+      const last = runs[runs.length - 1];
+      if (mono && !cursor && last?.mono && !last.cursor && last.style === glyph.style) {
+        last.text += glyph.text;
+        last.cells += glyph.columns;
+      } else {
+        runs.push(new TerminalRun(glyph.text, glyph.columns, glyph.style, cursor, mono));
+      }
+      width += glyph.columns;
+      cell += glyph.columns;
+    }
+    out.push(new TerminalRow(runs, width));
+  }
+}
+
+/** One complete screen, laid out as independently paintable fixed-height rows. */
+export class TerminalScreen {
+  readonly styledRows: TerminalRow[];
+  readonly columns: number;
+
+  constructor(rows: TerminalRow[], columns: number = 0) {
+    this.styledRows = rows;
+    this.columns = columns;
+  }
+
+  get rows(): string[] {
+    return this.styledRows.map((row: TerminalRow): string => row.text);
+  }
+
   text(): string {
     return this.rows.join('\n');
   }
 
-  /**
-   * Turns the host's screen text into rows:
-   *  1. strips ANSI CSI (`ESC [ … final`) and OSC (`ESC ] … BEL/ST`) sequences,
-   *     plus the two-character escapes (`ESC =`, `ESC (B`, …);
-   *  2. expands tabs to 8-column stops and applies `\b` (backspace);
-   *  3. splits on `\n`, applies `\r` (carriage return: the rest of the line
-   *     overwrites from column 0, as a terminal does);
-   *  4. reflows each line to `cols` characters;
-   *  5. keeps the last `maxRows` rows.
-   */
-  static from(raw: string, cols: number = 80, maxRows: number = 400): TerminalScreen {
-    const clean = TerminalScreen.stripAnsi(raw);
-    const lines = clean.split('\n');
-    const out: string[] = [];
-    for (const line of lines) {
-      const edited = TerminalScreen.applyControls(line);
-      for (const row of TerminalScreen.reflow(edited, cols)) {
-        out.push(row);
-      }
+  static from(raw: string, cols: number = 80, maxRows: number = 400, cursor?: TerminalCursor): TerminalScreen {
+    const rows = TerminalScreen.layout(raw, cols, cursor, maxRows);
+    while (rows.length > 0 && rows[rows.length - 1].blank) {
+      rows.pop();
     }
-    // The last \n of the screen text usually leaves one empty row at the end.
-    while (out.length > 0 && out[out.length - 1].length === 0) {
-      out.pop();
+    const visible = rows.slice(Math.max(0, rows.length - maxRows));
+    let width = cols;
+    for (const row of visible) {
+      width = Math.max(width, row.columns);
     }
-    const start = Math.max(0, out.length - maxRows);
-    return new TerminalScreen(out.slice(start));
+    return new TerminalScreen(visible, width);
   }
 
-  /** Drops ANSI escape sequences, keeping the printable text. */
+  private static layout(raw: string, cols: number, cursor?: TerminalCursor, maxRows: number = 400): TerminalRow[] {
+    const out: TerminalRow[] = [];
+    let style = PLAIN;
+    let line = new TerminalLine();
+    let row = 0;
+    const cursorCol = cursor !== undefined && cursor.row < maxRows && cursor.col < 4096 ? cursor.col : undefined;
+    for (let i = 0; i < raw.length;) {
+      const ch = raw.charAt(i);
+      if (ch === ESC) {
+        const end = TerminalAnsi.pastEscape(raw, i);
+        if (raw.charAt(i + 1) === '[' && raw.charAt(end - 1) === 'm') {
+          style = style.withSGR(raw.substring(i + 2, end - 1));
+        }
+        i = end;
+      } else if (ch === '\n') {
+        line.wrap(cols, cursor?.row === row ? cursorCol : undefined, out);
+        line = new TerminalLine();
+        row += 1;
+        i += 1;
+      } else if (ch < ' ' || ch === '\u007f') {
+        if (ch === '\r') {
+          line.carriageReturn();
+        } else if (ch === '\t') {
+          line.tab(style);
+        } else if (ch === '\b') {
+          line.backspace();
+        }
+        i += 1;
+      } else {
+        const end = TerminalCells.pastGrapheme(raw, i);
+        line.write(raw.substring(i, end), style);
+        i = end;
+      }
+    }
+    while (cursorCol !== undefined && cursor !== undefined && row < cursor.row) {
+      line.wrap(cols, undefined, out);
+      line = new TerminalLine();
+      row += 1;
+    }
+    line.wrap(cols, cursor?.row === row ? cursorCol : undefined, out);
+    return out;
+  }
+
+  /** Drops ANSI escape sequences without applying cursor controls. */
   static stripAnsi(text: string): string {
-    const out: string[] = [];
-    let i = 0;
-    while (i < text.length) {
-      const ch = text.charAt(i);
-      if (ch === '\u001b') {
-        const next = i + 1 < text.length ? text.charAt(i + 1) : '';
-        if (next === '[') {
-          // CSI: ESC [ parameter/intermediate bytes, then a final 0x40..0x7e.
-          let j = i + 2;
-          while (j < text.length) {
-            const c = text.charCodeAt(j);
-            if (c >= 0x40 && c <= 0x7e) {
-              break;
-            }
-            j += 1;
-          }
-          i = j < text.length ? j + 1 : j;
-          continue;
-        }
-        if (next === ']') {
-          // OSC: ESC ] … terminated by BEL (0x07) or ST (ESC \).
-          let j = i + 2;
-          while (j < text.length) {
-            const c = text.charCodeAt(j);
-            if (c === 0x07) {
-              j += 1;
-              break;
-            }
-            if (c === 0x1b && j + 1 < text.length && text.charAt(j + 1) === '\\') {
-              j += 2;
-              break;
-            }
-            j += 1;
-          }
-          i = j;
-          continue;
-        }
-        // Two-byte escape (ESC =, ESC >, ESC ( B, …): skip ESC and the next
-        // byte (and a charset designator's following byte).
-        if (next === '(' || next === ')' || next === '*' || next === '+') {
-          i += 3;
-        } else {
-          i += 2;
-        }
-        continue;
-      }
-      out.push(ch);
-      i += 1;
+    let clean = '';
+    let start = 0;
+    let escape = text.indexOf(ESC);
+    while (escape >= 0) {
+      clean += text.substring(start, escape);
+      start = TerminalAnsi.pastEscape(text, escape);
+      escape = text.indexOf(ESC, start);
     }
-    return out.join('');
+    return clean + text.substring(start);
   }
 
-  /** Applies tabs (8-column stops) and backspace within one line. */
   static applyControls(line: string): string {
-    if (line.indexOf('\t') < 0 && line.indexOf('\b') < 0) {
-      return line;
-    }
-    let out = '';
-    for (let i = 0; i < line.length; i++) {
-      const ch = line.charAt(i);
-      if (ch === '\t') {
-        const spaces = 8 - (out.length % 8);
-        for (let k = 0; k < spaces; k++) {
-          out += ' ';
-        }
-      } else if (ch === '\b') {
-        if (out.length > 0) {
-          out = out.substring(0, out.length - 1);
-        }
-      } else {
-        out += ch;
-      }
-    }
-    return out;
+    return TerminalScreen.reflow(line, 0).join('\n');
   }
 
-  /**
-   * Applies carriage returns in one line: text written after a `\r` overwrites
-   * the line from column 0 (keeping any tail the shorter write didn't reach).
-   */
   static applyCarriageReturns(line: string): string {
-    if (line.indexOf('\r') < 0) {
-      return line;
-    }
-    let buf = '';
-    let cursor = 0;
-    let i = 0;
-    const put = (ch: string): void => {
-      if (cursor < buf.length) {
-        buf = buf.substring(0, cursor) + ch + buf.substring(cursor + 1);
-      } else {
-        while (buf.length < cursor) {
-          buf += ' ';
-        }
-        buf += ch;
-      }
-      cursor += 1;
-    };
-    while (i < line.length) {
-      const ch = line.charAt(i);
-      if (ch === '\r') {
-        cursor = 0;
-      } else {
-        put(ch);
-      }
-      i += 1;
-    }
-    return buf;
+    return TerminalScreen.reflow(line, 0).join('\n');
   }
 
-  /** Reflows one logical line to chunks of at most `cols` characters. */
   static reflow(line: string, cols: number): string[] {
-    const applied = TerminalScreen.applyCarriageReturns(line);
-    if (cols <= 0 || applied.length <= cols) {
-      return [applied];
-    }
-    const out: string[] = [];
-    for (let i = 0; i < applied.length; i += cols) {
-      out.push(applied.substring(i, i + cols));
-    }
-    return out;
+    return TerminalScreen.layout(line, cols).map((row: TerminalRow): string => row.text);
   }
 
-  /** Counts the printable columns of a UTF-8/UTF-16 string (no width tables). */
   static width(text: string): number {
-    // Terminal cell width approximates code-point count; the host's pane
-    // wraps already, so this is only used for the empty check.
-    const bytes = Utf8.encode(text);
-    return bytes.length;
+    let width = 0;
+    for (const row of TerminalScreen.layout(text, 0)) {
+      width = Math.max(width, row.columns);
+    }
+    return width;
   }
 }

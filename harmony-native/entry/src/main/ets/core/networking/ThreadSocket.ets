@@ -1,5 +1,6 @@
 import { HostTransport, SocketLike } from './HostTransport';
 import { MessageAttachment } from './AlmaApi';
+import { ReplyTo } from '../chat/MessageReply';
 import { Logger } from '../../platform/Logger';
 
 /** The thread socket's own lane in the connection log. */
@@ -28,6 +29,8 @@ export class ThreadSocket {
   private readonly client: HostTransport;
   private socket: SocketLike | undefined = undefined;
   private listeners: Array<(event: ThreadEvent) => void> = [];
+  private connectedListeners: Array<() => void> = [];
+  private sessionId: number = 0;
   private state: string = 'closed';
   private redialMs: number = 1000;
   private redialTimer: number = -1;
@@ -53,6 +56,17 @@ export class ThreadSocket {
     return this.state;
   }
 
+  onConnected(listener: () => void): () => void {
+    this.connectedListeners.push(listener);
+    return () => {
+      this.connectedListeners = this.connectedListeners.filter((value: () => void) => value !== listener);
+    };
+  }
+
+  currentSession(): number {
+    return this.state === 'open' ? this.sessionId : 0;
+  }
+
   /** Opens `/ws/threads` through the tunnel. */
   connect(): void {
     if (this.socket !== undefined) {
@@ -64,13 +78,19 @@ export class ThreadSocket {
     this.socket = socket;
 
     socket.onopen = (): void => {
+      if (this.socket !== socket) {
+        return;
+      }
       this.state = 'open';
+      this.sessionId += 1;
       this.openedAt = Date.now();
-      this.redialMs = 1000;
       SOCKET_LOG.info('Threads socket open');
+      for (const listener of this.connectedListeners) {
+        listener();
+      }
     };
     socket.onmessage = (data: string | ArrayBuffer): void => {
-      if (typeof data !== 'string') {
+      if (this.socket !== socket || typeof data !== 'string') {
         return;
       }
       const event = ThreadEvent.fromJson(data);
@@ -81,6 +101,9 @@ export class ThreadSocket {
       }
     };
     socket.onclose = (code: number, reason: string): void => {
+      if (this.socket !== socket) {
+        return;
+      }
       this.state = 'closed';
       this.socket = undefined;
       SOCKET_LOG.info(`Threads socket closed: ${code} ${reason}`);
@@ -136,13 +159,23 @@ export class ThreadSocket {
   /**
    * Sends a user message: the `generate_response` call both existing clients
    * make. `optimisticId` is the placeholder the client already inserted, which
-   * the server echoes in the persisted row's metadata (postmortem/364).
+   * the server echoes in the persisted row's metadata (postmortem/364). It is
+   * `undefined` for an edit: the server's `message_added` replaces the old row
+   * through the ledger's slot, and a placeholder would double up the slot
+   * (iOS `ThreadModel.send` sends none when `replaceMessageId` is set).
+   *
+   * `replaceMessageId` makes this an edit of that message (iOS
+   * `generate_response.data.replaceMessageId`, `ThreadSocket.swift:229`).
+   * `replyTo` rides along as `userMessageMetadata.replyTo` and its `cite` as
+   * `userMessageMetadata.cite`, exactly as both phone clients build them.
    *
    * `attachments` become `file` parts ahead of the text part, exactly as
    * Android's `ThreadSocket.kt:204` and iOS's `ThreadSocket.swift:229` send
    * them: `{type:'file', mediaType, url, filename}`.
    */
-  sendMessage(threadId: string, text: string, optimisticId: string, model?: string, attachments?: MessageAttachment[], reasoningEffort?: string): boolean {
+  sendMessage(threadId: string, text: string, optimisticId: string | undefined, model?: string,
+    attachments?: MessageAttachment[], reasoningEffort?: string,
+    replaceMessageId?: string, replyTo?: ReplyTo): boolean {
     const socket = this.socket;
     if (socket === undefined || socket.state() !== 1) {
       SOCKET_LOG.error('Send failed: no open thread socket');
@@ -170,7 +203,16 @@ export class ThreadSocket {
     userMessage['parts'] = parts;
 
     const metadata: Record<string, Object> = {};
-    metadata['optimisticId'] = optimisticId;
+    if (optimisticId !== undefined && optimisticId.length > 0) {
+      metadata['optimisticId'] = optimisticId;
+    }
+    if (replyTo !== undefined && replyTo.canReply()) {
+      metadata['replyTo'] = replyTo.json();
+      const cite = replyTo.cite;
+      if (cite !== undefined) {
+        metadata['cite'] = cite.json();
+      }
+    }
 
     const data: Record<string, Object> = {};
     data['threadId'] = threadId;
@@ -179,6 +221,9 @@ export class ThreadSocket {
     data['userMessage'] = userMessage;
     data['userMessageMetadata'] = metadata;
     data['fromQuickChat'] = false;
+    if (replaceMessageId !== undefined && replaceMessageId.length > 0) {
+      data['replaceMessageId'] = replaceMessageId;
+    }
     if (model !== undefined && model.length > 0) {
       data['model'] = model;
     }
@@ -189,11 +234,15 @@ export class ThreadSocket {
     const envelope: Record<string, Object> = {};
     envelope['type'] = 'generate_response';
     envelope['data'] = data;
-    socket.send(JSON.stringify(envelope));
+    try {
+      socket.send(JSON.stringify(envelope));
+    } catch (_) {
+      SOCKET_LOG.error('Could not write generate_response');
+      return false;
+    }
     SOCKET_LOG.info(`Sent generate_response to ${threadId}`);
     return true;
   }
-
   /**
    * Regenerates the reply to the thread's last user message:
    * `generate_response` with `regenerate: true` and no user message, which is

@@ -138,6 +138,22 @@ export class AvatarStyle {
     }
     return (Array.from(name)[0] ?? '•').toUpperCase();
   }
+
+  /**
+   * The luminance of a `#rrggbb` colour, 0..1, or -1 when the value is not a
+   * colour. iOS computes the same value from its own hex parse
+   * (`botAvatarLuminance`, `BotAvatar.swift:265`).
+   */
+  static luminance(hex: string): number {
+    const clean = AvatarStyle.color(hex);
+    if (clean.length === 0) {
+      return -1;
+    }
+    const r = parseInt(clean.substring(1, 3), 16) / 255;
+    const g = parseInt(clean.substring(3, 5), 16) / 255;
+    const b = parseInt(clean.substring(5, 7), 16) / 255;
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+  }
 }
 
 export class PersonalOverview {
@@ -218,6 +234,9 @@ export class PersonalRoutine {
   enabled: boolean = false;
   prompt: string = '';
   lastRunAt: string = '';
+  scheduleType: string = 'cron';
+  model: string = '';
+  reasoningEffort: string = '';
 
   static from(raw: Record<string, Object>): PersonalRoutine | undefined {
     const id = nonempty(raw, 'id');
@@ -228,9 +247,14 @@ export class PersonalRoutine {
     routine.id = id;
     routine.name = nonempty(raw, 'name') || 'Routine';
     routine.schedule = nonempty(raw, 'schedule');
+    routine.scheduleType = nonempty(raw, 'scheduleType') || 'cron';
     routine.enabled = Wire.bool(raw, 'enabled') ?? false;
     const payload = Wire.obj(raw, 'payload');
     routine.prompt = payload !== undefined ? (Wire.str(payload, 'agentTurn') ?? Wire.str(payload, 'systemEvent') ?? '') : '';
+    if (payload !== undefined) {
+      routine.model = nonempty(payload, 'model');
+      routine.reasoningEffort = nonempty(payload, 'reasoningEffort');
+    }
     routine.lastRunAt = nonempty(raw, 'lastRunAt');
     return routine;
   }
@@ -254,7 +278,35 @@ export class PersonalRoutine {
     copy.enabled = enabled;
     copy.prompt = this.prompt;
     copy.lastRunAt = this.lastRunAt;
+    copy.scheduleType = this.scheduleType;
+    copy.model = this.model;
+    copy.reasoningEffort = this.reasoningEffort;
     return copy;
+  }
+}
+
+export class PersonalRoutineRun {
+  id: string = '';
+  startedAt: string = '';
+  completedAt: string = '';
+  result: string = '';
+  error: string = '';
+  skipped: boolean = false;
+
+  static from(raw: Record<string, Object>): PersonalRoutineRun | undefined {
+    const id = nonempty(raw, 'id');
+    if (id.length === 0) {
+      return undefined;
+    }
+    const run = new PersonalRoutineRun();
+    run.id = id;
+    run.startedAt = nonempty(raw, 'startedAt');
+    run.completedAt = nonempty(raw, 'completedAt');
+    const error = nonempty(raw, 'error');
+    run.skipped = error.startsWith('[Delivery Skipped]');
+    run.result = run.skipped ? '' : nonempty(raw, 'result');
+    run.error = run.skipped || error.startsWith('[Delivery Success]') ? '' : error;
+    return run;
   }
 }
 

@@ -46,7 +46,8 @@ export class HerdrClient {
   private readonly device: DeviceHeaders | undefined;
 
   private socket: SocketLike | undefined = undefined;
-  private closedByUser: boolean = true;
+  private closedByUser: boolean = false;
+  private readonly paneSockets: Set<() => void> = new Set<() => void>();
   private redialMs: number = 1000;
   private redialTimer: number = -1;
   private openedAt: number = 0;
@@ -98,7 +99,7 @@ export class HerdrClient {
   }
 
   private emit(event: HerdrEvent): void {
-    for (const listener of this.listeners) {
+    for (const listener of this.listeners.slice()) {
       listener(event);
     }
   }
@@ -122,6 +123,7 @@ export class HerdrClient {
   }
 
   private async request(method: string, path: string, jsonBody?: string, keyed: boolean = false): Promise<TunnelHttpResponse> {
+    this.checkOpen();
     const headers = this.headers();
     let body: Uint8Array | undefined = undefined;
     if (jsonBody !== undefined) {
@@ -159,10 +161,13 @@ export class HerdrClient {
    */
   async start(): Promise<void> {
     let tries = 0;
-    while (this.available === undefined && tries < 40) {
+    while (!this.closedByUser && this.available === undefined && tries < 40) {
       tries += 1;
       try {
         const response = await this.request('GET', '/api/herdr/info');
+        if (this.closedByUser) {
+          break;
+        }
         const ok = response.status >= 200 && response.status <= 299;
         if (ok || response.status === 404) {
           const info = ok ? HerdrInfo.from(Wire.parseObject(HerdrClient.textOf(response))) : undefined;
@@ -178,16 +183,21 @@ export class HerdrClient {
         await HerdrClient.sleep(3000);
       }
     }
+    this.checkOpen();
     if (this.available !== true) {
       return;
     }
-    this.closedByUser = false;
-    this.pins = await this.fetchPins();
+    const pins = await this.fetchPins();
+    this.checkOpen();
+    this.pins = pins;
     this.connect();
   }
 
   /** Closes the socket and stops any pending redial. */
   close(): void {
+    if (this.closedByUser) {
+      return;
+    }
     this.closedByUser = true;
     if (this.redialTimer !== -1) {
       clearTimeout(this.redialTimer);
@@ -197,6 +207,20 @@ export class HerdrClient {
     this.socket = undefined;
     this.connected = false;
     socket?.close(1000, 'client closed');
+    for (const stop of this.paneSockets) {
+      stop();
+    }
+    this.emit(new HerdrEvent('disposed'));
+  }
+
+  isClosed(): boolean {
+    return this.closedByUser;
+  }
+
+  private checkOpen(): void {
+    if (this.closedByUser) {
+      throw new Error('The herdr host changed.');
+    }
   }
 
   /** Whether the socket is open. */
@@ -212,13 +236,16 @@ export class HerdrClient {
     this.socket = socket;
 
     socket.onopen = (): void => {
+      if (this.socket !== socket) {
+        return;
+      }
       this.openedAt = Date.now();
       this.connected = true;
       this.emit(new HerdrEvent('open'));
       Logger.info('herdr socket open');
     };
     socket.onmessage = (data: string | ArrayBuffer): void => {
-      if (typeof data !== 'string') {
+      if (this.socket !== socket || typeof data !== 'string') {
         return;
       }
       const ok = this.handleText(data);
@@ -232,9 +259,10 @@ export class HerdrClient {
       }
     };
     socket.onclose = (code: number, reason: string): void => {
-      if (this.socket === socket) {
-        this.socket = undefined;
+      if (this.socket !== socket) {
+        return;
       }
+      this.socket = undefined;
       this.connected = false;
       Logger.info(`herdr socket closed: ${code} ${reason}`);
       this.emit(new HerdrEvent('close'));
@@ -329,6 +357,52 @@ export class HerdrClient {
         this.connect();
       }
     }, delay);
+  }
+
+  /** Follows one pane's transcript from the last byte offset confirmed by REST or WS. */
+  followChat(paneID: string, from: number, onText: (text: string) => void, onDrop: () => void): (() => void) | undefined {
+    return this.followPane(`/ws/herdr/chat?pane=${encodeURIComponent(paneID)}&from=${from}`, onText, onDrop);
+  }
+
+  /** Follows the full screen frames of the terminal currently on display. */
+  followScreen(paneID: string, onText: (text: string) => void, onDrop: () => void): (() => void) | undefined {
+    return this.followPane(`/ws/herdr/screen?pane=${encodeURIComponent(paneID)}`, onText, onDrop);
+  }
+
+  private followPane(path: string, onText: (text: string) => void, onDrop: () => void): (() => void) | undefined {
+    if (this.closedByUser) {
+      return undefined;
+    }
+    let socket: SocketLike;
+    try {
+      socket = this.client.openWebSocket(path);
+    } catch (_) {
+      return undefined;
+    }
+    const stop = (): void => {
+      if (!this.paneSockets.delete(stop)) {
+        return;
+      }
+      socket.onmessage = undefined;
+      socket.onerror = undefined;
+      socket.onclose = undefined;
+      socket.close(1000, 'pane stream closed');
+    };
+    const drop = (): void => {
+      if (this.paneSockets.has(stop)) {
+        stop();
+        onDrop();
+      }
+    };
+    this.paneSockets.add(stop);
+    socket.onmessage = (data: string | ArrayBuffer): void => {
+      if (!this.closedByUser && this.paneSockets.has(stop) && typeof data === 'string') {
+        onText(data);
+      }
+    };
+    socket.onerror = drop;
+    socket.onclose = drop;
+    return stop;
   }
 
   /** `GET /api/herdr/chat?pane=&limit=[&before=]` — one page of a pane's chat. */

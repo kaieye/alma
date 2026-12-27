@@ -1,14 +1,18 @@
 import { common } from '@kit.AbilityKit';
+import { i18n } from '@kit.LocalizationKit';
 import { BotsClient } from '../../core/networking/BotsClient';
+import { ModelInfo } from '../../core/networking/AlmaApi';
 import { BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalRoutine, PersonalToday, PersonalTodayRow, AvatarStyle } from '../../core/personal/PersonalModels';
 import { Palette, Tokens } from '../../design/Tokens';
 import { systemDark } from '../settings/SettingsTheme';
+import { RoutineDetailView } from './RoutineDetailView';
 
 /** Alma's personal home, with the companion chat, Today and Bots & Rooms. */
 @Component
 export struct PersonalHomeView {
   client: BotsClient | undefined = undefined;
   themeMode: string = 'system';
+  models: ModelInfo[] = [];
   onOpenThreadId: ((id: string) => void) | undefined = undefined;
   onClose: (() => void) | undefined = undefined;
 
@@ -18,13 +22,18 @@ export struct PersonalHomeView {
   @State private templates: BotTemplate[] = [];
   @State private memories: PersonalMemory[] = [];
   @State private routines: PersonalRoutine[] = [];
+  @State private openRoutine: PersonalRoutine | undefined = undefined;
+  @State private showRoutineDetail: boolean = false;
+  @State private routineError: string = '';
   @State private overview: PersonalOverview = new PersonalOverview();
   @State private today: PersonalToday = new PersonalToday();
   @State private loading: boolean = true;
   @State private working: string = '';
   @State private error: string = '';
+  private zh: boolean = false;
 
   aboutToAppear(): void {
+    this.zh = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
     this.reload();
   }
 
@@ -50,39 +59,61 @@ export struct PersonalHomeView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
+    .bindSheet($$this.showRoutineDetail, this.routineDetail(), {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      showClose: true,
+      backgroundColor: this.dark() ? Palette.backgroundDark : Palette.background,
+      onDisappear: () => { this.openRoutine = undefined; }
+    })
   }
 
   @Builder
   private header() {
-    Row({ space: Tokens.spaceSm }) {
-      Button('‹')
-        .fontSize(22).width(36).height(36).borderRadius(18)
-        .fontColor(this.fg()).backgroundColor(Color.Transparent)
-        .onClick(() => {
-          if (this.page !== 'home') {
-            this.page = 'home';
-          } else {
-            this.onClose?.();
-          }
-        })
-      Text(this.page === 'bots' ? 'Bots & Rooms' : (this.page === 'today' ? 'Today' : 'Personal'))
-        .fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.fg())
-        .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      Button('Today').fontSize(Tokens.textCaption).height(32).borderRadius(9)
-        .fontColor(this.page === 'today' ? Palette.primaryForeground : this.secondary())
-        .backgroundColor(this.page === 'today' ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
-        .onClick(() => { this.page = this.page === 'today' ? 'home' : 'today'; })
-      Button('Routines').fontSize(Tokens.textCaption).height(32).borderRadius(9)
-        .fontColor(this.page === 'routines' ? Palette.primaryForeground : this.secondary())
-        .backgroundColor(this.page === 'routines' ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
-        .onClick(() => { this.page = this.page === 'routines' ? 'home' : 'routines'; })
-      Button('Bots').fontSize(Tokens.textCaption).height(32).borderRadius(9)
-        .fontColor(this.page === 'bots' ? Palette.primaryForeground : this.secondary())
-        .backgroundColor(this.page === 'bots' ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
-        .onClick(() => { this.page = this.page === 'bots' ? 'home' : 'bots'; })
+    Column({ space: 4 }) {
+      Row({ space: Tokens.spaceSm }) {
+        Button('‹')
+          .fontSize(22).width(36).height(36).borderRadius(18)
+          .fontColor(this.fg()).backgroundColor(Color.Transparent)
+          .onClick(() => {
+            if (this.page !== 'home') {
+              this.page = 'home';
+            } else {
+              this.onClose?.();
+            }
+          })
+        // The title owns the whole row: squeezed against three tab buttons it
+        // clipped to "Bots & ..." at phone width.
+        Text(this.page === 'routines' ? (this.zh ? '例行任务' : 'Routines')
+          : (this.page === 'bots' ? 'Bots & Rooms' : (this.page === 'today' ? 'Today' : 'Personal')))
+          .fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.fg())
+          .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .width('100%')
+      // The page switch: Today / Routines / Bots, as its own row under the
+      // title so each label keeps its full word.
+      Row({ space: Tokens.spaceSm }) {
+        Button('Today').fontSize(Tokens.textCaption).height(32).borderRadius(9).layoutWeight(1)
+          .fontColor(this.page === 'today' ? Palette.primaryForeground : this.secondary())
+          .backgroundColor(this.page === 'today' ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
+          .onClick(() => { this.page = this.page === 'today' ? 'home' : 'today'; })
+        Button(this.zh ? '例行任务' : 'Routines').fontSize(Tokens.textCaption).height(32).borderRadius(9).layoutWeight(1)
+          .fontColor(this.page === 'routines' ? Palette.primaryForeground : this.secondary())
+          .backgroundColor(this.page === 'routines' ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
+          .onClick(() => {
+            this.page = this.page === 'routines' ? 'home' : 'routines';
+            if (this.page === 'routines') {
+              this.loadRoutines();
+            }
+          })
+        Button('Bots').fontSize(Tokens.textCaption).height(32).borderRadius(9).layoutWeight(1)
+          .fontColor(this.page === 'bots' ? Palette.primaryForeground : this.secondary())
+          .backgroundColor(this.page === 'bots' ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
+          .onClick(() => { this.page = this.page === 'bots' ? 'home' : 'bots'; })
+      }
+      .width('100%')
     }
     .width('100%')
-    .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+    .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
   }
 
   @Builder
@@ -273,33 +304,80 @@ export struct PersonalHomeView {
     Scroll() {
       Column({ space: Tokens.spaceMd }) {
         Column({ space: Tokens.spaceSm }) {
-          Text('Scheduled routines').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
-          if (this.routines.length === 0) {
-            Text('No routines are scheduled.').fontSize(Tokens.textCaption).fontColor(this.secondary())
+          if (this.routines.length === 0 && this.routineError.length === 0) {
+            Text(this.zh ? '还没有例行任务。' : 'No routines yet.')
+              .fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
+            Text(this.zh ? '让 Alma 定期做一件事，任务就会出现在这里。'
+              : 'Ask Alma to do something on a schedule and it shows up here.')
+              .fontSize(Tokens.textCaption).fontColor(this.secondary())
           }
           ForEach(this.routines, (routine: PersonalRoutine) => {
             Row({ space: Tokens.spaceSm }) {
               Column({ space: 3 }) {
                 Text(routine.name).fontSize(Tokens.textBody).fontColor(this.fg()).maxLines(1)
-                Text(routine.schedule.length > 0 ? routine.schedule : 'Schedule unavailable')
+                Text(this.routineSchedule(routine))
                   .fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(1)
-                if (routine.prompt.length > 0) {
-                  Text(routine.prompt).fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(2)
-                }
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-              Button(routine.enabled ? 'Pause' : 'Resume')
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start).constraintSize({ minHeight: 44 })
+                .justifyContent(FlexAlign.Center).accessibilityRole(AccessibilityRoleType.BUTTON)
+                .onClick(() => {
+                  this.openRoutine = routine;
+                  this.showRoutineDetail = true;
+                })
+              Button(routine.enabled ? (this.zh ? '暂停' : 'Pause') : (this.zh ? '恢复' : 'Resume'))
                 .fontSize(Tokens.textCaption).height(32).borderRadius(8)
                 .fontColor(this.secondary()).backgroundColor(Color.Transparent)
                 .enabled(this.working.length === 0)
                 .onClick(() => { this.toggleRoutine(routine); })
             }.width('100%').padding({ top: Tokens.spaceSm, bottom: Tokens.spaceSm })
-          }, (routine: PersonalRoutine) => routine.id)
+          }, (routine: PersonalRoutine) => `${routine.id}/${routine.enabled}/${routine.name}/${routine.schedule}`)
         }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.cardColor()).borderRadius(Tokens.radiusCard)
-        if (this.error.length > 0) {
-          Text(this.error).fontSize(Tokens.textCaption).fontColor(this.secondary())
+        if (this.routineError.length > 0) {
+          Text(this.routineError).fontSize(Tokens.textCaption).fontColor(this.secondary())
         }
+        Button(this.zh ? '新建 · 在聊天中告诉 Alma' : 'New · Or just say it in the chat')
+          .width('100%').height(46).fontSize(Tokens.textBody)
+          .fontColor(this.fg()).backgroundColor(this.cardColor())
+          .enabled(this.working.length === 0).onClick(() => { this.openAlma(); })
       }.width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceLg })
-    }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+    }.width('100%').layoutWeight(1).align(Alignment.Top).scrollBar(BarState.Auto)
+  }
+
+  @Builder
+  private routineDetail() {
+    if (this.openRoutine !== undefined) {
+      Column() {
+        RoutineDetailView({
+          routine: this.openRoutine,
+          client: this.client,
+          models: this.models,
+          dark: this.dark(),
+          onUpdate: (routine: PersonalRoutine) => {
+            this.routines = this.routines.map((row: PersonalRoutine) => row.id === routine.id ? routine : row);
+          },
+          onClose: () => {
+            this.showRoutineDetail = false;
+            this.loadRoutines();
+          },
+          onDelete: () => {
+            const id = this.openRoutine?.id;
+            this.showRoutineDetail = false;
+            this.routines = this.routines.filter((row: PersonalRoutine) => row.id !== id);
+          }
+        })
+      }.width('100%').height('100%')
+    }
+  }
+
+  private routineSchedule(routine: PersonalRoutine): string {
+    let when = routine.schedule;
+    if (routine.scheduleType === 'at' && when.length > 0) {
+      const date = new Date(when);
+      if (Number.isFinite(date.getTime())) {
+        when = date.toLocaleString();
+      }
+    }
+    const status = routine.enabled ? '' : (this.zh ? '已暂停' : 'Paused');
+    return [when, status].filter((value: string) => value.length > 0).join(' · ');
   }
 
   @Builder
@@ -381,9 +459,37 @@ export struct PersonalHomeView {
   private avatar(bot: PersonalBot, size: number) {
     Text(AvatarStyle.label(bot.avatar, bot.name))
       .fontSize(size > 40 ? 24 : 17).fontWeight(FontWeight.Medium)
-      .fontColor(this.fg()).textAlign(TextAlign.Center)
+      .fontColor(this.avatarInk(bot.color)).textAlign(TextAlign.Center)
       .width(size).height(size).borderRadius(size / 2)
       .backgroundColor(bot.color.length > 0 ? bot.color : this.avatarColor())
+      // A deeply tinted avatar needs a rim or it melts into a dark page, as
+      // iOS strokes a dark face (BotAvatar.swift:305).
+      .border({
+        width: AvatarStyle.luminance(bot.color) >= 0 && AvatarStyle.luminance(bot.color) < 0.22 ? 1 : 0,
+        color: this.dark() ? '#faf9f657' : 'transparent'
+      })
+  }
+
+  /**
+   * The letter's colour on an avatar: whichever ink the tint contrasts with
+   * more. On a mid-tone like the plum `#735f84` neither extreme is relaxed, so
+   * the further one wins by contrast ratio rather than by a fixed threshold —
+   * the same choice iOS makes when it colours a face's eyes from the body's
+   * luminance (`BotAvatar.swift:309`).
+   */
+  private avatarInk(color: string): string {
+    const lum = AvatarStyle.luminance(color);
+    if (lum < 0) {
+      return this.fg();
+    }
+    // Contrast ratio against near-white (#faf9f6, lum ≈ 0.975) and near-black
+    // (#1f1f23, lum ≈ 0.012), by the WCAG relative-luminance form.
+    const ratioTo = (other: number): number => {
+      const a = Math.max(lum, other);
+      const b = Math.min(lum, other);
+      return (a + 0.05) / (b + 0.05);
+    };
+    return ratioTo(0.975) >= ratioTo(0.012) ? '#faf9f6' : '#1f1f23';
   }
 
   private reload(): void {
@@ -405,10 +511,17 @@ export struct PersonalHomeView {
     client.bots().then((bots: PersonalBot[]) => { this.bots = bots; }).catch((e: Error) => { this.error = e.message; }).then(() => { primaryDone(); });
     client.rooms().then((rooms: BotRoom[]) => { this.rooms = rooms; }).catch((e: Error) => { this.error = e.message; }).then(() => { primaryDone(); });
     client.templates().then((templates: BotTemplate[]) => { this.templates = templates; }).catch(() => { this.templates = []; });
-    client.routines().then((routines: PersonalRoutine[]) => { this.routines = routines; }).catch(() => {});
     client.personal().then((overview: PersonalOverview) => { this.overview = overview; }).catch(() => {}).then(() => { primaryDone(); });
     client.today().then((today: PersonalToday) => { this.today = today; }).catch((e: Error) => { this.error = e.message; });
     client.memories().then((memories: PersonalMemory[]) => { this.memories = memories; }).catch(() => {});
+  }
+
+  private loadRoutines(): void {
+    this.routineError = '';
+    this.client?.routines().then((routines: PersonalRoutine[]) => {
+      this.routines = routines.sort((first: PersonalRoutine, next: PersonalRoutine) =>
+        Number(next.enabled) - Number(first.enabled) || first.name.localeCompare(next.name));
+    }).catch((error: Error) => { this.routineError = error.message; });
   }
 
   private toggleRoutine(routine: PersonalRoutine): void {
@@ -417,13 +530,14 @@ export struct PersonalHomeView {
       return;
     }
     const enabled = !routine.enabled;
+    this.routineError = '';
     this.working = `routine:${routine.id}`;
     client.toggleRoutine(routine.id, enabled).then(() => {
       this.routines = this.routines.map((row: PersonalRoutine) => row.id === routine.id ? row.copyEnabled(enabled) : row);
       this.working = '';
     }).catch((e: Error) => {
       this.working = '';
-      this.error = e.message;
+      this.routineError = e.message;
     });
   }
 

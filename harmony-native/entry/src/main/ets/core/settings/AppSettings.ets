@@ -95,6 +95,8 @@ export class AppSettings {
   darkTheme: string | undefined = undefined;
   lightTheme: string | undefined = undefined;
   favoriteModels: string[] = [];
+  almaEnabled: boolean = true;
+  herdrEnabled: boolean = true;
   hiddenFeatures: string[] = [];
   /** `chat.autoCollapseReasoning` */
   autoCollapseReasoning: boolean = false;
@@ -128,6 +130,8 @@ export class AppSettings {
     out.defaultModel = stringField(chat, 'defaultModel');
     out.theme = AppSettings.themeValue(stringField(general, 'theme'));
     out.language = stringField(general, 'language') ?? 'en';
+    out.herdrEnabled = boolField(general, 'herdrEnabled') ?? true;
+    out.almaEnabled = (boolField(general, 'almaEnabled') ?? true) || !out.herdrEnabled;
     out.darkTheme = stringField(themeConfig, 'darkTheme');
     out.lightTheme = stringField(themeConfig, 'lightTheme');
     out.favoriteModels = stringArrayField(json, 'favoriteModels') ?? [];
@@ -186,6 +190,8 @@ export class AppSettings {
     out.darkTheme = this.darkTheme;
     out.lightTheme = this.lightTheme;
     out.favoriteModels = this.favoriteModels.slice();
+    out.almaEnabled = this.almaEnabled;
+    out.herdrEnabled = this.herdrEnabled;
     out.hiddenFeatures = this.hiddenFeatures.slice();
     out.autoCollapseReasoning = this.autoCollapseReasoning;
     out.projectThreadSort = this.projectThreadSort;

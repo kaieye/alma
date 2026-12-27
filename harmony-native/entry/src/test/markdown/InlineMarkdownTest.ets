@@ -41,6 +41,25 @@ export default function inlineMarkdownTest() {
       expect(link.href).assertEqual('https://x.test/a');
     });
 
+    it('keeps the full destination with parentheses and a Markdown title', 0, () => {
+      const spans = InlineMarkdown.parse('[docs](https://x.test/Section_(API) "Guide")');
+      expect(spans.length).assertEqual(1);
+      expect(spans[0].href).assertEqual('https://x.test/Section_(API)');
+    });
+
+    it('links bare and bracketed web addresses without consuming prose punctuation', 0, () => {
+      const spans = InlineMarkdown.parse('<https://x.test/a> 和 (https://x.test/b)。');
+      expect(spans[0].href).assertEqual('https://x.test/a');
+      expect(spans[1].text).assertEqual(' 和 (');
+      expect(spans[2].href).assertEqual('https://x.test/b');
+      expect(spans[3].text).assertEqual(')。');
+    });
+
+    it('leaves unfinished link destinations and inline code untappable', 0, () => {
+      expect(styles('[docs](https://x.test/Section_(API)')).assertEqual('p');
+      expect(styles('`https://x.test/a`')).assertEqual('c');
+    });
+
     it('leaves an unclosed bold mark as plain text', 0, () => {
       // Streaming: the closing ** may be the next delta; do not flip styles.
       expect(styles('a **b')).assertEqual('p');

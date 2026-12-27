@@ -1,6 +1,9 @@
 import pairingLinkTest from './pairing/PairingLinkTest';
 import relayCryptoTest from './relay/RelayCryptoTest';
 import threadLedgerTest from './ledger/ThreadLedgerTest';
+import messageReplyTest from './chat/MessageReplyTest';
+import sendOutboxTest from './chat/SendOutboxTest';
+import chatTextStreamTest from './chat/ChatTextStreamTest';
 import markdownSplitterTest from './markdown/MarkdownSplitterTest';
 import inlineMarkdownTest from './markdown/InlineMarkdownTest';
 import utf8Test from './markdown/Utf8Test';
@@ -27,6 +30,8 @@ import connectionLogTest from './logging/ConnectionLogTest';
 import appSettingsTest from './settings/AppSettingsTest';
 import base64Test from './images/Base64Test';
 import workspaceModelsTest from './workspace/WorkspaceModelsTest';
+import browserModelsTest from './workspace/BrowserModelsTest';
+import terminalEmulatorTest from './workspace/TerminalEmulatorTest';
 import boardsTest from './boards/BoardsTest';
 import personalTest from './personal/PersonalModelsTest';
 import leadTest from './lead/LeadTest';
@@ -49,6 +54,9 @@ export default function testsuite() {
   pairingLinkTest();
   relayCryptoTest();
   threadLedgerTest();
+  messageReplyTest();
+  sendOutboxTest();
+  chatTextStreamTest();
   markdownSplitterTest();
   inlineMarkdownTest();
   utf8Test();
@@ -75,6 +83,8 @@ export default function testsuite() {
   appSettingsTest();
   base64Test();
   workspaceModelsTest();
+  browserModelsTest();
+  terminalEmulatorTest();
   boardsTest();
   personalTest();
   leadTest();

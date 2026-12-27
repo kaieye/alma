@@ -9,14 +9,16 @@ import {
   GroupableThread,
   WorkspaceRef,
   ThreadGroup,
-  GtdSection,
-  ThreadLabelRef,
-  NestedThread
+  NestedThread,
+  ThreadLabelRef
 } from '../../core/threads/ThreadGrouping';
 import { ChatDays, DayRow } from '../../core/threads/ChatDays';
 import { ChatListSort, ChatListSorts, ThreadsLayout, ThreadsLayouts } from '../../core/threads/ChatSort';
-import { Pairing } from '../pairing/Pairing';
 import { Palette, Tokens } from '../../design/Tokens';
+import { common } from '@kit.AbilityKit';
+import { systemDark } from '../settings/SettingsTheme';
+import { BotRoom, PersonalBot } from '../../core/personal/PersonalModels';
+import { ThreadHomeBots, ThreadHomeFace } from '../../core/threads/ThreadHomeBots';
 
 /**
  * One line of the list as it stands: a day heading, a project or GTD
@@ -35,20 +37,18 @@ export class ListLine {
   tint: string = '';
   /** A project heading (not "No project", not a GTD section). */
   isProject: boolean = false;
-  /** How many chats "Show all" would add. */
-  hidden: number = 0;
   /** The group a "Show all" row reveals. */
   groupKey: string = '';
   /** Indent under a label, at a Lead's depth. */
   depth: number = 0;
-  /** Seconds when the row stands under a day heading (for ChatDays.short). */
+  /** Milliseconds since the epoch, for grouped row timestamps. */
   time: number = 0;
 }
 
 /**
  * The thread list: Recents (chats by day), Projects (a card per project) and
  * GTD (Favorites, statuses, labels), with the layout switch and sort at the
- * top and the Mac switcher on the host's name.
+ * top.
  *
  * Behaviour reference: `ios-native/Alma/Threads/ThreadsView.swift`,
  * `android-native/.../threads/ThreadsView.kt`, `ChatDays.kt`, `ChatSort.kt`,
@@ -57,28 +57,32 @@ export class ListLine {
 @Component
 export struct ThreadListView {
   /** The host's threads, as loaded (active and archived both). */
-  threads: ThreadSummary[] = [];
+  @Prop threads: ThreadSummary[] = [];
   /** The header's Archived toggle: when on, `threads` holds archived rows. */
   showArchivedOnly: boolean = false;
-  workspaces: Workspace[] = [];
-  labels: ThreadLabel[] = [];
+  @Prop workspaces: Workspace[] = [];
+  @Prop labels: ThreadLabel[] = [];
   /** Search results while a query is active. */
-  searchResults: ThreadSummary[] = [];
-  searchQuery: string = '';
+  @Prop searchResults: ThreadSummary[] = [];
+  @Prop searching: boolean = false;
+  @Prop @Watch('queryChanged') searchQuery: string = '';
   /** The open chat's id, so its row stays visible past a fold. */
-  openThreadId: string | undefined = undefined;
-  /** The paired computers, for the switcher; the active one is ticked. */
-  pairings: Pairing[] = [];
-  activePairingId: string | undefined = undefined;
-  hostName: string = '';
-  connLabel: string = '';
-  online: boolean = true;
+  @Prop openThreadId: string | undefined = undefined;
+  @Prop themeMode: string = 'system';
+  @Prop compactTitles: boolean = false;
+  @Prop language: string = 'en';
+  @Prop bots: PersonalBot[] = [];
+  @Prop rooms: BotRoom[] = [];
+  @Prop showBots: boolean = true;
+  @Prop personalFace: boolean = false;
+  @Prop personalThreadId: string = '';
+  @Prop personalSelected: boolean = false;
   /** The host's `ui.projectThreadSort` ("recent" | "manual"). */
-  projectThreadSort: string = 'recent';
+  @Prop projectThreadSort: string = 'recent';
   /** The host's `ui.projectThreadOrder`. */
-  projectThreadOrder: ProjectThreadOrder = new ProjectThreadOrder();
+  @Prop projectThreadOrder: ProjectThreadOrder = new ProjectThreadOrder();
   /** The host's `ui.projectSidebarOrder`. */
-  projectOrder: string[] = [];
+  @Prop projectOrder: string[] = [];
 
   /** Persisted choices, loaded before the first frame (ListPrefs). */
   initialLayout: string = 'recents';
@@ -97,10 +101,9 @@ export struct ThreadListView {
   onGtdSortPicked: ((raw: string) => void) | undefined = undefined;
   onMacSortPicked: ((mode: string) => void) | undefined = undefined;
   onCollapsedChanged: ((ids: string[]) => void) | undefined = undefined;
-  /** Switcher: drive another paired computer, or add one. */
-  onSwitchHost: ((id: string) => void) | undefined = undefined;
-  onAddDevice: (() => void) | undefined = undefined;
   onOpenTrash: (() => void) | undefined = undefined;
+  onOpenArchived: (() => void) | undefined = undefined;
+  onFace: ((face: ThreadHomeFace) => void) | undefined = undefined;
 
   @State private layout: ThreadsLayout = ThreadsLayout.Recents;
   @State private projectsSort: ChatListSort = ChatListSort.Pinned;
@@ -108,35 +111,38 @@ export struct ThreadListView {
   @State private collapsed: string[] = [];
   /** Groups given "Show all" for this look at the list. */
   @State private revealed: string[] = [];
-  @State private query: string = '';
-  private initialized: boolean = false;
+  private scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
     this.layout = ThreadsLayouts.of(this.initialLayout);
     this.projectsSort = ChatListSorts.projects(this.initialProjectsSort, this.projectThreadSort);
     this.gtdSort = ChatListSorts.gtd(this.initialGtdSort);
     this.collapsed = this.initialCollapsed.slice();
-    this.query = this.searchQuery;
-    this.initialized = true;
+  }
+
+  queryChanged(): void {
+    this.scroller.scrollToIndex(0, false);
   }
 
   build() {
     Column() {
-      this.topBar()
-      if (!this.online) {
-        Text('Offline — showing what this phone already has.')
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .width('100%')
-          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: 4 })
-      }
-      List() {
-        ForEach(this.lines(), (line: ListLine) => {
+      List({ scroller: this.scroller }) {
+        if (!this.showArchivedOnly && !this.isSearching() &&
+          (this.personalFace || (this.showBots && ThreadHomeBots.listed(this.bots)))) {
           ListItem() {
-            this.lineView(line)
+            this.faces()
           }
-        }, (line: ListLine) => `${this.layout}|${line.key}`)
+        }
+        ListItemGroup({ header: this.layoutTitles() }) {
+          ForEach(this.lines(), (line: ListLine) => {
+            ListItem() {
+              this.lineView(line)
+            }
+          }, (line: ListLine) => `${this.layout}|${line.key}`)
+        }
       }
+      .sticky(StickyStyle.Header)
+      .scrollBar(BarState.Off)
       .width('100%')
       .layoutWeight(1)
     }
@@ -144,64 +150,99 @@ export struct ThreadListView {
     .layoutWeight(1)
   }
 
-  /** The host's name (opens the Mac switcher), the layout titles, sort. */
+  /** The bot and room faces scroll sideways above the layout titles. */
   @Builder
-  private topBar() {
-    Column({ space: 6 }) {
-      Row({ space: 8 }) {
-        Column({ space: 2 }) {
-          Text(this.pairings.length > 1 ? `${this.hostName} ▾` : this.hostName)
-            .fontSize(Tokens.textTitle)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.fg())
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.connLabel)
-            .fontSize(Tokens.textCaption)
-            .fontColor(this.secondary())
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        .onClick(() => {
-          this.openSwitcher();
-        })
-
-        if (this.layout !== ThreadsLayout.Recents) {
-          Button('Sort')
-            .fontSize(Tokens.textCaption)
-            .height(30)
-            .borderRadius(8)
-            .fontColor(this.secondary())
-            .backgroundColor(Color.Transparent)
-            .onClick(() => {
-              this.openSortMenu();
-            })
-        }
+  private faces() {
+    Scroll() {
+      Row() {
+        ForEach(this.faceItems(), (face: ThreadHomeFace) => {
+          Column({ space: 4 }) {
+            Text(face.mark)
+              .width(46)
+              .height(46)
+              .borderRadius(23)
+              .fontSize(21)
+              .fontWeight(FontWeight.Medium)
+              .textAlign(TextAlign.Center)
+              .fontColor(this.fg())
+              .backgroundColor(face.color || (this.dark() ? Palette.borderDark : Palette.border))
+            Text(face.name)
+              .width('100%')
+              .fontSize(11.5)
+              .fontColor(this.faceSelected(face) ? this.fg() : this.secondary())
+              .fontWeight(this.faceSelected(face) ? FontWeight.Medium : FontWeight.Normal)
+              .maxLines(1)
+              .textAlign(TextAlign.Center)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width(66)
+          .accessibilityGroup(true)
+          .accessibilityText(this.faceSelected(face) ? `${face.name}, selected` : face.name)
+          .onClick(() => this.onFace?.(face))
+        }, (face: ThreadHomeFace) => face.key)
       }
-      .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm })
+      .padding({ left: 10, right: 12, bottom: 8 })
+    }
+    .width('100%')
+    .height(76)
+    .scrollable(ScrollDirection.Horizontal)
+    .scrollBar(BarState.Off)
+  }
 
-      // Recents / Projects / GTD as the list's titles.
-      Row({ space: 16 }) {
+  private isSearching(): boolean {
+    return this.searchQuery.trim().length > 0;
+  }
+
+  private faceItems(): ThreadHomeFace[] {
+    const activity = new Map<string, number>();
+    for (const thread of this.threads) {
+      const time = ChatDays.isoToMs(thread.updatedAt);
+      if (time !== undefined) {
+        activity.set(thread.id, time);
+      }
+    }
+    return ThreadHomeBots.faces(this.bots, this.rooms, activity, this.personalFace,
+      this.showBots && ThreadHomeBots.listed(this.bots));
+  }
+
+  private faceSelected(face: ThreadHomeFace): boolean {
+    return face.personal ? this.personalSelected : face.threadId.length > 0 && face.threadId === this.openThreadId;
+  }
+
+  @Builder
+  private layoutTitles() {
+    if (!this.showArchivedOnly) {
+      Row({ space: 12 }) {
         ForEach(ThreadsLayouts.all(), (item: ThreadsLayout) => {
           Text(ThreadsLayouts.label(item))
-            .fontSize(17)
+            .fontSize(this.compactTitles ? 19 : 23)
             .fontWeight(FontWeight.Bold)
             .fontColor(item === this.layout ? this.fg() : this.secondary())
-            .padding({ top: 4, bottom: 4 })
+            .padding({ top: 8, bottom: 8 })
+            .accessibilityText(item === this.layout ? `${ThreadsLayouts.label(item)}, selected` : ThreadsLayouts.label(item))
             .onClick(() => {
               if (item !== this.layout) {
                 this.layout = item;
+                this.scroller.scrollToIndex(0, false);
                 this.onLayoutPicked?.(ThreadsLayouts.key(item));
               }
             })
         }, (item: ThreadsLayout) => `${item}`)
         Blank()
+        if (this.layout !== ThreadsLayout.Recents) {
+          Button('Sort')
+            .fontSize(Tokens.textCaption)
+            .height(32)
+            .padding({ left: 5, right: 5 })
+            .fontColor(this.secondary())
+            .backgroundColor(Color.Transparent)
+            .onClick(() => this.openSortMenu())
+        }
       }
       .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: 4 })
+      .padding({ left: 20, right: 12, bottom: 4 })
+      .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
     }
-    .width('100%')
   }
 
   /** One row, picked by what the line is. */
@@ -223,23 +264,29 @@ export struct ThreadListView {
             this.toggleCollapsed(line.groupKey);
           }
         })
-    } else if (line.kind === 'foot') {
+    } else if (line.kind === 'foot' || line.kind === 'empty') {
       Text(line.title)
         .fontSize(Tokens.textBody)
         .fontColor(this.secondary())
         .width('100%')
         .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 14, bottom: 14 })
         .onClick(() => {
-          this.onOpenTrash?.();
+          if (line.key === '#archive') {
+            this.onOpenArchived?.();
+          } else if (line.key === '#trash') {
+            this.onOpenTrash?.();
+          }
         })
     } else if (line.kind === 'more') {
-      Text(`Show all (${line.hidden} more)`)
+      Text(line.title)
         .fontSize(Tokens.textCaption)
         .fontColor(this.secondary())
         .width('100%')
         .padding({ left: Tokens.spaceMd + 12, right: Tokens.spaceMd, top: 8, bottom: 8 })
         .onClick(() => {
-          this.revealed = this.revealed.concat([line.groupKey]);
+          this.revealed = this.isRevealed(line.groupKey)
+            ? this.revealed.filter((key: string) => key !== line.groupKey)
+            : this.revealed.concat([line.groupKey]);
         })
     } else if (line.thread !== undefined) {
       this.threadRow(line)
@@ -255,12 +302,6 @@ export struct ThreadListView {
           .fontColor(this.fg())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.subtitleOf(line.thread).length > 0) {
-          Text(this.subtitleOf(line.thread))
-            .fontSize(Tokens.textCaption)
-            .fontColor(this.secondary())
-            .maxLines(1)
-        }
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
@@ -274,9 +315,10 @@ export struct ThreadListView {
 
       Button(this.isFavoriteOf(line) ? '★' : '☆')
         .fontSize(18)
-        .width(36)
-        .height(36)
-        .borderRadius(18)
+        .width(40)
+        .height(40)
+        .padding(0)
+        .borderRadius(20)
         .fontColor(this.isFavoriteOf(line) ? '#d19a66' : this.secondary())
         .backgroundColor(Color.Transparent)
         .onClick(() => {
@@ -287,7 +329,10 @@ export struct ThreadListView {
         })
     }
     .width('100%')
-    .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: 10, bottom: 10 })
+    .padding({ left: 20, right: Tokens.spaceSm, top: 2, bottom: 2 })
+    .backgroundColor(this.idOf(line) === this.openThreadId
+      ? (this.dark() ? Palette.borderDark : Palette.border) : Color.Transparent)
+    .accessibilityDescription(this.idOf(line) === this.openThreadId ? 'Selected' : '')
     .onClick(() => {
       this.onOpen?.(this.idOf(line));
     })
@@ -306,39 +351,6 @@ export struct ThreadListView {
 
   private isFavoriteOf(line: ListLine): boolean {
     return line.thread !== undefined && line.thread.isFavorited;
-  }
-
-  /** The Mac switcher: every paired host (ticked), then Add a Device. */
-  private openSwitcher(): void {
-    const sheets: SheetInfo[] = [];
-    for (const p of this.pairings) {
-      const active = p.id === this.activePairingId;
-      sheets.push({
-        title: `${active ? '✓ ' : ''}${p.title()}`,
-        action: () => {
-          if (!active) {
-            this.onSwitchHost?.(p.id);
-          }
-        }
-      });
-    }
-    sheets.push({
-      title: 'Add a Device',
-      action: () => {
-        this.onAddDevice?.();
-      }
-    });
-    this.getUIContext().showActionSheet({
-      title: 'Computers',
-      message: this.pairings.length > 0 ? 'Choose the computer to drive' : 'No computer paired yet',
-      autoCancel: true,
-      confirm: {
-        value: 'Cancel',
-        action: () => {
-        }
-      },
-      sheets: sheets
-    });
   }
 
   /** "Sort Chats" for the layout on screen. */
@@ -412,35 +424,26 @@ export struct ThreadListView {
   }
 
   private isCollapsed(key: string): boolean {
-    return this.collapsed.indexOf(key) >= 0;
+    return !this.isSearching() && this.collapsed.indexOf(key) >= 0;
   }
 
   private isRevealed(key: string): boolean {
-    return this.revealed.indexOf(key) >= 0;
+    return this.isSearching() || this.revealed.indexOf(key) >= 0;
   }
 
-  /** The chats the list shows: search results, or the active ones. */
+  /** Search also finds archived chats and chats normally reached from faces. */
   private shownThreads(): ThreadSummary[] {
-    const q = this.query.trim();
-    if (q.length > 0) {
-      const out: ThreadSummary[] = [];
-      for (const t of this.searchResults) {
-        if (this.showArchivedOnly ? t.isArchived() : !t.isArchived()) {
-          out.push(t);
-        }
-      }
-      return out;
-    }
+    const search = this.isSearching();
+    const rows = search ? this.searchResults : this.threads;
     if (this.showArchivedOnly) {
-      return this.threads;
+      return rows.filter((t: ThreadSummary) => t.isArchived());
     }
-    const out: ThreadSummary[] = [];
-    for (const t of this.threads) {
-      if (!t.isArchived()) {
-        out.push(t);
-      }
+    if (search) {
+      return rows;
     }
-    return out;
+    const cards = ThreadHomeBots.cardIds(this.bots, this.rooms);
+    return rows.filter((t: ThreadSummary) => (this.layout === ThreadsLayout.Gtd || !t.isArchived())
+      && (!this.personalFace || t.id !== this.personalThreadId) && !cards.has(t.id));
   }
 
   /**
@@ -454,14 +457,31 @@ export struct ThreadListView {
       rows.push(ThreadListView.groupable(t));
     }
     const out: ListLine[] = [];
-    if (this.layout === ThreadsLayout.Gtd) {
+    if (rows.length === 0) {
+      const empty = new ListLine();
+      empty.kind = 'empty';
+      empty.key = '#empty';
+      empty.title = this.isSearching() ? (this.searching ? 'Searching…' : 'No matching chats.') :
+        (this.showArchivedOnly ? 'No archived chats.' : 'No conversations yet.');
+      out.push(empty);
+    } else if (this.showArchivedOnly) {
+      this.dayLines(rows, out);
+    } else if (this.layout === ThreadsLayout.Gtd) {
       this.gtdLines(rows, out);
     } else if (this.layout === ThreadsLayout.Projects) {
       this.projectLines(rows, out);
     } else {
       this.dayLines(rows, out);
     }
-    if (this.query.trim().length === 0) {
+    if (!this.showArchivedOnly && !this.isSearching()) {
+      const archived = this.threads.filter((t: ThreadSummary) => t.isArchived()).length;
+      if (archived > 0) {
+        const link = new ListLine();
+        link.kind = 'foot';
+        link.key = '#archive';
+        link.title = `Archived (${archived})`;
+        out.push(link);
+      }
       const trash = new ListLine();
       trash.kind = 'foot';
       trash.key = '#trash';
@@ -473,12 +493,16 @@ export struct ThreadListView {
 
   /** Recents: chats grouped by calendar day, newest day first. */
   private dayLines(rows: GroupableThread[], out: ListLine[]): void {
+    const byId = new Map<string, GroupableThread>();
+    for (const row of rows) {
+      byId.set(row.id, row);
+    }
     const newestFirst = rows.slice().sort((a: GroupableThread, b: GroupableThread) =>
       ThreadGrouping.compareDesc(a.updatedAt, b.updatedAt));
     const nested = ThreadGrouping.nested(newestFirst);
     const dayRows: DayRow[] = [];
     for (const n of nested) {
-      const ms = ChatDays.isoToMs(n.thread.updatedAt);
+      const ms = ChatDays.isoToMs(n.thread.updatedAt) ?? ChatDays.isoToMs(n.thread.createdAt);
       const row = DayRow.chat(n.thread.id, ms !== undefined ? ms : 0, n.depth);
       dayRows.push(row);
     }
@@ -495,12 +519,7 @@ export struct ThreadListView {
         line.key = r.id;
         line.time = r.time;
         line.depth = r.depth;
-        for (const t of rows) {
-          if (t.id === r.id) {
-            line.thread = t;
-            break;
-          }
-        }
+        line.thread = byId.get(r.id);
         if (line.thread !== undefined) {
           out.push(line);
         }
@@ -518,9 +537,13 @@ export struct ThreadListView {
     }
     const groups = ThreadGrouping.groups(rows, refs, this.projectOrder, threadOrder,
       this.projectThreadSort, this.projectsSort);
+    if (!groups.some((g: ThreadGroup) => g.isProject())) {
+      this.dayLines(rows, out);
+      return;
+    }
     for (const g of groups) {
       const key = g.id;
-      const folded = this.isCollapsed(key);
+      const folded = this.isCollapsed(key) && !g.threads.some((t: GroupableThread) => t.id === this.openThreadId);
       const head = new ListLine();
       head.kind = 'group';
       head.key = `#g${key}`;
@@ -532,31 +555,7 @@ export struct ThreadListView {
       if (folded) {
         continue;
       }
-      const result = ThreadGrouping.folded(g.threads, this.isRevealed(key), this.openThreadId, ThreadGrouping.RECENT_LIMIT);
-      const shownIds: string[] = [];
-      for (const t of result.shown) {
-        shownIds.push(t.id);
-      }
-      const nested = ThreadGrouping.nested(result.shown);
-      for (const n of nested) {
-        const line = new ListLine();
-        line.kind = 'thread';
-        line.key = `${key}|${n.thread.id}`;
-        line.thread = n.thread;
-        line.depth = n.depth;
-        const ms = ChatDays.isoToMs(n.thread.updatedAt);
-        line.time = ms !== undefined ? ms : 0;
-        out.push(line);
-      }
-      if (result.hidden !== undefined && result.hidden > 0) {
-        const more = new ListLine();
-        more.kind = 'more';
-        more.key = `#more${key}`;
-        more.title = `Show all (${result.hidden} more)`;
-        more.hidden = result.hidden;
-        more.groupKey = key;
-        out.push(more);
-      }
+      this.appendGroup(g.threads, key, ThreadGrouping.RECENT_LIMIT, out);
     }
   }
 
@@ -574,7 +573,7 @@ export struct ThreadListView {
     const sections = ThreadGrouping.gtdSections(rows, labels, this.gtdSort);
     for (const sec of sections) {
       const key = `gtd:${sec.id}`;
-      const folded = this.isCollapsed(key);
+      const folded = this.isCollapsed(key) && !sec.threads.some((t: GroupableThread) => t.id === this.openThreadId);
       const head = new ListLine();
       head.kind = 'group';
       head.key = `#g${key}`;
@@ -586,27 +585,34 @@ export struct ThreadListView {
       if (folded) {
         continue;
       }
-      const result = ThreadGrouping.folded(sec.threads, this.isRevealed(key), this.openThreadId, ThreadGrouping.GTD_LIMIT);
-      const nested = ThreadGrouping.nested(result.shown);
-      for (const n of nested) {
+      this.appendGroup(sec.threads, key, ThreadGrouping.GTD_LIMIT, out);
+    }
+  }
+
+  private appendGroup(rows: GroupableThread[], key: string, limit: number, out: ListLine[]): void {
+    const nested = ThreadGrouping.nested(rows);
+    const revealed = this.isRevealed(key);
+    const result = ThreadGrouping.folded(nested.map((n: NestedThread) => n.thread), revealed, this.openThreadId, limit);
+    const shown = new Set<string>(result.shown.map((thread: GroupableThread) => thread.id));
+    for (const n of nested) {
+      if (shown.has(n.thread.id)) {
         const line = new ListLine();
         line.kind = 'thread';
         line.key = `${key}|${n.thread.id}`;
+        line.groupKey = key;
         line.thread = n.thread;
         line.depth = n.depth;
-        const ms = ChatDays.isoToMs(n.thread.updatedAt);
-        line.time = ms !== undefined ? ms : 0;
+        line.time = ChatDays.isoToMs(n.thread.updatedAt) ?? 0;
         out.push(line);
       }
-      if (result.hidden !== undefined && result.hidden > 0) {
-        const more = new ListLine();
-        more.kind = 'more';
-        more.key = `#more${key}`;
-        more.title = `Show all (${result.hidden} more)`;
-        more.hidden = result.hidden;
-        more.groupKey = key;
-        out.push(more);
-      }
+    }
+    if (!this.isSearching() && result.hidden !== undefined && result.hidden > 0) {
+      const more = new ListLine();
+      more.kind = 'more';
+      more.key = `#more${key}`;
+      more.title = revealed ? 'Show less' : `Show all (${result.hidden} more)`;
+      more.groupKey = key;
+      out.push(more);
     }
   }
 
@@ -655,20 +661,6 @@ export struct ThreadListView {
     return trimmed;
   }
 
-  private subtitleOf(row: GroupableThread | undefined): string {
-    if (row === undefined) {
-      return '';
-    }
-    const t = this.findThread(row.id);
-    if (t === undefined) {
-      return '';
-    }
-    if (t.isGenerating) {
-      return 'Working…';
-    }
-    return '';
-  }
-
   /** The row's tail: hour/day under a day list, the hour in a card. */
   private tailOf(line: ListLine): string {
     const t = line.thread;
@@ -678,20 +670,21 @@ export struct ThreadListView {
     if (t.isGenerating) {
       return 'Working…';
     }
-    if (line.kind !== 'thread') {
+    if (this.isSearching()) {
+      return ThreadGrouping.project(t, ThreadListView.refs(this.workspaces))?.displayName() ?? '';
+    }
+    if (line.groupKey.length === 0) {
       return '';
     }
     const ms = line.time > 0 ? line.time : ChatDays.isoToMs(t.updatedAt);
     if (ms === undefined) {
       return '';
     }
-    // Only rows under a day heading get ChatDays.short: the day is the
-    // heading in Recents; a card row says its hour (or day).
-    return ChatDays.short(ms, Date.now());
+    return ChatDays.short(ms, Date.now(), undefined, this.language);
   }
 
   private dayTitle(start: number, now: number): string {
-    return ChatDays.title(start, now);
+    return ChatDays.title(start, now, undefined, this.language);
   }
 
   private findThread(id: string): ThreadSummary | undefined {
@@ -718,9 +711,6 @@ export struct ThreadListView {
 
   private dark(): boolean {
     const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return false;
-    }
-    return context.resourceManager.getConfigurationSync().colorMode === 0;
+    return this.themeMode === 'dark' || (this.themeMode !== 'light' && systemDark(context as common.Context | undefined));
   }
 }

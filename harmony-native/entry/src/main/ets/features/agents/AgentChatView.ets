@@ -1,20 +1,23 @@
-import { HerdrClient } from '../../core/networking/HerdrClient';
+import { HerdrClient, HerdrEvent } from '../../core/networking/HerdrClient';
 import {
   AgentChatItem,
   AgentChatKind,
   AgentStatus,
   AgentStatuses,
   HerdrChatAnswer,
-  HerdrChatPage,
-  HerdrSnapshot
+  HerdrSnapshot,
+  Wire
 } from '../../core/herdr/HerdrModels';
-import { BoardContextFold, ChatPageMerge } from '../../core/herdr/HerdrModel';
+import { BoardContextFold } from '../../core/herdr/HerdrModel';
+import { ChatFollow, ChatLoad, PaneChatFeed } from '../../core/herdr/PaneFeeds';
 import { TerminalPaneView } from './TerminalPaneView';
 import { Palette, Tokens } from '../../design/Tokens';
 
+const CHAT_READ_ERROR = 'Could not load the chat.';
+
 /**
  * One herdr agent's chat: the pane's conversation read from
- * `/api/herdr/chat?pane=…&limit=…`, a composer that sends a prompt
+ * `/api/herdr/chat` and followed over `/ws/herdr/chat`, a composer that sends a prompt
  * (`agent.prompt` over `/api/herdr/rpc`, with the paste fallback the clients
  * use), and a Stop button (`pane.send_keys` Esc).
  *
@@ -29,7 +32,7 @@ export struct AgentChatView {
   herdr: HerdrClient | undefined = undefined;
   onBack: (() => void) | undefined = undefined;
 
-  @State private items: AgentChatItem[] = [];
+  @State private rows: AgentChatRow[] = [];
   @State private draft: string = '';
   @State private loading: boolean = true;
   @State private error: string = '';
@@ -38,160 +41,299 @@ export struct AgentChatView {
   @State private status: string = 'idle';
   @State private title: string = '';
   @State private hasMore: boolean = false;
-  @State private pageStart: number = 0;
-  @State private pageEnd: number = 0;
   /** The error code of an answer with no page (`no_agent_session`, ...). */
   @State private unavailable: string = '';
   /** Whether the pane's terminal screen is shown instead of its chat. */
   @State private showTerminal: boolean = false;
-  private unsubscribe: (() => void) | undefined = undefined;
-  private refreshTimer: number = -1;
+  private feed: PaneChatFeed = new PaneChatFeed();
+  private renderedItems: AgentChatItem[] | undefined = undefined;
+  private rowByID: Map<string, AgentChatRow> = new Map<string, AgentChatRow>();
+  private active: boolean = false;
+  private epoch: number = 0;
+  private readEpoch: number = 0;
+  private observedSession: string = '';
+  private unsubscribeSnapshot: (() => void) | undefined = undefined;
+  private unsubscribeEvents: (() => void) | undefined = undefined;
+  private closeStream: (() => void) | undefined = undefined;
+  private retryTimer: number = -1;
+  private silenceTimer: number = -1;
+  private retryMs: number = 1000;
+  private replaceRetryMs: number = 0;
+  private sawTick: boolean = false;
   private loadingOlder: boolean = false;
-  private refreshing: boolean = false;
+  private loadingLatest: boolean = false;
 
   aboutToAppear(): void {
-    this.unsubscribe = this.herdr?.onSnapshot((snap: HerdrSnapshot) => {
-      this.onSnapshot(snap);
-    });
-    this.loadLatest();
-    this.scheduleRefresh();
-  }
-
-  /** Polls for new items every couple of seconds while the chat is open (the
-   *  `/ws/herdr/chat` stream is not ported yet; a `since=` read is cheap). */
-  private scheduleRefresh(): void {
-    if (this.refreshTimer !== -1) {
-      clearTimeout(this.refreshTimer);
+    this.active = true;
+    const client = this.herdr;
+    if (client !== undefined && !client.isClosed()) {
+      this.unsubscribeSnapshot = client.onSnapshot((snap: HerdrSnapshot) => this.onSnapshot(snap));
+      this.unsubscribeEvents = client.onEvent((event: HerdrEvent) => {
+        if (event.type === 'disposed') {
+          this.detach();
+        }
+      });
+      this.onPaneChanged();
     }
-    this.refreshTimer = setTimeout(() => {
-      this.refreshTimer = -1;
-      this.refresh();
-      this.scheduleRefresh();
-    }, 2500);
   }
 
   aboutToDisappear(): void {
-    this.unsubscribe?.();
-    this.unsubscribe = undefined;
-    if (this.refreshTimer !== -1) {
-      clearTimeout(this.refreshTimer);
-      this.refreshTimer = -1;
-    }
+    this.detach();
   }
 
-  /** Another pane was opened in the same view. */
+  private detach(): void {
+    this.active = false;
+    this.epoch += 1;
+    this.unsubscribeSnapshot?.();
+    this.unsubscribeSnapshot = undefined;
+    this.unsubscribeEvents?.();
+    this.unsubscribeEvents = undefined;
+    this.pauseChat();
+  }
+
   onPaneChanged(): void {
-    this.items = [];
+    if (!this.active) {
+      return;
+    }
+    this.epoch += 1;
+    this.pauseChat();
+    this.feed = new PaneChatFeed();
+    this.publishChat();
+    this.observedSession = '';
+    this.title = '';
+    this.status = 'idle';
+    this.draft = '';
+    this.sending = false;
+    this.stopping = false;
     this.loading = true;
     this.unavailable = '';
     this.error = '';
-    this.pageStart = 0;
-    this.pageEnd = 0;
+    this.retryMs = 1000;
+    this.replaceRetryMs = 0;
+    const snap = this.herdr?.snapshot;
+    if (snap !== undefined) {
+      this.onSnapshot(snap);
+    }
     this.loadLatest();
   }
 
-  /** Reads the pane's title and status from the live snapshot. */
+  private current(epoch: number, client: HerdrClient, paneID: string): boolean {
+    return this.active && epoch === this.epoch && client === this.herdr && !client.isClosed() && paneID === this.paneID;
+  }
+
+  private pauseChat(): void {
+    this.readEpoch += 1;
+    this.loadingLatest = false;
+    this.loadingOlder = false;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = -1;
+    this.stopFollowing();
+  }
+
+  private stopFollowing(): void {
+    clearTimeout(this.silenceTimer);
+    this.silenceTimer = -1;
+    this.closeStream?.();
+    this.closeStream = undefined;
+  }
+
   private onSnapshot(snap: HerdrSnapshot): void {
     const pane = snap.pane(this.paneID);
     if (pane === undefined) {
       return;
     }
     this.title = snap.name(pane);
+    const changed = this.status !== pane.agentStatus;
     this.status = pane.agentStatus;
-    this.refresh();
-  }
-
-  /** Reads the latest page of the pane's chat. */
-  private loadLatest(): void {
-    const client = this.herdr;
-    const paneID = this.paneID;
-    if (client === undefined || paneID.length === 0) {
-      this.loading = false;
-      return;
-    }
-    client.chat(paneID, 60)
-      .then((answer: HerdrChatAnswer) => {
-        if (this.paneID !== paneID) {
-          return;
-        }
-        this.loading = false;
-        this.unavailable = answer.errorCode;
-        if (answer.page !== undefined) {
-          const page: HerdrChatPage = answer.page;
-          this.items = ChatPageMerge.replace(page.items);
-          this.pageStart = page.start;
-          this.pageEnd = page.end;
-          this.hasMore = page.start > 0;
-          this.error = '';
-        }
-      })
-      .catch(() => {
-        if (this.paneID !== paneID) {
-          return;
-        }
-        this.loading = false;
-        this.error = 'Could not load the chat.';
-      });
-  }
-
-  /** Polls for what came after `pageEnd` while the view is open; a cheap
-   *  `since=` read (the live chat stream is not ported yet). A pane with no
-   *  transcript yet is re-read whole, so the first message shows. */
-  private refresh(): void {
-    const client = this.herdr;
-    const paneID = this.paneID;
-    if (client === undefined || paneID.length === 0 || this.loadingOlder || this.refreshing) {
-      return;
-    }
-    if (this.pageEnd <= 0) {
-      if (this.items.length === 0) {
-        this.loadLatest();
+    if (pane.sessionID.length > 0 && pane.sessionID !== this.observedSession) {
+      const was = this.observedSession;
+      this.observedSession = pane.sessionID;
+      const held = this.feed.sessionID;
+      if ((was.length > 0 || held.length > 0) && held !== pane.sessionID && !held.startsWith(pane.sessionID + '~')) {
+        this.restartHistory();
+        return;
       }
-      return;
+      this.nudge();
+    } else if (changed) {
+      this.nudge();
     }
-    this.refreshing = true;
-    client.chatSince(paneID, this.pageEnd)
-      .then((answer: HerdrChatAnswer) => {
-        this.refreshing = false;
-        if (this.paneID !== paneID || answer.page === undefined) {
-          return;
-        }
-        const page: HerdrChatPage = answer.page;
-        if (page.items.length > 0) {
-          this.items = ChatPageMerge.upsert(this.items, page.items);
-          this.pageEnd = Math.max(this.pageEnd, page.end);
-        }
-      })
-      .catch(() => {
-        this.refreshing = false;
-      });
   }
 
-  /** Loads the page before `pageStart` and prepends it. */
+  private restartHistory(delay: number = 0): void {
+    this.stopFollowing();
+    this.feed.restart();
+    this.loadingLatest = false;
+    this.scheduleLatest(delay);
+  }
+
+  private nudge(): void {
+    if (this.closeStream === undefined && this.retryTimer !== -1) {
+      this.scheduleLatest(400);
+    }
+  }
+
+  private scheduleLatest(ms: number): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = -1;
+    if (!this.active || this.showTerminal || this.herdr?.isClosed() !== false) {
+      return;
+    }
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = -1;
+      this.loadLatest();
+    }, ms);
+  }
+
+  private retryLatest(): void {
+    this.scheduleLatest(this.retryMs);
+    this.retryMs = Math.min(this.retryMs * 2, 5000);
+  }
+
+  /** Reload before redialing: fill a gap with `since`, or read a whole page
+   *  after a rewind/session change. No REST read competes with a live socket. */
+  private async loadLatest(): Promise<void> {
+    const client = this.herdr;
+    const paneID = this.paneID;
+    const epoch = this.epoch;
+    if (client === undefined || !this.current(epoch, client, paneID) || paneID.length === 0 ||
+      this.showTerminal || this.loadingLatest || this.closeStream !== undefined) {
+      return;
+    }
+    const generation = this.feed.generation;
+    const readEpoch = this.readEpoch;
+    const since = this.feed.since();
+    this.loadingLatest = true;
+    let answer: HerdrChatAnswer;
+    try {
+      answer = since === undefined ? await client.chat(paneID) : await client.chatSince(paneID, since);
+    } catch (_) {
+      answer = new HerdrChatAnswer();
+    }
+    if (!this.current(epoch, client, paneID) || readEpoch !== this.readEpoch || generation !== this.feed.generation) {
+      return;
+    }
+    this.loadingLatest = false;
+    const result = this.feed.take(answer, since, Date.now());
+    if (result === ChatLoad.Replace) {
+      this.loadLatest();
+      return;
+    }
+    this.loading = false;
+    this.publishChat();
+    if (result !== ChatLoad.Retry && this.error === CHAT_READ_ERROR) {
+      this.error = '';
+    }
+    if (result === ChatLoad.Ready) {
+      this.unavailable = '';
+      this.follow(client, paneID, epoch);
+    } else if (result === ChatLoad.Unavailable) {
+      this.unavailable = answer.errorCode;
+      this.scheduleLatest(this.status === 'working' ? 2000 : 2500);
+    } else {
+      if (this.feed.items.length === 0) {
+        this.error = CHAT_READ_ERROR;
+      }
+      this.retryLatest();
+    }
+  }
+
+  private follow(client: HerdrClient, paneID: string, epoch: number): void {
+    this.sawTick = false;
+    const started = Date.now();
+    this.closeStream = client.followChat(paneID, this.feed.end, (text: string) => {
+      if (!this.current(epoch, client, paneID)) {
+        return;
+      }
+      const event = Wire.parseObject(text);
+      if (event === undefined) {
+        return;
+      }
+      if (Wire.str(event, 'type') === 'tick') {
+        this.sawTick = true;
+      }
+      if (Date.now() - started >= 2000) {
+        this.replaceRetryMs = 0;
+      }
+      const result = this.feed.follow(event);
+      if (result === ChatFollow.Replace) {
+        const delay = this.replaceRetryMs;
+        this.replaceRetryMs = Math.min(5000, Math.max(250, delay * 2));
+        this.restartHistory(delay);
+      } else if (result === ChatFollow.CatchUp) {
+        this.stopFollowing();
+        this.retryLatest();
+      } else {
+        this.retryMs = 1000;
+        this.watchSilence();
+        this.publishChat();
+      }
+    }, () => {
+      if (this.current(epoch, client, paneID)) {
+        this.stopFollowing();
+        this.retryLatest();
+      }
+    });
+    if (this.closeStream === undefined) {
+      this.retryLatest();
+      return;
+    }
+    this.watchSilence();
+  }
+
+  private watchSilence(): void {
+    clearTimeout(this.silenceTimer);
+    this.silenceTimer = setTimeout(() => {
+      this.stopFollowing();
+      this.retryLatest();
+    }, this.sawTick ? 30000 : 90000);
+  }
+
+  private publishChat(): void {
+    this.hasMore = this.feed.start > 0;
+    if (this.renderedItems === this.feed.items) {
+      return;
+    }
+    this.renderedItems = this.feed.items;
+    const byID = new Map<string, AgentChatRow>();
+    const rows: AgentChatRow[] = [];
+    for (const item of this.feed.items) {
+      const row = this.rowByID.get(item.id) ?? new AgentChatRow(item);
+      if (row.item !== item) {
+        row.item = item;
+      }
+      byID.set(item.id, row);
+      rows.push(row);
+    }
+    this.rowByID = byID;
+    this.rows = rows;
+  }
+
+  /** Loads the page before the first held row without replacing live rows. */
   private loadOlder(): void {
     const client = this.herdr;
     const paneID = this.paneID;
-    if (client === undefined || paneID.length === 0 || this.loadingOlder || this.pageStart <= 0) {
+    const epoch = this.epoch;
+    if (client === undefined || !this.current(epoch, client, paneID) ||
+      this.loadingOlder || this.feed.start <= 0) {
       return;
     }
+    const generation = this.feed.generation;
+    const readEpoch = this.readEpoch;
     this.loadingOlder = true;
-    client.chat(paneID, 60, this.pageStart)
+    client.chat(paneID, 60, this.feed.start)
       .then((answer: HerdrChatAnswer) => {
-        this.loadingOlder = false;
-        if (this.paneID !== paneID || answer.page === undefined) {
+        if (!this.current(epoch, client, paneID) || readEpoch !== this.readEpoch) {
           return;
         }
-        const page: HerdrChatPage = answer.page;
-        this.items = ChatPageMerge.prepend(page.items, this.items);
-        if (page.start < this.pageStart) {
-          this.pageStart = page.start;
-        } else {
-          this.pageStart = 0;
+        this.loadingOlder = false;
+        if (this.feed.prepend(answer, generation)) {
+          this.publishChat();
         }
-        this.hasMore = this.pageStart > 0;
       })
       .catch(() => {
-        this.loadingOlder = false;
+        if (this.current(epoch, client, paneID) && readEpoch === this.readEpoch) {
+          this.loadingOlder = false;
+        }
       });
   }
 
@@ -209,7 +351,7 @@ export struct AgentChatView {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
-      } else if (this.error.length > 0 && this.items.length === 0) {
+      } else if (this.error.length > 0 && this.rows.length === 0) {
         Column({ space: 8 }) {
           Text(this.error)
             .fontSize(Tokens.textBody)
@@ -218,7 +360,7 @@ export struct AgentChatView {
         .width('100%')
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
-      } else if (this.items.length === 0) {
+      } else if (this.rows.length === 0) {
         Column({ space: 8 }) {
           Text(this.unavailable.length > 0 ? 'No conversation yet' : 'No messages yet')
             .fontSize(Tokens.textBody)
@@ -247,11 +389,11 @@ export struct AgentChatView {
               })
             }
           }
-          ForEach(this.items, (item: AgentChatItem) => {
+          ForEach(this.rows, (row: AgentChatRow) => {
             ListItem() {
-              this.bubble(item)
+              AgentChatBubble({ row: row, dark: this.dark() })
             }
-          }, (item: AgentChatItem) => item.id)
+          }, (row: AgentChatRow) => row.id)
         }
         .width('100%')
         .layoutWeight(1)
@@ -303,6 +445,11 @@ export struct AgentChatView {
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           this.showTerminal = !this.showTerminal;
+          if (this.showTerminal) {
+            this.pauseChat();
+          } else {
+            this.loadLatest();
+          }
         })
       if (this.showStop()) {
         Button(this.stopping ? 'Stopping…' : 'Stop')
@@ -332,65 +479,6 @@ export struct AgentChatView {
 
   private showStop(): boolean {
     return this.status === 'working' || this.status === 'blocked';
-  }
-
-  /** One bubble: the person's words right-aligned, the agent's left. */
-  @Builder
-  private bubble(item: AgentChatItem) {
-    Column({ space: 2 }) {
-      if (item.kind === AgentChatKind.User) {
-        Text(this.userText(item.text))
-          .fontSize(Tokens.textBody)
-          .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
-          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-          .borderRadius(Tokens.radiusCard)
-          .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-          .width('100%')
-      } else if (item.kind === AgentChatKind.Tool) {
-        Text(this.toolText(item))
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .width('100%')
-      } else if (item.kind === AgentChatKind.Notice) {
-        Text(item.text)
-          .fontSize(Tokens.textCaption)
-          .fontColor(this.secondary())
-          .width('100%')
-      } else {
-        Column({ space: 2 }) {
-          if (item.kind === AgentChatKind.Thinking) {
-            Text('Thinking')
-              .fontSize(Tokens.textCaption)
-              .fontColor(this.secondary())
-              .width('100%')
-          }
-          Text(item.text)
-            .fontSize(Tokens.textBody)
-            .fontColor(this.fg())
-            .width('100%')
-        }
-        .alignItems(HorizontalAlign.Start)
-        .width('100%')
-      }
-    }
-    .alignItems(item.kind === AgentChatKind.User ? HorizontalAlign.End : HorizontalAlign.Start)
-    .width('100%')
-    .padding({ top: 6, bottom: 6 })
-  }
-
-  /** The words before the `[Board context]` marker, as `docs/board.md` says. */
-  private userText(text: string): string {
-    return BoardContextFold.shown(text);
-  }
-
-  private toolText(item: AgentChatItem): string {
-    const tool = item.tool;
-    if (tool === undefined) {
-      return item.text;
-    }
-    const summary = tool.summary.length > 0 ? ` — ${tool.summary}` : '';
-    const done = tool.done ? '' : ' …';
-    return `${tool.name}${summary}${done}`;
   }
 
   @Builder
@@ -439,19 +527,27 @@ export struct AgentChatView {
   private send(): void {
     const client = this.herdr;
     const paneID = this.paneID;
+    const epoch = this.epoch;
     const text = this.draft.trim();
-    if (client === undefined || paneID.length === 0 || text.length === 0 || this.sending) {
+    if (client === undefined || !this.current(epoch, client, paneID) || paneID.length === 0 ||
+      text.length === 0 || this.sending) {
       return;
     }
     this.sending = true;
     this.error = '';
     client.prompt(paneID, text)
       .then(() => {
+        if (!this.current(epoch, client, paneID)) {
+          return;
+        }
         this.sending = false;
         this.draft = '';
-        this.refresh();
+        this.nudge();
       })
       .catch(() => {
+        if (!this.current(epoch, client, paneID)) {
+          return;
+        }
         this.sending = false;
         this.error = 'Could not send the message.';
       });
@@ -461,17 +557,24 @@ export struct AgentChatView {
   private stop(): void {
     const client = this.herdr;
     const paneID = this.paneID;
-    if (client === undefined || paneID.length === 0 || this.stopping) {
+    const epoch = this.epoch;
+    if (client === undefined || !this.current(epoch, client, paneID) || paneID.length === 0 || this.stopping) {
       return;
     }
     this.stopping = true;
     this.error = '';
     client.stop(paneID)
       .then(() => {
+        if (!this.current(epoch, client, paneID)) {
+          return;
+        }
         this.stopping = false;
-        this.refresh();
+        this.nudge();
       })
       .catch(() => {
+        if (!this.current(epoch, client, paneID)) {
+          return;
+        }
         this.stopping = false;
         this.error = 'Could not stop the agent.';
       });
@@ -498,3 +601,86 @@ export struct AgentChatView {
   }
 }
 
+/** Keep the row identity while a stream updates its content in place. */
+@Observed
+class AgentChatRow {
+  readonly id: string;
+  item: AgentChatItem;
+
+  constructor(item: AgentChatItem) {
+    this.id = item.id;
+    this.item = item;
+  }
+}
+
+@Component
+struct AgentChatBubble {
+  @ObjectLink row: AgentChatRow;
+  @Prop dark: boolean = false;
+
+  /** One bubble: the person's words right-aligned, the agent's left. */
+  build() {
+    Column({ space: 2 }) {
+      if (this.row.item.kind === AgentChatKind.User) {
+        Text(this.userText(this.row.item.text))
+          .fontSize(Tokens.textBody)
+          .fontColor(this.dark ? Palette.primaryForegroundDark : Palette.primaryForeground)
+          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+          .borderRadius(Tokens.radiusCard)
+          .backgroundColor(this.dark ? Palette.primaryDark : Palette.primary)
+          .width('100%')
+      } else if (this.row.item.kind === AgentChatKind.Tool) {
+        Text(this.toolText(this.row.item))
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+          .width('100%')
+      } else if (this.row.item.kind === AgentChatKind.Notice) {
+        Text(this.row.item.text)
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.secondary())
+          .width('100%')
+      } else {
+        Column({ space: 2 }) {
+          if (this.row.item.kind === AgentChatKind.Thinking) {
+            Text('Thinking')
+              .fontSize(Tokens.textCaption)
+              .fontColor(this.secondary())
+              .width('100%')
+          }
+          Text(this.row.item.text)
+            .fontSize(Tokens.textBody)
+            .fontColor(this.fg())
+            .width('100%')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%')
+      }
+    }
+    .alignItems(this.row.item.kind === AgentChatKind.User ? HorizontalAlign.End : HorizontalAlign.Start)
+    .width('100%')
+    .padding({ top: 6, bottom: 6 })
+  }
+
+  /** The words before the `[Board context]` marker, as `docs/board.md` says. */
+  private userText(text: string): string {
+    return BoardContextFold.shown(text);
+  }
+
+  private toolText(item: AgentChatItem): string {
+    const tool = item.tool;
+    if (tool === undefined) {
+      return item.text;
+    }
+    const summary = tool.summary.length > 0 ? ` — ${tool.summary}` : '';
+    const done = tool.done ? '' : ' …';
+    return `${tool.name}${summary}${done}`;
+  }
+
+  private fg(): string {
+    return this.dark ? Palette.foregroundDark : Palette.foreground;
+  }
+
+  private secondary(): string {
+    return this.dark ? Palette.mutedForegroundDark : Palette.mutedForeground;
+  }
+}

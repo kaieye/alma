@@ -1,6 +1,11 @@
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
+import { i18n } from '@kit.LocalizationKit';
+import { util } from '@kit.ArkTS';
 import { ChatMessageDto, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage, ToolCallPart, UploadedImage } from '../../core/networking/AlmaApi';
+import { ComposerMarks, ReplyTo, Cite, EXCERPT_MAX } from '../../core/chat/MessageReply';
+import { OutboxEntry, SendAttempt, SendDecision } from '../../core/chat/SendOutbox';
+import { ChatTextStream, StreamTextPart } from '../../core/chat/ChatTextStream';
 import { PendingQuestion, UserQuestion, UserQuestionOption, QuestionAnswer, QuestionDraft } from '../../core/networking/HandoffQuestions';
 import { PendingApproval } from '../../core/networking/HandoffApprovals';
 import { ThreadSocket, ThreadEvent } from '../../core/networking/ThreadSocket';
@@ -14,10 +19,26 @@ import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
 import { Haptics } from '../../platform/Haptics';
 import { IconButton } from '../../design/Controls';
+import { FloatingActionSurface, floatingEffects } from '../../design/Glass';
 import { RemoteImage } from '../../design/RemoteImage';
 import { MarkdownSplitter, MarkdownBlock, BlockKind } from '../../core/markdown/MarkdownSplitter';
 import { InlineMarkdown, InlineSpan, InlineStyle } from '../../core/markdown/InlineMarkdown';
 import { TableParser, MarkdownTable, TableAlign } from '../../core/markdown/TableParser';
+import { ChatBrowser, chatWebUrl, openSystemBrowser } from './ChatBrowser';
+import { ComposerDrafts } from './ComposerDrafts';
+import { ChatOutboxStore } from './ChatOutboxStore';
+import { ChatRows } from './ChatRows';
+
+class ChatSend {
+  readonly entry: OutboxEntry;
+  readonly attempt: SendAttempt = new SendAttempt();
+  attachments: MessageAttachment[] = [];
+  retry: boolean = false;
+
+  constructor(entry: OutboxEntry) {
+    this.entry = entry;
+  }
+}
 
 /**
  * One conversation: the messages, a composer, and the send path.
@@ -27,7 +48,7 @@ import { TableParser, MarkdownTable, TableAlign } from '../../core/markdown/Tabl
  * only renders what the ledger holds and asks it to fold in what arrives.
  *
  * Sending follows the protocol both clients use: insert an optimistic bubble
- * keyed by `optimistic-<ms>`, send `generate_response` over `/ws/threads`, and
+ * keyed by `optimistic-<uuid>`, send `generate_response` over `/ws/threads`, and
  * let the ledger merge the server's row into the bubble by its `optimisticId`
  * (postmortem/364 — the bubble must not float in twice).
  */
@@ -39,6 +60,8 @@ export struct ChatView {
   @Prop @Watch('onThreadChanged') thread: ThreadSummary | undefined = undefined;
   /** A draft a compose link prefilled for this chat, applied once. */
   initialDraft: string | undefined = undefined;
+  /** The active pairing's local ID, supplied by the shell. */
+  draftHostId: string = '';
   /** Provided by the shell: the API, the socket, and the ledger. */
   api: ((id: string) => Promise<ThreadWithMessages | undefined>) | undefined = undefined;
   /** Deletes one message on the host (supplied by the shell's API client). */
@@ -71,12 +94,18 @@ export struct ChatView {
   /** Opens this chat's project workspace (Files / Changes); the shell supplies it. */
   onOpenWorkspace: (() => void) | undefined = undefined;
 
-  @State private messages: ChatMessageDto[] = [];
+  private messages: ChatMessageDto[] = [];
+  private readonly chatRows: ChatRows = new ChatRows();
   @State private draft: string = '';
   @State private loading: boolean = true;
   @State private sending: boolean = false;
+  @State private retryableSends: string[] = [];
+  @State private retrying: string = '';
   @State private error: string = '';
   @State private generating: boolean = false;
+  @State private following: boolean = true;
+  @State private unseenBelow: number = 0;
+  @State private browserAddress: string = '';
   /** The model this chat sends with; empty means the host's default. */
   @State private model: string = '';
   /** The reasoning effort for the chosen reasoning model (empty: the host's). */
@@ -101,21 +130,48 @@ export struct ChatView {
   @State private sendingRequestId: string = '';
   /** The approval action being sent (for the picked style). */
   @State private pickedAction: string = '';
+  /** The message an edit replaces, if any: the composer's strip names it. */
+  @State private editingId: string = '';
+  /** The reply (or quote) the next send carries: the composer's strip shows it. */
+  @State private replying: ReplyTo | undefined = undefined;
+  /** The draft the composer held before an edit took the field. */
+  private draftBeforeEdit: string = '';
+
+  /** The composer's reply/edit marks (`CommandMarks` in both phone models). */
+  private readonly marks: ComposerMarks = new ComposerMarks();
 
   /** Unsubscribes from the thread socket when the view goes away. */
   private unsubscribe: (() => void) | undefined = undefined;
+  private unsubscribeConnected: (() => void) | undefined = undefined;
   /** Reads replies aloud (one engine reused while the chat is open). */
   private readonly reader: SpeechReader = new SpeechReader();
   /** The dictation session while the microphone is open. */
   private dictation: SpeechRecognizeSession | undefined = undefined;
   /** The draft before dictation started, so partial text replaces its own tail. */
   private dictationBase: string = '';
+  private readonly drafts: ComposerDrafts = new ComposerDrafts();
+  private readonly outbox: ChatOutboxStore = new ChatOutboxStore();
+  private readonly pendingSends: Map<string, ChatSend> = new Map();
+  private sendWatch: number = -1;
+  private readonly textStreams: Map<string, ChatTextStream> = new Map();
+  private readonly streamGaps: Set<string> = new Set();
+  private streamResyncTimer: number = -1;
+  private streamResyncChecks: number = 0;
+  private readonly messageScroller: Scroller = new Scroller();
+  private activeThreadId: string | undefined = undefined;
+  private navigation: number = 0;
+  private pinTimer: number = -1;
+  private userScrolling: boolean = false;
+  private jumpingToEnd: boolean = false;
+  private generationRevision: number = 0;
+  private floatingEffects: boolean = false;
+  private zh: boolean = false;
 
   aboutToAppear(): void {
-    if (this.initialDraft !== undefined) {
-      this.draft = this.initialDraft;
-      this.initialDraft = undefined;
-    }
+    this.floatingEffects = floatingEffects(this.getUIContext().getHostContext());
+    this.zh = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
+    this.openComposer();
+    this.restoreSends();
     this.load();
     // Subscribed once per mount and dropped on unmount: without the drop,
     // every re-entry into the chat adds another listener and each event is
@@ -123,25 +179,79 @@ export struct ChatView {
     this.unsubscribe = this.socket?.onEvent((event: ThreadEvent) => {
       this.onEvent(event);
     });
+    this.unsubscribeConnected = this.socket?.onConnected(() => {
+      if (!this.loading) {
+        this.load(false);
+      }
+    });
   }
 
   aboutToDisappear(): void {
+    this.navigation += 1;
+    this.cancelPin();
+    this.cancelSendWatch();
+    this.resetStreams();
+    this.drafts.flush();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.unsubscribeConnected?.();
+    this.unsubscribeConnected = undefined;
     this.stopDictation();
     this.reader.release();
   }
 
   /** A different thread was opened in the same view: load it. */
   onThreadChanged(): void {
-    this.messages = [];
+    if (this.activeThreadId === this.thread?.id) {
+      return;
+    }
+    this.navigation += 1;
+    this.stopDictation();
+    this.cancelPin();
+    this.cancelSendWatch();
+    this.resetStreams();
+    this.userScrolling = false;
+    this.jumpingToEnd = false;
+    this.resumeFollow();
+    this.browserAddress = '';
+    this.marks.cancelEdit();
+    this.marks.cancelReply();
+    this.editingId = '';
+    this.replying = undefined;
+    this.draftBeforeEdit = '';
+    this.openComposer();
+    this.setMessages([]);
+    this.restoreSends();
     this.error = '';
     this.model = '';
     this.generating = false;
+    this.sending = false;
+    this.uploading = false;
     this.pendingImage = undefined;
     this.expandedTools = [];
     this.openDetails = [];
     this.load();
+  }
+
+  private setMessages(messages: ChatMessageDto[]): void {
+    this.messages = messages;
+    this.chatRows.replace(messages);
+  }
+
+  private openComposer(): void {
+    this.activeThreadId = this.thread?.id;
+    this.draft = this.drafts.open(this.getUIContext().getHostContext(), this.draftHostId, this.activeThreadId ?? '');
+    if (this.initialDraft !== undefined) {
+      this.updateDraft(this.initialDraft);
+      this.initialDraft = undefined;
+    }
+  }
+
+  private updateDraft(text: string): void {
+    if (text !== this.draft) {
+      this.draft = text;
+      this.drafts.save(text);
+    }
   }
 
   build() {
@@ -157,7 +267,99 @@ export struct ChatView {
         .layoutWeight(1)
         .justifyContent(FlexAlign.Center)
       } else {
-        this.messageList()
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          List({ scroller: this.messageScroller, initialIndex: Math.max(0, this.messages.length - 1) }) {
+            LazyForEach(this.chatRows, (row: ChatMessageDto) => {
+              ListItem() {
+                Column({ space: 4 }) {
+                  Text(row.role === 'user' ? 'You' : 'Alma')
+                    .fontSize(this.fs(Tokens.textCaption))
+                    .fontColor(this.secondary())
+                  this.messageBody(row)
+                  if (this.retryableSends.includes(row.id)) {
+                    Row({ space: Tokens.spaceSm }) {
+                      Text(this.zh ? '消息未送达' : 'Message not delivered')
+                        .fontSize(this.fs(Tokens.textCaption)).fontColor(this.secondary())
+                      Button(this.zh ? '重试' : 'Retry')
+                        .fontSize(this.fs(Tokens.textCaption)).fontColor(this.accent())
+                        .backgroundColor(Color.Transparent).height(36)
+                        .enabled(this.retrying.length === 0 && !this.sending && !this.generating)
+                        .onClick(() => { this.retrySend(row.id); })
+                    }
+                  }
+                }
+                .alignItems(HorizontalAlign.Start)
+                .width('100%')
+                .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+                .gesture(LongPressGesture().onAction(() => {
+                  this.messageActions(row);
+                }))
+              }
+              .onAreaChange((before: Area, after: Area) => {
+                if (before.height !== after.height) {
+                  this.requestPin();
+                }
+              })
+            }, (message: ChatMessageDto) => message.sendKey())
+          }
+          .width('100%')
+          .height('100%')
+          .contentEndOffset(Tokens.spaceSm)
+          .edgeEffect(EdgeEffect.None)
+          .onWillScroll((offset: number, state: ScrollState, source: ScrollSource) => {
+            if (offset === 0 || source === ScrollSource.SCROLLER || source === ScrollSource.SCROLLER_ANIMATION
+              || source === ScrollSource.EDGE_EFFECT) {
+              return;
+            }
+            this.userScrolling = true;
+            this.jumpingToEnd = false;
+            if (offset < 0) {
+              this.following = false;
+            }
+          })
+          .onScrollStop(() => {
+            this.userScrolling = false;
+            if (this.jumpingToEnd || this.messageScroller.isAtEnd()) {
+              this.resumeFollow();
+            }
+            this.jumpingToEnd = false;
+            this.requestPin();
+          })
+          .onAreaChange((before: Area, after: Area) => {
+            if (before.height !== after.height || before.width !== after.width) {
+              this.requestPin();
+            }
+          })
+          if (!this.following) {
+            Row() {
+              FloatingActionSurface({
+                dark: this.dark(),
+                effects: this.floatingEffects,
+                label: this.endActionLabel(),
+                actionId: 'chatScrollToBottom',
+                onTap: () => { this.jumpToEnd(); }
+              }) {
+                Row({ space: 5 }) {
+                  if (this.generating) {
+                    Circle({ width: 6, height: 6 }).fill(this.secondary())
+                  }
+                  SymbolGlyph($r('sys.symbol.arrow_down'))
+                    .fontSize(16)
+                    .fontColor([this.fg()])
+                  if (!this.generating && this.unseenBelow > 0) {
+                    Text(`${this.unseenBelow}`)
+                      .fontSize(this.fs(Tokens.textCaption))
+                      .fontColor(this.fg())
+                  }
+                }
+              }
+            }
+            .margin({ right: Tokens.spaceMd, bottom: Tokens.spaceSm })
+            .hitTestBehavior(HitTestMode.None)
+          }
+        }
+        .width('100%')
+        .layoutWeight(1)
       }
       if (this.visibleQuestions().length > 0 || this.visibleApprovals().length > 0) {
         this.handoffCards()
@@ -167,6 +369,41 @@ export struct ChatView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
+    .bindContentCover(this.browserAddress.length > 0, this.browser(), {
+      modalTransition: this.floatingEffects ? ModalTransition.DEFAULT : ModalTransition.NONE,
+      enableSafeArea: true,
+      onWillDismiss: (action: DismissContentCoverAction) => {
+        action.dismiss();
+      },
+      onDisappear: () => {
+        this.browserAddress = '';
+      }
+    })
+  }
+
+  @Builder
+  private browser() {
+    ChatBrowser({
+      address: this.browserAddress,
+      dark: this.dark(),
+      effects: this.floatingEffects,
+      zh: this.zh,
+      onClose: () => { this.browserAddress = ''; }
+    })
+  }
+
+  private openLink(href: string): void {
+    const address = chatWebUrl(href);
+    if (address.length === 0) {
+      return;
+    }
+    this.getUIContext().getFocusController().clearFocus();
+    if (canIUse('SystemCapability.Web.Webview.Core')) {
+      this.browserAddress = address;
+    } else {
+      openSystemBrowser(this.getUIContext().getHostContext() as common.UIAbilityContext | undefined, address)
+        .catch(() => { this.error = this.zh ? '无法打开网页' : 'Could not open the web page'; });
+    }
   }
 
   @Builder
@@ -233,28 +470,52 @@ export struct ChatView {
     .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
   }
 
-  @Builder
-  private messageList() {
-    List() {
-      ForEach(this.messages, (message: ChatMessageDto) => {
-        ListItem() {
-          Column({ space: 4 }) {
-            Text(message.role === 'user' ? 'You' : 'Alma')
-              .fontSize(this.fs(Tokens.textCaption))
-              .fontColor(this.secondary())
-            this.messageBody(message)
-          }
-          .alignItems(HorizontalAlign.Start)
-          .width('100%')
-          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
-          .gesture(LongPressGesture().onAction(() => {
-            this.messageActions(message);
-          }))
-        }
-      }, (message: ChatMessageDto) => message.sendKey())
+  private endActionLabel(): string {
+    if (this.generating) {
+      return this.zh ? '跟随实时回复' : 'Follow live reply';
     }
-    .width('100%')
-    .layoutWeight(1)
+    if (this.unseenBelow > 0) {
+      return this.zh ? `跳到 ${this.unseenBelow} 条新消息` : `Jump to ${this.unseenBelow} new`;
+    }
+    return this.zh ? '滚动到底部' : 'Scroll to bottom';
+  }
+
+  private jumpToEnd(): void {
+    this.resumeFollow();
+    Haptics.selection();
+    if (this.floatingEffects && !this.messageScroller.isAtEnd()) {
+      this.jumpingToEnd = true;
+      this.messageScroller.scrollToIndex(this.messages.length - 1, true, ScrollAlign.END);
+    } else {
+      this.requestPin();
+    }
+  }
+
+  private resumeFollow(): void {
+    this.following = true;
+    this.unseenBelow = 0;
+  }
+
+  /** Coalesce the row/viewport layout notifications into one trailing pin. */
+  private requestPin(): void {
+    if (!this.following || this.userScrolling || this.jumpingToEnd || this.pinTimer !== -1 || this.loading
+      || this.messages.length === 0) {
+      return;
+    }
+    this.pinTimer = setTimeout(() => {
+      this.pinTimer = -1;
+      if (this.following && !this.userScrolling && !this.jumpingToEnd && !this.loading && this.messages.length > 0
+        && !this.messageScroller.isAtEnd()) {
+        this.messageScroller.scrollEdge(Edge.Bottom);
+      }
+    }, 0);
+  }
+
+  private cancelPin(): void {
+    if (this.pinTimer !== -1) {
+      clearTimeout(this.pinTimer);
+      this.pinTimer = -1;
+    }
   }
 
   /**
@@ -649,6 +910,71 @@ export struct ChatView {
           .width('100%')
           .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
       }
+      if (this.editingId.length > 0) {
+        // An edit owns the field: the strip names the message it replaces and
+        // a cancel puts the composer's earlier draft back (iOS `EditingStrip`).
+        Row({ space: 8 }) {
+          SymbolGlyph($r('sys.symbol.square_and_pencil'))
+            .fontSize(this.fs(Tokens.textCaption))
+            .fontColor([this.secondary()])
+          Text('Editing your message')
+            .fontSize(this.fs(Tokens.textCaption))
+            .fontColor(this.secondary())
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          IconButton({
+            icon: $r('sys.symbol.xmark'),
+            iconSize: 12,
+            diameter: 26,
+            tint: this.secondary(),
+            dark: this.dark(),
+            label: 'Cancel edit',
+            onTap: () => {
+              this.cancelEdit();
+            }
+          })
+        }
+        .width('100%')
+        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 6, bottom: 6 })
+        .backgroundColor(this.inputColor())
+      } else if (this.replying !== undefined) {
+        // A reply (or a quote) the next send carries: who it answers and the
+        // passage, with a cancel (iOS `ReplyStrip` / Android's reply bar).
+        Row({ space: 8 }) {
+          Column({ space: 2 }) {
+            Text(`Replying to ${this.replying.role === 'user' ? 'yourself' : 'Alma'}`)
+              .fontSize(this.fs(Tokens.textCaption))
+              .fontColor(this.secondary())
+            Text(this.replying.cite !== undefined && this.replying.cite.text.length > 0
+              ? this.replying.cite.text
+              : this.replying.excerpt)
+              .fontSize(this.fs(Tokens.textCaption))
+              .fontColor(this.fg())
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          .padding({ left: 8, top: 2, bottom: 2 })
+          .border({ width: { left: 2 }, color: this.dark() ? Palette.primaryDark : Palette.primary })
+          IconButton({
+            icon: $r('sys.symbol.xmark'),
+            iconSize: 12,
+            diameter: 26,
+            tint: this.secondary(),
+            dark: this.dark(),
+            label: 'Cancel reply',
+            onTap: () => {
+              this.cancelReply();
+            }
+          })
+        }
+        .width('100%')
+        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 6, bottom: 6 })
+        .backgroundColor(this.inputColor())
+      }
       if (this.pendingImage !== undefined) {
         // The attached image waiting to go with the next message: a chip with
         // its name and a remove button, as the compositors on both phones have.
@@ -686,16 +1012,26 @@ export struct ChatView {
             .fontColor(this.secondary())
             .padding({ left: Tokens.spaceMd })
         }
-        TextInput({ placeholder: 'Message Alma…', text: this.draft })
+        // The field spans the whole row. Sharing it with four controls squeezed
+        // it into a narrow column on a phone (the placeholder stacked into three
+        // lines), so the actions sit on their own row underneath.
+        TextArea({ placeholder: 'Message Alma…', text: this.draft })
           .layoutWeight(1)
-          .height(40)
+          .constraintSize({ minHeight: 40, maxHeight: 116 })
+          .enterKeyType(EnterKeyType.NEW_LINE)
+          .fontSize(this.fs(Tokens.textBody))
           .borderRadius(10)
           .backgroundColor(this.inputColor())
           .fontColor(this.fg())
           .placeholderColor(this.secondary())
+          .enabled(!this.sending)
           .onChange((value: string) => {
-            this.draft = value;
+            this.updateDraft(value);
           })
+      }
+      .width('100%')
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
+      Row({ space: 8 }) {
         IconButton({
           icon: this.dictating ? $r('sys.symbol.stop_circle_fill') : $r('sys.symbol.mic'),
           iconSize: 18,
@@ -722,6 +1058,7 @@ export struct ChatView {
             }
           }
         })
+        Blank()
         IconButton({
           icon: $r('sys.symbol.arrow_clockwise'),
           iconSize: 18,
@@ -752,7 +1089,8 @@ export struct ChatView {
             .borderRadius(10)
             .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
             .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
-            .enabled(!this.sending && !this.uploading && (this.draft.trim().length > 0 || this.pendingImage !== undefined))
+            .enabled(!this.loading && !this.sending && !this.uploading
+              && (this.draft.trim().length > 0 || this.pendingImage !== undefined))
             .onClick(() => {
               this.send();
             })
@@ -766,9 +1104,10 @@ export struct ChatView {
 
   /** Opens the system photo picker and keeps the chosen image as a pending chip. */
   private pickImage(): void {
+    const navigation = this.navigation;
     ImagePicker.pick()
       .then((picked: PickedImage | undefined) => {
-        if (picked !== undefined) {
+        if (picked !== undefined && navigation === this.navigation) {
           this.pendingImage = picked;
         }
       })
@@ -790,14 +1129,14 @@ export struct ChatView {
     this.dictationBase = this.draft;
     const session = new SpeechRecognizeSession(
       (partial: string): void => {
-        this.draft = this.dictationBase.length > 0
+        this.updateDraft(this.dictationBase.length > 0
           ? `${this.dictationBase} ${partial}`.trim()
-          : partial;
+          : partial);
       },
       (finalText: string): void => {
-        this.draft = this.dictationBase.length > 0
+        this.updateDraft(this.dictationBase.length > 0
           ? `${this.dictationBase} ${finalText}`.trim()
-          : finalText;
+          : finalText);
         this.dictating = false;
         this.dictation = undefined;
       },
@@ -887,54 +1226,79 @@ export struct ChatView {
         action: () => {
         }
       },
-      sheets: [
-        {
-          title: 'Copy',
-          action: () => {
-            this.copyMessage(message);
-          }
-        },
-        {
-          title: this.speakingId === message.sendKey() ? 'Stop reading' : 'Read aloud',
-          action: () => {
-            this.speakMessage(message);
-          }
-        },
-        {
-          title: '👍',
-          action: () => {
-            this.onReact?.(message.id, '👍', true);
-          }
-        },
-        {
-          title: '❤️',
-          action: () => {
-            this.onReact?.(message.id, '❤️', true);
-          }
-        },
-        {
-          title: '😂',
-          action: () => {
-            this.onReact?.(message.id, '😂', true);
-          }
-        },
-        {
-          title: 'Branch from here',
-          action: () => {
-            const threadId = this.thread?.id;
-            if (threadId !== undefined) {
-              this.onBranchThread?.(threadId, message.id);
-            }
-          }
-        },
-        {
-          title: 'Delete',
-          action: () => {
-            this.deleteMessage(message);
-          }
-        }
-      ]
+      sheets: this.messageSheets(message)
     });
+  }
+
+  /** The long-press menu's entries: Reply first, then Edit on a sent message. */
+  private messageSheets(message: ChatMessageDto): SheetInfo[] {
+    const sheets: SheetInfo[] = [];
+    if (message.id.startsWith('optimistic-')) {
+      sheets.push({ title: 'Copy', action: () => { this.copyMessage(message); } });
+      return sheets;
+    }
+    sheets.push({
+      title: 'Reply',
+      action: () => {
+        this.beginReply(message);
+      }
+    });
+    // Edit applies only to a sent user message the host has stored, and never
+    // while a turn is streaming (iOS `MessageRow.swift:552`).
+    if (message.role === 'user' && !this.generating) {
+      sheets.push({
+        title: 'Edit',
+        action: () => {
+          this.beginEdit(message);
+        }
+      });
+    }
+    sheets.push({
+      title: 'Copy',
+      action: () => {
+        this.copyMessage(message);
+      }
+    });
+    sheets.push({
+      title: this.speakingId === message.sendKey() ? 'Stop reading' : 'Read aloud',
+      action: () => {
+        this.speakMessage(message);
+      }
+    });
+    sheets.push({
+      title: '👍',
+      action: () => {
+        this.onReact?.(message.id, '👍', true);
+      }
+    });
+    sheets.push({
+      title: '❤️',
+      action: () => {
+        this.onReact?.(message.id, '❤️', true);
+      }
+    });
+    sheets.push({
+      title: '😂',
+      action: () => {
+        this.onReact?.(message.id, '😂', true);
+      }
+    });
+    sheets.push({
+      title: 'Branch from here',
+      action: () => {
+        const threadId = this.thread?.id;
+        if (threadId !== undefined) {
+          this.onBranchThread?.(threadId, message.id);
+        }
+      }
+    });
+    sheets.push({
+      title: 'Delete',
+      action: () => {
+        this.deleteMessage(message);
+      }
+    });
+    return sheets;
   }
 
   /** Deletes one message through the host. */
@@ -943,16 +1307,67 @@ export struct ChatView {
     if (del === undefined) {
       return;
     }
+    const navigation = this.navigation;
     del(message.id)
       .then((ok: boolean) => {
-        if (!ok) {
+        if (!ok || navigation !== this.navigation) {
           return;
         }
-        this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== message.id);
+        this.ledger?.addTombstone(message.id);
+        this.setMessages(this.messages.filter((m: ChatMessageDto) => m.id !== message.id));
       })
       .catch(() => {
         Logger.warn('could not delete the message');
       });
+  }
+
+  /**
+   * Replies to a message: the composer shows its quote strip and the send
+   * carries `metadata.replyTo`. Not while an edit owns the field, as iOS does.
+   */
+  private beginReply(message: ChatMessageDto): void {
+    const id = this.thread?.id ?? message.threadId;
+    const text = message.text;
+    if (!this.marks.beginReply(message.id, id, message.role, text)) {
+      return;
+    }
+    this.replying = this.marks.replying;
+    Haptics.light();
+  }
+
+  /**
+   * Edits a message the reader sent: the composer takes its text back, and the
+   * next send goes out as `replaceMessageId` with no optimistic id, so the
+   * server's `message_added` replaces the row through the ledger's slot.
+   * The edit keeps the reply the original carried.
+   */
+  private beginEdit(message: ChatMessageDto): void {
+    if (message.id.length === 0 || message.id.startsWith('optimistic-')) {
+      return;
+    }
+    if (!this.marks.isEditing()) {
+      this.draftBeforeEdit = this.draft;
+    }
+    this.marks.beginEdit(message.id, message.text, message.replyTo);
+    this.editingId = message.id;
+    this.replying = undefined;
+    this.updateDraft(message.text);
+    Haptics.light();
+  }
+
+  /** Drops an edit: the field goes back to the draft it held before. */
+  private cancelEdit(): void {
+    this.marks.cancelEdit();
+    this.editingId = '';
+    this.replying = undefined;
+    this.updateDraft(this.draftBeforeEdit);
+    this.draftBeforeEdit = '';
+  }
+
+  /** Drops a reply: the next send carries nothing. */
+  private cancelReply(): void {
+    this.marks.cancelReply();
+    this.replying = undefined;
   }
 
   /** Long press: copy the message's text to the system clipboard. */
@@ -994,58 +1409,98 @@ export struct ChatView {
       return;
     }
     const model = this.model.length > 0 ? this.model : (this.thread?.model ?? '');
+    const navigation = this.navigation;
     load(id, model)
       .then((usage: ContextUsage | undefined) => {
-        this.usage = usage;
+        if (navigation === this.navigation) {
+          this.usage = usage;
+        }
       })
       .catch(() => {
       });
   }
 
-  private load(): void {
+  private load(initial: boolean = true, retryId: string = '', readReply: boolean = false): void {
     const id = this.thread?.id;
     if (id === undefined || this.api === undefined) {
       this.loading = false;
       return;
     }
-    this.loading = true;
+    if (initial) {
+      this.loading = true;
+    }
+    const navigation = this.navigation;
+    const generationRevision = this.generationRevision;
+    const requestSession = this.socket?.currentSession() ?? 0;
+    const requestedAt = Date.now();
+    const ledger = this.ledger;
+    const ticket = ledger?.beginFetch();
     this.api(id)
       .then((result: ThreadWithMessages | undefined) => {
-        this.loading = false;
-        if (result === undefined) {
-          this.error = 'Could not load the conversation.';
+        if (navigation !== this.navigation) {
           return;
         }
-        // Order by the server's active path when it sent one: the path is
-        // what the desktop's ledger sorts by (`orderedByPath`), and a list
-        // without it can drift from the desktop's row order.
-        const ledger = this.ledger;
-        if (ledger !== undefined && result.activePath.length > 0) {
-          const sorted = ThreadLedger.orderedByPath(this.toLedgerMessages(result.messages), result.activePath);
-          const byId = new Map<string, ChatMessageDto>();
-          for (const dto of result.messages) {
-            byId.set(dto.id, dto);
+        this.loading = false;
+        if (result === undefined) {
+          if (initial || retryId.length > 0) {
+            this.error = 'Could not load the conversation.';
           }
-          const ordered: ChatMessageDto[] = [];
-          for (const m of sorted) {
-            const dto = byId.get(m.id);
-            if (dto !== undefined) {
-              ordered.push(dto);
+          return;
+        }
+        if (ledger !== undefined && ticket !== undefined) {
+          const live = this.toLedgerMessages(this.messages);
+          const applied = ledger.applyFetch(ticket, live, this.toLedgerMessages(result.messages),
+            result.activePath, live.map((m: ChatMessage) => m.id));
+          if (applied === undefined) {
+            return;
+          }
+          const values = this.messageValues();
+          for (const dto of result.messages) {
+            const prior = values.get(dto.id);
+            const newerWatermark = dto.streamEpoch.length > 0 && dto.streamEpoch === prior?.streamEpoch
+              && (dto.streamSeq ?? -1) > (prior?.streamSeq ?? -1);
+            if (prior === undefined || newerWatermark || ledger.snapshotIsCurrent(dto.id, ticket.requestedAt)) {
+              const finished = this.generationRevision === generationRevision && result.thread?.isGenerating === false;
+              this.mergeStreamSnapshot(dto, finished);
+              values.set(dto.id, dto);
             }
           }
-          this.messages = ordered;
-        } else {
-          this.messages = result.messages;
+          this.setMessages(this.fromLedgerMessages(applied.messages, values));
+        } else if (this.messages.length === 0) {
+          this.setMessages(result.messages);
         }
-        this.generating = result.thread?.isGenerating ?? false;
-        if (result.thread?.model !== undefined && result.thread.model.length > 0) {
+        if (this.generationRevision === generationRevision) {
+          this.generating = result.thread?.isGenerating ?? false;
+        }
+        if (initial && result.thread?.model !== undefined && result.thread.model.length > 0) {
           this.model = result.thread.model;
         }
-        this.loadUsage();
+        if (initial) {
+          this.loadUsage();
+        }
+        this.settleSends(id, result.messages, requestedAt, requestSession, retryId);
+        if (readReply && this.generationRevision === generationRevision && !this.generating) {
+          this.readLastReply();
+        }
+        this.requestPin();
       })
       .catch((e: Error) => {
+        if (navigation !== this.navigation) {
+          return;
+        }
         this.loading = false;
-        this.error = e.message;
+        if (initial || retryId.length > 0) {
+          this.error = e.message;
+        }
+      })
+      .finally(() => {
+        if (navigation === this.navigation) {
+          if (retryId === this.retrying) {
+            this.retrying = '';
+          }
+          this.watchSends();
+          this.scheduleStreamResync();
+        }
       });
   }
 
@@ -1124,24 +1579,79 @@ export struct ChatView {
   }
 
   private send(): void {
-    const text = this.draft.trim();
+    const unsent = this.draft;
+    const text = unsent.trim();
     const image = this.pendingImage;
     const id = this.thread?.id;
-    if ((text.length === 0 && image === undefined) || id === undefined || this.sending) {
+    if ((text.length === 0 && image === undefined) || id === undefined || this.sending || this.loading) {
       return;
     }
+    this.stopDictation();
+    this.resumeFollow();
+
+    // An edit replaces an existing message: iOS sends no optimistic id for it
+    // (`ThreadModel.swift:903`). The server's `message_added` truncates the old
+    // tail through the ledger's slot, so a placeholder would double the slot.
+    const replacing = this.marks.editingId;
+    // An edit keeps the reply the original message carried; a reply typed now
+    // still wins over it (`replyTo ?? editing?.replyTo`).
+    const reply = replacing !== undefined
+      ? (this.marks.replying ?? this.marks.editingReply)
+      : this.marks.replying;
+    const model = this.model.length > 0 ? this.model : (this.thread?.model ?? '');
+    let delivery: ChatSend | undefined = undefined;
+    if (replacing === undefined) {
+      const entry = new OutboxEntry(`optimistic-${util.generateRandomUUID()}`, text, Date.now(), model, this.effort, reply);
+      delivery = new ChatSend(entry);
+      this.pendingSends.set(entry.id, delivery);
+      if (text.length > 0 && !this.persistSends()) {
+        this.pendingSends.delete(entry.id);
+        this.error = this.zh ? '无法在本机保存待发送消息。' : 'Could not save this message for delivery.';
+        return;
+      }
+    }
+    this.marks.cancelEdit();
+    this.editingId = '';
+    this.marks.cancelReply();
+    this.replying = undefined;
+    this.draftBeforeEdit = '';
+
     this.draft = '';
     this.pendingImage = undefined;
     this.error = '';
     this.sending = true;
 
-    // The optimistic bubble, keyed by the send so the server's row can claim it.
-    const optimisticId = `optimistic-${Date.now()}`;
-    const optimistic = new ChatMessageDto();
-    optimistic.id = optimisticId;
-    optimistic.threadId = id;
-    optimistic.role = 'user';
-    optimistic.text = text;
+    if (replacing !== undefined && replacing.length > 0) {
+      // An edit lands as a sibling of the old message: the server's row takes
+      // its place, so no bubble is added now.
+      const sent = this.socket?.sendMessage(id, unsent.trim(), undefined, model, [], this.effort, replacing, reply) ?? false;
+      if (!sent) {
+        // The edit has no bubble of its own: its words go back into the field,
+        // still as the edit, instead of being gone (`ThreadModel.send`'s fail).
+        this.sending = false;
+        this.error = 'Not connected to your computer — the edit was not sent.';
+        this.updateDraft(unsent);
+        this.marks.beginEdit(replacing, unsent, reply);
+        this.editingId = replacing;
+        this.replying = reply;
+        return;
+      }
+      Haptics.medium();
+      this.drafts.save('');
+      this.drafts.flush();
+      this.sending = false;
+      this.generationRevision += 1;
+      this.generating = true;
+      return;
+    }
+
+    if (delivery === undefined) {
+      return;
+    }
+    const send = delivery;
+    this.drafts.save('');
+    this.drafts.flush();
+    const optimistic = this.optimisticRow(id, send.entry);
     if (image !== undefined) {
       // Show the picture in the bubble at once. The local bytes have no URL
       // ArkUI can draw, so an empty url falls back to the filename chip the
@@ -1152,71 +1662,203 @@ export struct ChatView {
       attachment.url = '';
       optimistic.attachments = [attachment];
     }
-    this.messages = this.messages.concat([optimistic]);
-    const ledger = this.ledger;
-    if (ledger !== undefined) {
-      ledger.markLiveWrite(optimisticId);
-    }
-
-    const model = this.model.length > 0 ? this.model : this.thread?.model;
+    this.setMessages(this.messages.concat([optimistic]));
+    this.ledger?.markLiveWrite(send.entry.id);
+    this.requestPin();
     if (image === undefined) {
-      this.sendNow(id, text, optimisticId, model, []);
+      this.sending = false;
+      this.writeSend(id, send, true);
       return;
     }
     // Upload the picture first, then send its URL as a `file` part (same order
     // as Android's `send`: `uploadInlineImages` then `generate_response`).
     const upload = this.onUploadImage;
     if (upload === undefined) {
-      this.sendNow(id, text, optimisticId, model, []);
+      this.restorePhotoDraft(send, unsent, image);
       return;
     }
+    const navigation = this.navigation;
     this.uploading = true;
     upload(image.data, image.mediaType)
       .then((uploaded: UploadedImage | undefined) => {
+        if (navigation !== this.navigation) {
+          return;
+        }
         this.uploading = false;
         if (uploaded === undefined) {
-          this.sending = false;
-          this.error = 'Couldn\'t send the photo to your computer.';
-          this.draft = text;
-          this.pendingImage = image;
-          this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== optimisticId);
+          this.restorePhotoDraft(send, unsent, image);
           return;
         }
         const attachment = new MessageAttachment();
         attachment.mediaType = uploaded.mediaType.length > 0 ? uploaded.mediaType : image.mediaType;
         attachment.url = uploaded.url;
         attachment.filename = uploaded.filename.length > 0 ? uploaded.filename : image.filename;
-        this.sendNow(id, text, optimisticId, model, [attachment]);
+        send.attachments = [attachment];
+        this.sending = false;
+        this.writeSend(id, send, true);
       })
       .catch(() => {
-        this.uploading = false;
-        this.sending = false;
-        this.error = 'Couldn\'t send the photo to your computer.';
-        this.draft = text;
-        this.pendingImage = image;
-        this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== optimisticId);
+        if (navigation === this.navigation) {
+          this.restorePhotoDraft(send, unsent, image);
+        }
       });
   }
 
-  /** Sends the `generate_response` frame and unwinds the optimistic bubble on failure. */
-  private sendNow(id: string, text: string, optimisticId: string, model: string | undefined, attachments: MessageAttachment[]): void {
-    const sent = this.socket?.sendMessage(id, text, optimisticId, model, attachments, this.effort) ?? false;
-    if (sent) {
-      // A firmer tick on a real send, as the other clients' `.medium`.
-      Haptics.medium();
-    }
-    this.sending = false;
-    if (!sent) {
-      this.error = 'Not connected to your computer — the message was not sent.';
-      // Put the words back so the reader does not lose them, and take the
-      // optimistic bubble back out: it never left the phone.
-      if (text.length > 0) {
-        this.draft = text;
-      }
-      this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== optimisticId);
+  private writeSend(threadId: string, send: ChatSend, haptic: boolean): void {
+    const socket = this.socket;
+    const session = socket?.currentSession() ?? 0;
+    const entry = send.entry;
+    if (session === 0 || socket === undefined ||
+      !socket.sendMessage(threadId, entry.text, entry.id, entry.model, send.attachments, entry.effort, undefined, entry.reply)) {
+      send.retry = true;
+      send.attempt.session = 0;
+      send.attempt.checkAfter = 0;
+      this.updateRetryableSends();
       return;
     }
+    if (haptic) {
+      Haptics.medium();
+    }
+    send.retry = false;
+    send.attempt.wrote(session, Date.now());
+    this.updateRetryableSends();
+    this.generationRevision += 1;
     this.generating = true;
+    this.watchSends();
+  }
+
+  private restorePhotoDraft(send: ChatSend, unsent: string, image: PickedImage): void {
+    this.sending = false;
+    this.uploading = false;
+    this.error = this.zh ? '无法将照片发到电脑。' : 'Could not send the photo to your computer.';
+    this.updateDraft(unsent);
+    this.drafts.flush();
+    this.pendingImage = image;
+    this.marks.replying = send.entry.reply;
+    this.replying = send.entry.reply;
+    this.acknowledgeSend(send.entry.id);
+    this.ledger?.addTombstone(send.entry.id);
+    this.setMessages(this.messages.filter((m: ChatMessageDto) => m.id !== send.entry.id));
+  }
+
+  private optimisticRow(threadId: string, entry: OutboxEntry): ChatMessageDto {
+    const row = new ChatMessageDto();
+    row.id = entry.id;
+    row.threadId = threadId;
+    row.role = 'user';
+    row.text = entry.text;
+    row.replyTo = entry.reply;
+    return row;
+  }
+
+  private restoreSends(): void {
+    this.pendingSends.clear();
+    this.retrying = '';
+    const threadId = this.activeThreadId ?? '';
+    const entries = this.outbox.open(this.getUIContext().getHostContext(), this.draftHostId, threadId);
+    const rows: ChatMessageDto[] = [];
+    for (const entry of entries) {
+      const send = new ChatSend(entry);
+      send.retry = true;
+      this.pendingSends.set(entry.id, send);
+      rows.push(this.optimisticRow(threadId, entry));
+      this.ledger?.markLiveWrite(entry.id);
+    }
+    this.setMessages(rows);
+    this.updateRetryableSends();
+  }
+
+  private persistSends(): boolean {
+    return this.outbox.save(Array.from(this.pendingSends.values()).map((send: ChatSend) => send.entry));
+  }
+
+  private updateRetryableSends(): void {
+    this.retryableSends = Array.from(this.pendingSends.values()).filter((send: ChatSend) => send.retry)
+      .map((send: ChatSend) => send.entry.id);
+  }
+
+  private acknowledgeSend(id: string): void {
+    if (this.pendingSends.delete(id)) {
+      this.persistSends();
+      this.updateRetryableSends();
+    }
+  }
+
+  private retrySend(id: string): void {
+    if (this.retrying.length > 0 || this.sending || this.generating || !this.pendingSends.get(id)?.retry) {
+      return;
+    }
+    if ((this.socket?.currentSession() ?? 0) === 0) {
+      this.error = this.zh ? '尚未连接到电脑。' : 'Not connected to your computer.';
+      return;
+    }
+    this.error = '';
+    this.retrying = id;
+    this.load(false, id);
+  }
+
+  private settleSends(threadId: string, snapshot: ChatMessageDto[], requestedAt: number, requestSession: number,
+    retryId: string): void {
+    for (const row of snapshot) {
+      if (row.role === 'user' && row.optimisticId !== undefined) {
+        this.acknowledgeSend(row.optimisticId);
+      }
+    }
+    const session = this.socket?.currentSession() ?? 0;
+    const now = Date.now();
+    for (const send of this.pendingSends.values()) {
+      if (send.retry) {
+        if (send.entry.id === retryId && session > 0 && requestSession === session && !this.generating && !this.sending) {
+          send.attempt.resends = 0;
+          this.writeSend(threadId, send, true);
+        }
+        continue;
+      }
+      const decision = send.attempt.settle(requestedAt, requestSession, session, now);
+      if (decision === SendDecision.ShowRetry) {
+        send.retry = true;
+      } else if (decision === SendDecision.Resend) {
+        if (this.generating || this.sending) {
+          send.attempt.checkAfter = now + SendAttempt.WATCH_MS;
+        } else {
+          send.attempt.resends += 1;
+          this.writeSend(threadId, send, false);
+        }
+      }
+    }
+    this.updateRetryableSends();
+  }
+
+  private cancelSendWatch(): void {
+    if (this.sendWatch !== -1) {
+      clearTimeout(this.sendWatch);
+      this.sendWatch = -1;
+    }
+  }
+
+  private watchSends(): void {
+    this.cancelSendWatch();
+    if ((this.socket?.currentSession() ?? 0) === 0) {
+      return;
+    }
+    let next = Number.POSITIVE_INFINITY;
+    for (const send of this.pendingSends.values()) {
+      if (!send.retry && send.attempt.checkAfter > 0) {
+        next = Math.min(next, send.attempt.checkAfter);
+      }
+    }
+    if (Number.isFinite(next)) {
+      this.sendWatch = setTimeout(() => {
+        this.sendWatch = -1;
+        const now = Date.now();
+        for (const send of this.pendingSends.values()) {
+          if (send.attempt.checkAfter > 0 && send.attempt.checkAfter <= now) {
+            send.attempt.checkAfter = now + SendAttempt.WATCH_MS;
+          }
+        }
+        this.load(false);
+      }, Math.max(50, next - Date.now()));
+    }
   }
 
   private onEvent(event: ThreadEvent): void {
@@ -1231,6 +1873,7 @@ export struct ChatView {
     if (event.type === 'thread_generating') {
       const on = event.isGenerating();
       if (on !== undefined) {
+        this.generationRevision += 1;
         this.generating = on;
       }
       return;
@@ -1246,9 +1889,14 @@ export struct ChatView {
     if (event.type === 'generation_completed' || event.type === 'generation_error') {
       // The turn ended: stop the spinner. A `generation_error` also shows its
       // message, as the other clients do.
+      this.generationRevision += 1;
       this.generating = false;
-      if (event.type === 'generation_completed' && SpeechPrefs.readReplies) {
-        this.readLastReply();
+      if (event.type === 'generation_completed' && event.raw['reason'] !== 'reset') {
+        if (this.streamGaps.size > 0) {
+          this.load(false, '', SpeechPrefs.readReplies);
+        } else if (SpeechPrefs.readReplies) {
+          this.readLastReply();
+        }
       }
       if (event.type === 'generation_error') {
         const message = event.raw['error'];
@@ -1259,7 +1907,10 @@ export struct ChatView {
     if (event.type === 'message_deleted' || event.type === 'message_rollback') {
       const messageId = event.messageId();
       if (messageId !== undefined) {
-        this.messages = this.messages.filter((m: ChatMessageDto) => m.id !== messageId);
+        this.ledger?.addTombstone(messageId);
+        this.textStreams.delete(messageId);
+        this.noteStreamGap(messageId, false);
+        this.setMessages(this.messages.filter((m: ChatMessageDto) => m.id !== messageId));
       }
       return;
     }
@@ -1300,73 +1951,134 @@ export struct ChatView {
     if (dto.threadId.length === 0) {
       dto.threadId = eventThreadId ?? this.thread?.id ?? '';
     }
+    if (dto.role === 'user' && dto.optimisticId !== undefined) {
+      this.acknowledgeSend(dto.optimisticId);
+    }
+    this.mergeStreamSnapshot(dto, false);
 
     const ledger = this.ledger;
     if (ledger === undefined) {
       // No ledger: the view cannot merge correctly, so do not pretend to.
-      this.messages = this.messages.concat([dto]);
+      this.setMessages(this.messages.concat([dto]));
+      this.requestPin();
       return;
     }
+    const values = this.messageValues();
+    const known = values.has(id) || values.has(dto.sendKey());
+    values.set(id, dto);
     const live = this.toLedgerMessages(this.messages);
     ledger.markLiveWrite(id);
     const merged = ledger.merge(this.toChatMessage(dto), live);
-    this.messages = this.fromLedgerMessages(merged);
+    this.setMessages(this.fromLedgerMessages(merged, values));
+    if (!this.following && !this.loading && !known && dto.role !== 'user' && event.type === 'message_added') {
+      this.unseenBelow += 1;
+    }
+    this.requestPin();
   }
 
-  /**
-   * A streamed delta grows the message's text.
-   *
-   * The wire shape is `data.deltas: [{ type, seq, text?, ... }]`, not a
-   * string: `text_append` carries the text and a `seq` the receiver tracks so
-   * a gap can be noticed (`DeltaAccumulator.kt:111`). Only `text_append`
-   * matters here; the richer deltas (tool calls, part updates) land with
-   * their renderers.
-   */
+  /** Fold sequenced deltas into the visible text, with the host watermark as the base. */
   private applyDelta(event: ThreadEvent): void {
     const id = event.messageId();
-    if (id === undefined) {
-      return;
-    }
     const deltas = event.raw['deltas'];
-    if (!Array.isArray(deltas)) {
+    if (id === undefined || !Array.isArray(deltas) || this.ledger?.isTombstoned(id)) {
       return;
     }
-    let appended = '';
-    for (const raw of deltas as Record<string, Object>[]) {
-      const type = raw['type'];
-      if (type !== 'text_append') {
-        continue;
-      }
-      const text = raw['text'];
-      if (typeof text === 'string') {
-        appended += text as string;
-      }
-    }
-    if (appended.length === 0) {
+    const index = this.messages.findIndex((row: ChatMessageDto) => row.id === id);
+    if (index < 0) {
+      this.noteStreamGap(id, true);
       return;
     }
+    const previous = this.messages[index];
+    let stream = this.textStreams.get(id);
+    if (stream === undefined) {
+      stream = new ChatTextStream();
+      stream.seed(previous.textParts, previous.streamEpoch, previous.streamSeq);
+      this.textStreams.set(id, stream);
+    }
+    const changed = stream.apply(deltas as Object[]);
+    this.noteStreamGap(id, stream.hasGap());
+    if (changed) {
+      const next = new ChatMessageDto();
+      next.id = previous.id;
+      next.threadId = previous.threadId;
+      next.role = previous.role;
+      next.slotId = previous.slotId;
+      next.optimisticId = previous.optimisticId;
+      next.depth = previous.depth;
+      ChatView.copyParts(next, previous);
+      this.paintStream(next, stream);
+      const messages = this.messages.slice();
+      messages[index] = next;
+      this.ledger?.markLiveWrite(id);
+      this.setMessages(messages);
+      this.requestPin();
+    }
+  }
 
-    const list = this.messages.slice();
-    for (let i = 0; i < list.length; i++) {
-      if (list[i].id === id) {
-        const next = new ChatMessageDto();
-        next.id = list[i].id;
-        next.threadId = list[i].threadId;
-        next.role = list[i].role;
-        next.slotId = list[i].slotId;
-        next.optimisticId = list[i].optimisticId;
-        next.depth = list[i].depth;
-        next.text = list[i].text + appended;
-        ChatView.copyParts(next, list[i]);
-        list[i] = next;
-        break;
+  private mergeStreamSnapshot(row: ChatMessageDto, finished: boolean): void {
+    const stream = this.textStreams.get(row.id);
+    if (stream === undefined) {
+      this.noteStreamGap(row.id, false);
+      return;
+    }
+    if (row.streamSeq !== undefined || (!finished && stream.watermark() === 0)) {
+      stream.seed(row.textParts, row.streamEpoch, row.streamSeq);
+    } else if (finished) {
+      stream.finish(row.textParts);
+    }
+    this.paintStream(row, stream);
+    this.noteStreamGap(row.id, stream.hasGap());
+  }
+
+  private paintStream(row: ChatMessageDto, stream: ChatTextStream): void {
+    row.textParts = stream.textParts();
+    row.streamSeq = stream.watermark();
+    row.streamEpoch = stream.streamEpoch();
+    const text: string[] = [];
+    const reasoning: string[] = [];
+    for (const part of row.textParts) {
+      if (part.reasoning) {
+        reasoning.push(part.text);
+      } else {
+        text.push(part.text);
       }
     }
-    this.messages = list;
-    const ledger = this.ledger;
-    if (ledger !== undefined) {
-      ledger.markLiveWrite(id);
+    row.text = text.join('\n\n');
+    row.reasoning = reasoning.join('\n\n');
+  }
+
+  private noteStreamGap(id: string, missing: boolean): void {
+    if (missing) {
+      this.streamGaps.add(id);
+      this.scheduleStreamResync();
+    } else if (this.streamGaps.delete(id) && this.streamGaps.size === 0) {
+      this.streamResyncChecks = 0;
+      if (this.streamResyncTimer !== -1) {
+        clearTimeout(this.streamResyncTimer);
+        this.streamResyncTimer = -1;
+      }
     }
+  }
+
+  private scheduleStreamResync(): void {
+    if (this.streamGaps.size === 0 || this.streamResyncTimer !== -1 || this.streamResyncChecks >= 4) {
+      return;
+    }
+    this.streamResyncTimer = setTimeout(() => {
+      this.streamResyncTimer = -1;
+      this.streamResyncChecks += 1;
+      this.load(false);
+    }, 1500);
+  }
+
+  private resetStreams(): void {
+    if (this.streamResyncTimer !== -1) {
+      clearTimeout(this.streamResyncTimer);
+      this.streamResyncTimer = -1;
+    }
+    this.textStreams.clear();
+    this.streamGaps.clear();
+    this.streamResyncChecks = 0;
   }
 
   /** The DTO list as ledger messages (metadata is what the rules read). */
@@ -1386,14 +2098,27 @@ export struct ChatView {
     return new ChatMessage(dto.id, dto.threadId, dto.role, meta);
   }
 
-  private fromLedgerMessages(list: ChatMessage[]): ChatMessageDto[] {
+  private messageValues(): Map<string, ChatMessageDto> {
+    const values = new Map<string, ChatMessageDto>();
+    for (const dto of this.messages) {
+      values.set(dto.id, dto);
+      values.set(dto.sendKey(), dto);
+    }
+    return values;
+  }
+
+  private fromLedgerMessages(list: ChatMessage[], values: Map<string, ChatMessageDto>): ChatMessageDto[] {
     const out: ChatMessageDto[] = [];
     for (const m of list) {
       // Find the previous copy by the SEND, not the id: a server row that
       // claims an optimistic bubble has a new id, and looking it up by id
       // would lose the text the bubble already showed.
-      const existing = this.messages.find((d: ChatMessageDto) => d.id === m.sendKey())
-        ?? this.messages.find((d: ChatMessageDto) => d.id === m.id);
+      const existing = values.get(m.id) ?? values.get(m.sendKey());
+      if (existing !== undefined && existing.id === m.id && existing.slotId === m.metadata.slotId
+        && existing.optimisticId === m.metadata.optimisticId && existing.depth === m.metadata.depth) {
+        out.push(existing);
+        continue;
+      }
       const dto = new ChatMessageDto();
       dto.id = m.id;
       dto.threadId = m.threadId;
@@ -1411,14 +2136,54 @@ export struct ChatView {
   }
 
   /**
+   * The message this one answers, above its own text: an accent-bar row with
+   * the original's first two lines, as both phones draw `ReplyQuote`.
+   * Tapping it jumps back to that message while it is still in the list.
+   */
+  @Builder
+  private replyQuote(reply: ReplyTo) {
+    Column({ space: 2 }) {
+      Text(reply.role === 'user' ? 'You' : 'Alma')
+        .fontSize(this.fs(Tokens.textCaption))
+        .fontColor(this.secondary())
+      Text(reply.cite !== undefined && reply.cite.text.length > 0 ? reply.cite.text : reply.excerpt)
+        .fontSize(this.fs(Tokens.textCaption))
+        .fontColor(this.secondary())
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+    }
+    .alignItems(HorizontalAlign.Start)
+    .width('100%')
+    .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+    .border({ width: { left: 2 }, color: this.dark() ? Palette.primaryDark : Palette.primary })
+    .onClick(() => {
+      this.jumpToMessage(reply.messageId);
+    })
+  }
+
+  /** Scrolls back to a message the reader replied to, when it is still listed. */
+  private jumpToMessage(messageId: string): void {
+    for (let i = 0; i < this.messages.length; i++) {
+      if (this.messages[i].id === messageId || this.messages[i].sendKey() === messageId) {
+        this.messageScroller.scrollToIndex(i);
+        return;
+      }
+    }
+  }
+
+  /**
    * The message text, split into prose and code blocks: a fence renders in a
    * monospace surface so a streaming code reply stays readable.
    */
   @Builder
-  private messageBody(message: ChatMessageDto) {
+  private messageBody(row: ChatMessageDto) {
     Column({ space: 6 }) {
-      if (message.attachments.length > 0) {
-        ForEach(message.attachments, (attachment: MessageAttachment, index: number) => {
+      if (row.replyTo !== undefined) {
+        this.replyQuote(row.replyTo);
+      }
+      if (row.attachments.length > 0) {
+        ForEach(row.attachments, (attachment: MessageAttachment, index: number) => {
           // A file part: an image preview when it is one, else a file chip.
           if (attachment.mediaType.startsWith('image/') && attachment.url.length > 0) {
             RemoteImage({
@@ -1436,25 +2201,25 @@ export struct ChatView {
           }
         }, (attachment: MessageAttachment, index: number) => `${index}`)
       }
-      if (message.reasoning.length > 0) {
+      if (row.reasoning.length > 0) {
         // The model's thinking, dimmed and marked: the desktop shows it above
         // the answer so the reader can tell it from the reply.
-        Text(`Thinking: ${message.reasoning}`)
+        Text(`Thinking: ${row.reasoning}`)
           .fontSize(this.fs(Tokens.textCaption))
           .fontColor(this.secondary())
           .width('100%')
           .padding({ left: 8, top: 4, bottom: 4 })
           .border({ width: { left: 2 }, color: this.secondary() })
       }
-      if (message.hasTool) {
+      if (row.hasTool) {
         // Tool calls: one expandable card per tool part. A message from an
         // older host without the parts list keeps the one-line marker.
-        if (message.tools.length > 0) {
-          ForEach(message.tools, (tool: ToolCallPart, index: number) => {
-            this.toolCard(message.id, tool, index)
+        if (row.tools.length > 0) {
+          ForEach(row.tools, (tool: ToolCallPart, index: number) => {
+            this.toolCard(row.sendKey(), tool, index)
           }, (tool: ToolCallPart, index: number) => `${index}`)
         } else {
-          Text(`Used ${message.toolName.length > 0 ? message.toolName : 'a tool'}${message.toolState.length > 0 ? ` · ${message.toolState}` : ''}`)
+          Text(`Used ${row.toolName.length > 0 ? row.toolName : 'a tool'}${row.toolState.length > 0 ? ` · ${row.toolState}` : ''}`)
             .fontSize(this.fs(Tokens.textCaption))
             .fontColor(this.secondary())
             .width('100%')
@@ -1463,7 +2228,7 @@ export struct ChatView {
             .backgroundColor(this.inputColor())
         }
       }
-      ForEach(MarkdownSplitter.split(message.text.length > 0 ? message.text : '…'), (block: MarkdownBlock) => {
+      ForEach(MarkdownSplitter.split(row.text.length > 0 ? row.text : '…'), (block: MarkdownBlock) => {
         if (block.kind === BlockKind.Code) {
           Column({ space: 4 }) {
             if (block.language.length > 0) {
@@ -1506,7 +2271,7 @@ export struct ChatView {
           .borderRadius(8)
           .backgroundColor(this.inputColor())
         } else if (block.kind === BlockKind.Details) {
-          this.detailsBlock(message.id, block)
+          this.detailsBlock(row.sendKey(), block)
         } else if (block.kind === BlockKind.Footnotes) {
           this.footnotesBlock(block.text)
         } else if (block.kind === BlockKind.Table) {
@@ -1520,10 +2285,10 @@ export struct ChatView {
                   .fontSize(this.fs(Tokens.textBody))
                   .fontColor(this.secondary())
                   .width(20)
-                Text(InlineMarkdown.plainText(item.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')))
-                  .fontSize(this.fs(Tokens.textBody))
-                  .fontColor(this.fg())
-                  .layoutWeight(1)
+                Column() {
+                  this.inlineLine(item.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''), Tokens.textBody, this.fg())
+                }
+                .layoutWeight(1)
               }
               .width('100%')
             }, (item: string, index: number) => `${index}`)
@@ -1534,7 +2299,7 @@ export struct ChatView {
           // Prose: inline marks per line, so bold/code read as the desktop's.
           this.proseLines(block.text)
         }
-      }, (block: MarkdownBlock) => `${block.id}`)
+      }, (block: MarkdownBlock) => `${block.id}:${block.kind}:${block.language}:${block.summary}:${block.text}`)
     }
     .width('100%')
   }
@@ -1544,21 +2309,35 @@ export struct ChatView {
   private proseLines(text: string) {
     Column({ space: 2 }) {
       ForEach(text.split('\n'), (line: string, index: number) => {
-        Row({ space: 0 }) {
-          ForEach(InlineMarkdown.parse(line), (span: InlineSpan) => {
-            Text(span.style === InlineStyle.Math ? `$${span.text}$` : span.text)
-              .fontSize(this.fs(Tokens.textBody))
-              .fontColor(span.style === InlineStyle.Code || span.style === InlineStyle.Link || span.style === InlineStyle.Math ? this.secondary() : this.fg())
-              .fontWeight(span.style === InlineStyle.Bold ? FontWeight.Bold : FontWeight.Normal)
-              .fontStyle(span.style === InlineStyle.Italic ? FontStyle.Italic : FontStyle.Normal)
-              .fontFamily(span.style === InlineStyle.Code || span.style === InlineStyle.Math ? 'monospace' : '')
-              .decoration({ type: span.style === InlineStyle.Link ? TextDecorationType.Underline : TextDecorationType.None })
-          }, (span: InlineSpan, i: number) => `${index}-${i}`)
-        }
-        .width('100%')
+        this.inlineLine(line, Tokens.textBody, this.fg())
       }, (line: string, index: number) => `${index}`)
     }
     .alignItems(HorizontalAlign.Start)
+    .width('100%')
+  }
+
+  /** One Text lays out the complete line, so link labels wrap with their prose. */
+  @Builder
+  private inlineLine(line: string, size: number, color: string, weight: FontWeight = FontWeight.Normal) {
+    Text() {
+      ForEach(InlineMarkdown.parse(line), (span: InlineSpan) => {
+        if (span.style === InlineStyle.Link && chatWebUrl(span.href).length > 0) {
+          Span(span.text)
+            .fontColor(this.dark() ? Palette.foreground2Dark : Palette.foreground2)
+            .decoration({ type: TextDecorationType.Underline })
+            .accessibilityText(span.text)
+            .onClick(() => { this.openLink(span.href); })
+        } else {
+          Span(span.style === InlineStyle.Math ? `$${span.text}$` : span.text)
+            .fontWeight(span.style === InlineStyle.Bold ? FontWeight.Bold : weight)
+            .fontStyle(span.style === InlineStyle.Italic ? FontStyle.Italic : FontStyle.Normal)
+            .fontFamily(span.style === InlineStyle.Code || span.style === InlineStyle.Math ? 'monospace' : '')
+        }
+      }, (span: InlineSpan, index: number) => `${index}`)
+    }
+    .fontSize(this.fs(size))
+    .fontColor(color)
+    .fontWeight(weight)
     .width('100%')
   }
 
@@ -1721,10 +2500,10 @@ export struct ChatView {
             .fontSize(this.fs(Tokens.textCaption))
             .fontColor(this.secondary())
             .width(22)
-          Text(InlineMarkdown.plainText(this.footnoteBody(note)))
-            .fontSize(this.fs(Tokens.textCaption))
-            .fontColor(this.secondary())
-            .layoutWeight(1)
+          Column() {
+            this.inlineLine(this.footnoteBody(note), Tokens.textCaption, this.secondary())
+          }
+          .layoutWeight(1)
         }
         .width('100%')
         .alignItems(VerticalAlign.Top)
@@ -1755,13 +2534,13 @@ export struct ChatView {
       ForEach(this.tableRows(raw), (row: string[], rowIndex: number) => {
         Row() {
           ForEach(row, (cell: string, cellIndex: number) => {
-            Text(cell)
-              .fontSize(this.fs(Tokens.textCaption))
-              .fontColor(rowIndex === 0 ? this.fg() : this.secondary())
-              .fontWeight(rowIndex === 0 ? FontWeight.Medium : FontWeight.Normal)
-              .layoutWeight(1)
-              .padding(6)
-              .border({ width: { bottom: 0.5 }, color: this.secondary() })
+            Column() {
+              this.inlineLine(cell, Tokens.textCaption, rowIndex === 0 ? this.fg() : this.secondary(),
+                rowIndex === 0 ? FontWeight.Medium : FontWeight.Normal)
+            }
+            .layoutWeight(1)
+            .padding(6)
+            .border({ width: { bottom: 0.5 }, color: this.secondary() })
           }, (cell: string, cellIndex: number) => `${rowIndex}-${cellIndex}`)
         }
         .width('100%')
@@ -1803,6 +2582,11 @@ export struct ChatView {
 
   /** Carries the non-ledger parts (tools, attachments, reasoning) across a copy. */
   private static copyParts(target: ChatMessageDto, source: ChatMessageDto): void {
+    target.createdAt = source.createdAt;
+    target.replyTo = source.replyTo;
+    target.textParts = source.textParts;
+    target.streamSeq = source.streamSeq;
+    target.streamEpoch = source.streamEpoch;
     target.reasoning = source.reasoning;
     target.toolName = source.toolName;
     target.hasTool = source.hasTool;

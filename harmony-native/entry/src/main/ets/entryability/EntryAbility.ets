@@ -2,6 +2,9 @@ import { AbilityConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { DeepLink } from '../platform/DeepLink';
+import { WindowChrome } from '../platform/WindowChrome';
+import { SettingsStore } from '../features/settings/SettingsStore';
+import { systemDark } from '../features/settings/SettingsTheme';
 
 const DOMAIN: number = 0x0000;
 const TAG: string = 'AlmaHarmony';
@@ -26,6 +29,18 @@ export default class EntryAbility extends UIAbility {
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
+    // The app draws under the status and navigation bars, as both existing
+    // phone clients do (iOS `ignoresSafeArea` at the root, Android
+    // `enableEdgeToEdge`); the safe-area insets land in AppStorage for the
+    // shell to pad with. The saved appearance decides the bar icons, loaded
+    // first so a dark-saved app does not flash dark-on-dark bars.
+    SettingsStore.load(this.context)
+      .catch(() => {
+        hilog.warn(DOMAIN, TAG, '%{public}s', 'Could not read the appearance preferences');
+      })
+      .then(() => {
+        WindowChrome.install(windowStage, SettingsStore.isDark(systemDark(this.context)));
+      });
     windowStage.loadContent('pages/Index', (err) => {
       if (err.code) {
         hilog.error(DOMAIN, TAG, 'Failed to load the content: %{public}s', JSON.stringify(err));
@@ -41,6 +56,7 @@ export default class EntryAbility extends UIAbility {
 
   onForeground(): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onForeground');
+    AppStorage.setOrCreate('alma.foreground', true);
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
@@ -50,5 +66,6 @@ export default class EntryAbility extends UIAbility {
 
   onBackground(): void {
     hilog.info(DOMAIN, TAG, '%{public}s', 'EntryAbility onBackground');
+    AppStorage.setOrCreate('alma.foreground', false);
   }
 }

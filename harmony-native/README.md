@@ -107,6 +107,29 @@ HAP is unsigned — a device rejects it with `error: no signature file, code:956
 DevEco re-writes the block every time signing is configured, so run `strip`
 before committing and `restore` before installing.
 
+**Two failures that look like signing but are not.** A signed HAP that is
+refused on a phone is rarely the certificate's fault; check these first:
+
+- `hdc list targets` prints a stale emulator entry (`127.0.0.1:5555`) beside
+the phone, and every later `hdc` call made against it answers
+`need connect-key? please confirm a device by help info`. `scripts/device-run.mjs`
+now probes each listed target and prefers a phone over the emulator; pass
+`--target <id>` to pin one.
+- `aa start` fails with `10106102` and
+`The device screen is locked during the application launch`. A locked screen
+refuses the launch no matter how the HAP is signed. `device-run.mjs` raises the
+screen timeout and wakes the device first, then retries once if it went back
+to sleep.
+
+To install and launch on the device in one step (build, signed-HAP check,
+install, wake, start, then the log lines):
+
+```bash
+node harmony-native/scripts/device-run.mjs
+node harmony-native/scripts/device-run.mjs --logs          # reprint the last lines
+node harmony-native/scripts/device-run.mjs --target 63Q02… # pin the device
+```
+
 Verify a signed HAP without trusting the build log:
 
 ```bash
@@ -211,34 +234,44 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
 - the thread ledger, ported in full; the chat view merges every event through
   it so an optimistic bubble is claimed by `optimisticId`, and rows are keyed
   by the send (`sendKey`)
+- the persistent text outbox recovers unconfirmed sends after a restart and
+  retries with the same identity after verifying the host's history
 - the chat: markdown (code, lists, tables, inline marks, math, footnotes,
-  `<details>`), tool-call cards with input/output, image attachments fetched
+  `<details>`), a browser for HTTP(S) links, a floating return-to-bottom
+  button, per-host and per-thread drafts, tool-call cards with input/output, image attachments fetched
   behind the tunnel (`AlmaApi.imageData`), message actions (copy, reactions,
   branch, delete, read aloud), dictation, question and tool-approval cards,
   Stop a turn (`stop_generation`), Regenerate, reasoning-effort picker, a
-  workspace panel (Files / Changes from the chat header), and the
-  `[Board context]` folding
-- the thread list: Recents / Projects / GTD layouts, chats by day
-  (`ChatDays`), project grouping, archive, search, fold, favorites, actions
+  workspace panel (project file tree, text and image previews, Git Changes),
+  and `[Board context]` folding
+- the thread list: Recents / Projects / GTD layouts, chats by local day,
+  Bots and Rooms, project grouping, archive, search, fold, favorites, actions
   (rename / archive / delete / set GTD status / Move up / Move down),
   Recently Deleted, and the host switcher
 - herdr: the Agents home (Needs You / Pinned / Working / Settled, By
-  Workspace), one pane's chat, the pane terminal (ANSI screen, send text/keys),
+  Workspace), live pane chat and terminal (plain-text screen, send text/keys),
   and Boards (kanban with lanes, cards, auto-run)
-- Personal (companion, Today, Routines, Bots & Rooms), Lead and Legion
+- Personal (companion, Today, routine history, reasoning effort and run-now
+  controls, Bots & Rooms), Lead and Legion
 - Settings: the categorized root and its sub-pages (Providers, Skills,
   Coding Agents, Features, background models, Terminal font/scheme, Appearance
   theme + text size, Connection log, Recently Deleted, Prompts), the
-  connection status, devices and auto-approve
+  connection status, devices, Use and Open at Launch preferences, and auto-approve
 - voice (dictation + read aloud) and local notifications
-- 340 local cases green on the host previewer (`hvigorw test`), plus the
+- the workspace panel's Files / Changes / Browser / Terminal / Screen tabs.
+  Files watches the tree and updates open previews. Browser streams live JPEGs
+  and accepts HTML previews from Files. Terminal mirrors a chat's PTYs over
+  `/ws/terminal/<id>` with a VT emulator, line input and a key bar. Screen
+  shows the paired computer and forwards touch and keyboard input over
+  `/ws/screen`
+- 418 local cases green on the host previewer (`hvigorw test`), plus the
   `RelayCrypto` cases that need a device
 
 What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):
 remote push (the server registers only ios/android, so a HarmonyOS token
-cannot be registered), the live `/ws/herdr/chat` and `/ws/herdr/screen`
-streams (polling stands in), the workspace Browser/Screen panels, and the
-deeper per-feature surfaces (routine editing, Lead handoff, Legion ops
-details, a drag gesture for the manual order). Nothing in the network path is
-unverified: AES-GCM round trip, the handshake against the real desktop and a
-real send/stream were all re-measured on the emulator.
+cannot be registered), device verification of the new herdr streams,
+WebRTC for Screen and Browser, advanced remote desktop controls, Browser
+capture verification on an unlocked Mac, Terminal font and gestures, and the
+deeper per-feature surfaces (bot routine schedule editing, Lead handoff, Legion ops
+details, a drag gesture for the manual order). The base tunnel handshake and
+ordinary chat send/stream were previously checked on the emulator.

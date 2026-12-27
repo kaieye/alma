@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { AvatarStyle, BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalRoutine, PersonalToday, PersonalTodayRow } from '../../main/ets/core/personal/PersonalModels';
+import { AvatarStyle, BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalRoutine, PersonalRoutineRun, PersonalToday, PersonalTodayRow } from '../../main/ets/core/personal/PersonalModels';
 import { Wire } from '../../main/ets/core/herdr/HerdrModels';
 
 function obj(text: string): Record<string, Object> {
@@ -105,11 +105,43 @@ export default function personalTest() {
       expect(PersonalRoutine.list([obj('{"id":"r1"}'), obj('{"name":"missing id"}')]).length).assertEqual(1);
     });
 
+    it('keeps the routine model and reasoning effort when toggling a job', 0, () => {
+      const row = PersonalRoutine.from(obj('{"id":"routine-1","scheduleType":"at","payload":{"model":"host:model","reasoningEffort":"high"}}'));
+      const enabled = row?.copyEnabled(true);
+      expect(enabled?.scheduleType).assertEqual('at');
+      expect(enabled?.model).assertEqual('host:model');
+      expect(enabled?.reasoningEffort).assertEqual('high');
+    });
+
+    it('distinguishes routine delivery receipts from genuine errors', 0, () => {
+      const success = PersonalRoutineRun.from(obj('{"id":"1","result":"Summary","error":"[Delivery Success] sent"}'));
+      const skipped = PersonalRoutineRun.from(obj('{"id":"2","error":"[Delivery Skipped] quiet"}'));
+      const failed = PersonalRoutineRun.from(obj('{"id":"3","error":"[Delivery Failed] offline"}'));
+      expect(success?.result).assertEqual('Summary');
+      expect(success?.error).assertEqual('');
+      expect(skipped?.skipped).assertTrue();
+      expect(skipped?.error).assertEqual('');
+      expect(failed?.error).assertEqual('[Delivery Failed] offline');
+    });
+
     it('resolves only safe picture ids and falls back to a name initial', 0, () => {
       expect(AvatarStyle.picturePath('pic:0123456789abcdef0123456789abcdef')).assertEqual('/api/bots/pictures/0123456789abcdef0123456789abcdef');
       expect(AvatarStyle.picturePath('pic:../other')).assertEqual('');
       expect(AvatarStyle.label('f:pebble:calm', 'Alma')).assertEqual('A');
       expect(AvatarStyle.color('red')).assertEqual('');
+    });
+
+    it('reads a tint\'s luminance, so an avatar letter can pick its ink', 0, () => {
+      // Real values, so the ink choice is pinned rather than assumed: a phone
+      // draws a readable letter, not near-black on near-black (the Alma
+      // companion's own `#1f1f23`).
+      expect(Math.abs(AvatarStyle.luminance('#1f1f23') - 0.1234) < 0.01).assertTrue();
+      expect(AvatarStyle.luminance('#ffffff') > 0.999).assertTrue();
+      expect(Math.abs(AvatarStyle.luminance('#735f84') - 0.4125) < 0.01).assertTrue();
+      // Not a colour: no luminance, so the caller falls back to the theme's ink.
+      expect(AvatarStyle.luminance('')).assertEqual(-1);
+      expect(AvatarStyle.luminance('red')).assertEqual(-1);
+      expect(AvatarStyle.luminance('#abc')).assertEqual(-1);
     });
   });
 }

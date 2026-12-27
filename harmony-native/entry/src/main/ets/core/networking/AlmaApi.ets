@@ -2,6 +2,8 @@ import { TunnelHttpResponse } from '../relay/RelayClient';
 import { HostTransport } from './HostTransport';
 import { PendingQuestion, QuestionAnswer } from './HandoffQuestions';
 import { PendingApproval } from './HandoffApprovals';
+import { ReplyTo } from '../chat/MessageReply';
+import { StreamTextPart } from '../chat/ChatTextStream';
 import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
 import { Base64 } from '../images/Base64';
@@ -895,8 +897,16 @@ export class AlmaApi {
           model.providerName = AlmaApi.stringField(raw, 'providerName') ?? '';
           const caps = raw['capabilities'];
           if (caps !== undefined && typeof caps === 'object') {
-            const reasoning = (caps as Record<string, Object>)['reasoning'];
-            model.reasoning = reasoning === true;
+            const capabilities = caps as Record<string, Object>;
+            model.reasoning = capabilities['reasoning'] === true;
+            const levels = capabilities['reasoningLevels'];
+            if (Array.isArray(levels)) {
+              for (const level of levels as Object[]) {
+                if (typeof level === 'string' && level.length > 0) {
+                  model.reasoningLevels.push(level);
+                }
+              }
+            }
           }
           out.push(model);
         }
@@ -1683,6 +1693,7 @@ export class ModelInfo {
   providerName: string = '';
   /** Whether the model supports reasoning effort levels. */
   reasoning: boolean = false;
+  reasoningLevels: string[] = [];
 }
 
 /** The fields of `/api/health` this client reads. */
@@ -2017,6 +2028,9 @@ export class ChatMessageDto {
   text: string = '';
   /** The model's thinking, when the host sent a reasoning part. */
   reasoning: string = '';
+  textParts: StreamTextPart[] = [];
+  streamEpoch: string = '';
+  streamSeq: number | undefined = undefined;
   /** A tool call's name, when the last part is a tool call. */
   toolName: string = '';
   /** Whether the message has any tool part. */
@@ -2027,6 +2041,8 @@ export class ChatMessageDto {
   tools: ToolCallPart[] = [];
   /** File/image parts the message carries. */
   attachments: MessageAttachment[] = [];
+  /** The message this one answers (`metadata.replyTo`), for the quote strip. */
+  replyTo: ReplyTo | undefined = undefined;
   createdAt: string = '';
 
   /**
@@ -2061,10 +2077,12 @@ export class ChatMessageDto {
       if (parts !== undefined) {
         const texts: string[] = [];
         const reasonings: string[] = [];
-        for (const part of parts) {
+        for (let index = 0; index < parts.length; index++) {
+          const part = parts[index];
           const kind = AlmaApi.stringField(part, 'type');
           const text = AlmaApi.stringField(part, 'text');
           if (kind === 'reasoning' || kind === 'reasoning_text') {
+            dto.addTextPart(index, true, text ?? '');
             if (text !== undefined) {
               reasonings.push(text);
             }
@@ -2108,6 +2126,9 @@ export class ChatMessageDto {
           if (text !== undefined) {
             texts.push(text);
           }
+          if (kind === 'text' || text !== undefined) {
+            dto.addTextPart(index, false, text ?? '');
+          }
         }
         dto.text = texts.join('\n\n');
         dto.reasoning = reasonings.join('\n\n');
@@ -2120,9 +2141,39 @@ export class ChatMessageDto {
       dto.slotId = AlmaApi.stringField(meta, 'slotId');
       dto.optimisticId = AlmaApi.stringField(meta, 'optimisticId');
       dto.depth = AlmaApi.numberField(meta, 'depth');
+      dto.replyTo = ReplyTo.from(objectAt(meta, 'replyTo'));
+      dto.streamEpoch = AlmaApi.stringField(meta, 'streamEpoch') ?? '';
+      const sequence = AlmaApi.numberField(meta, 'streamSeq');
+      if (sequence !== undefined && Number.isInteger(sequence) && sequence >= 0) {
+        dto.streamSeq = sequence;
+      }
+    }
+    // The server's row also carries `slotId`/`depth` at the top level on
+    // some builds; both clients read either place (`ThreadModel.swift:1290`, row
+    // decoding). Metadata wins when both are present.
+    if (dto.slotId === undefined) {
+      dto.slotId = AlmaApi.stringField(raw, 'slotId');
+    }
+    if (dto.depth === undefined) {
+      dto.depth = AlmaApi.numberField(raw, 'depth');
     }
     return dto;
   }
+
+  private addTextPart(index: number, reasoning: boolean, text: string): void {
+    const part = new StreamTextPart();
+    part.index = index;
+    part.reasoning = reasoning;
+    part.text = text;
+    this.textParts.push(part);
+  }
+}
+
+function objectAt(raw: Record<string, Object>, key: string): Record<string, Object> | undefined {
+  const value = raw[key];
+  return value !== undefined && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, Object>
+    : undefined;
 }
 
 function decodeUtf8(bytes: Uint8Array): string {

@@ -1,4 +1,6 @@
 import { curves } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { settings } from '@kit.BasicServicesKit';
 import { Palette, Theme, Tokens } from './Tokens';
 
 /**
@@ -116,6 +118,60 @@ export function pressCurve(pressed: boolean): Curve | ICurve {
 
 export function pressDuration(pressed: boolean): number {
   return pressed ? 90 : 280;
+}
+
+/** Treat an unreadable system effects preference as a request for a still surface. */
+export function floatingEffects(context: common.Context | undefined): boolean {
+  if (context === undefined || !canIUse('SystemCapability.ArkUI.ArkUI.Full')
+    || !canIUse('SystemCapability.Applications.Settings.Core')) {
+    return false;
+  }
+  try {
+    const scale = settings.getValueSync(context, settings.display.ANIMATOR_DURATION_SCALE, '1');
+    return Number(scale) > 0;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** The button owns the entire hit area, including the glass rim. */
+@Component
+export struct FloatingActionSurface {
+  @Prop dark: boolean = false;
+  @Prop effects: boolean = false;
+  @Prop actionEnabled: boolean = true;
+  @Prop label: string = '';
+  @Prop actionId: string = '';
+  @BuilderParam content: () => void = this.emptyContent;
+  onTap: () => void = () => {};
+
+  @Builder
+  private emptyContent() {
+  }
+
+  build() {
+    Button({ type: ButtonType.Capsule, stateEffect: true }) {
+      this.content()
+    }
+    .constraintSize({ minWidth: 44, minHeight: 44 })
+    .padding({ left: 12, right: 12 })
+    .backgroundColor(this.effects ? GlassSurface.barFill(this.dark) : Theme.of(this.dark).bg)
+    .backdropBlur(this.effects ? GlassSurface.blur(this.dark) : 0)
+    .border({ width: 0.8, color: this.dark ? Palette.borderDark : Palette.border })
+    .shadow({
+      radius: this.effects ? GlassSurface.shadowRadius(this.dark) : 0,
+      color: GlassSurface.shadowColor(this.dark),
+      offsetX: 0,
+      offsetY: 2
+    })
+    .hitTestBehavior(HitTestMode.Block)
+    .id(this.actionId)
+    .accessibilityText(this.label)
+    .enabled(this.actionEnabled)
+    .onClick(() => {
+      this.onTap();
+    })
+  }
 }
 
 /**

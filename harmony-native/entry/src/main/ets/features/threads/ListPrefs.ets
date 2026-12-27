@@ -22,6 +22,9 @@ export class ListPrefs {
   projectsSort: string = '';
   gtdSort: string = '';
   collapsed: string[] = [];
+  phoneUse: string = 'computer';
+  launchPage: string = 'home';
+  personalHome: boolean = true;
 
   private store: preferences.Preferences | undefined = undefined;
 
@@ -43,10 +46,13 @@ export class ListPrefs {
       return;
     }
     try {
-      this.layout = String(store.get(ListPrefs.LAYOUT_KEY, 'recents'));
-      this.projectsSort = String(store.get(ListPrefs.PROJECTS_SORT_KEY, ''));
-      this.gtdSort = String(store.get(ListPrefs.GTD_SORT_KEY, ''));
-      const raw = String(store.get(ListPrefs.COLLAPSED_KEY, ''));
+      this.layout = String(store.getSync(ListPrefs.LAYOUT_KEY, 'recents'));
+      this.projectsSort = String(store.getSync(ListPrefs.PROJECTS_SORT_KEY, ''));
+      this.gtdSort = String(store.getSync(ListPrefs.GTD_SORT_KEY, ''));
+      this.phoneUse = String(store.getSync('phone.use', 'computer'));
+      this.launchPage = String(store.getSync('launch.page', 'home'));
+      this.personalHome = String(store.getSync('home.personal', 'true')) !== 'false';
+      const raw = String(store.getSync(ListPrefs.COLLAPSED_KEY, ''));
       const ids: string[] = [];
       if (raw.length > 0) {
         for (const id of raw.split(',')) {
@@ -59,6 +65,31 @@ export class ListPrefs {
     } catch (e) {
       Logger.warn('list preferences unreadable');
     }
+  }
+
+  shownFor(id: string): string | undefined {
+    try {
+      const value = this.store?.getSync(`launch.shown.${id}`, '');
+      return value === 'alma' || value === 'both' || value === 'herdr' ? value : undefined;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  async setShown(context: common.Context, id: string, value: string): Promise<void> {
+    if (this.shownFor(id) !== value) {
+      await this.put(context, `launch.shown.${id}`, value);
+    }
+  }
+
+  async setPhoneUse(context: common.Context, value: string): Promise<void> {
+    this.phoneUse = value;
+    await this.put(context, 'phone.use', value);
+  }
+
+  async setLaunchPage(context: common.Context, value: string): Promise<void> {
+    this.launchPage = value;
+    await this.put(context, 'launch.page', value);
   }
 
   async setLayout(context: common.Context, key: string): Promise<void> {

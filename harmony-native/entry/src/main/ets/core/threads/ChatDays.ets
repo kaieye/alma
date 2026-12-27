@@ -57,8 +57,8 @@ export class ChatDays {
   private static readonly DAY_MS: number = 86400000;
 
   /** The phone's UTC offset in minutes east of UTC (Shanghai: 480). */
-  static localOffset(): number {
-    return -new Date().getTimezoneOffset();
+  static localOffset(at: number = Date.now()): number {
+    return -new Date(at).getTimezoneOffset();
   }
 
   /**
@@ -68,7 +68,6 @@ export class ChatDays {
    * aren't in the rows.
    */
   static days(rows: DayRow[], groupDates?: Map<string, number>, offsetMin?: number): ChatDay[] {
-    const offset = offsetMin ?? ChatDays.localOffset();
     const out: ChatDay[] = [];
     const at = new Map<number, number>();
     let i = 0;
@@ -94,7 +93,7 @@ export class ChatDays {
         }
         time = rows[i].time;
       }
-      const day = ChatDays.dayNumber(time, offset);
+      const day = ChatDays.dayNumber(time, offsetMin);
       const bucket = at.get(day);
       if (bucket !== undefined) {
         for (let k = i; k < end; k++) {
@@ -106,7 +105,7 @@ export class ChatDays {
           slice.push(rows[k]);
         }
         at.set(day, out.length);
-        out.push(new ChatDay(ChatDays.startOfDay(day, offset), slice));
+        out.push(new ChatDay(ChatDays.startOfDay(day, offsetMin), slice));
       }
       i = end;
     }
@@ -119,14 +118,13 @@ export class ChatDays {
    * word for it (Chinese), else the date.
    */
   static title(dayStart: number, now: number, offsetMin?: number, lang?: string): string {
-    const offset = offsetMin ?? ChatDays.localOffset();
     const language = ChatDays.lang(lang);
-    const near = ChatDays.near(dayStart, now, offset, language);
+    const near = ChatDays.near(dayStart, now, offsetMin, language);
     if (near !== undefined) {
       return near;
     }
-    const day = ChatDays.civil(ChatDays.dayNumber(dayStart, offset));
-    const today = ChatDays.civil(ChatDays.dayNumber(now, offset));
+    const day = ChatDays.civil(ChatDays.dayNumber(dayStart, offsetMin));
+    const today = ChatDays.civil(ChatDays.dayNumber(now, offsetMin));
     const sameYear = day.year === today.year;
     if (language === 'zh') {
       return sameYear
@@ -142,11 +140,12 @@ export class ChatDays {
    * date. Chinese uses a 24-hour clock, English a 12-hour one.
    */
   static short(at: number, now: number, offsetMin?: number, lang?: string): string {
-    const offset = offsetMin ?? ChatDays.localOffset();
     const language = ChatDays.lang(lang);
-    const away = ChatDays.dayNumber(now, offset) - ChatDays.dayNumber(at, offset);
+    const day = ChatDays.dayNumber(at, offsetMin);
+    const todayNumber = ChatDays.dayNumber(now, offsetMin);
+    const away = todayNumber - day;
     if (away <= 0) {
-      const local = at + offset * 60000;
+      const local = at + (offsetMin ?? ChatDays.localOffset(at)) * 60000;
       let hour = Math.floor(local / 3600000) % 24;
       if (hour < 0) {
         hour += 24;
@@ -164,16 +163,16 @@ export class ChatDays {
       const h12 = hour % 12 === 0 ? 12 : hour % 12;
       return `${h12}:${mm} ${suffix}`;
     }
-    const near = ChatDays.near(at, now, offset, language);
+    const near = ChatDays.near(at, now, offsetMin, language);
     if (near !== undefined) {
       return near;
     }
-    const civil = ChatDays.civil(ChatDays.dayNumber(at, offset));
+    const civil = ChatDays.civil(day);
     if (away < 7) {
-      const weekday = ChatDays.weekday(ChatDays.dayNumber(at, offset));
+      const weekday = ChatDays.weekday(day);
       return language === 'zh' ? ChatDays.WEEKDAYS_ZH[weekday] : ChatDays.WEEKDAYS_EN[weekday];
     }
-    const today = ChatDays.civil(ChatDays.dayNumber(now, offset));
+    const today = ChatDays.civil(todayNumber);
     const sameYear = civil.year === today.year;
     if (language === 'zh') {
       return sameYear
@@ -186,13 +185,20 @@ export class ChatDays {
   }
 
   /** The local calendar day number (days since 1970-01-01 in that zone). */
-  static dayNumber(ms: number, offsetMin: number): number {
-    return Math.floor((ms + offsetMin * 60000) / ChatDays.DAY_MS);
+  static dayNumber(ms: number, offsetMin?: number): number {
+    return Math.floor((ms + (offsetMin ?? ChatDays.localOffset(ms)) * 60000) / ChatDays.DAY_MS);
   }
 
   /** Epoch milliseconds of local midnight starting that day. */
-  static startOfDay(dayNumber: number, offsetMin: number): number {
-    return dayNumber * ChatDays.DAY_MS - offsetMin * 60000;
+  static startOfDay(dayNumber: number, offsetMin?: number): number {
+    if (offsetMin !== undefined) {
+      return dayNumber * ChatDays.DAY_MS - offsetMin * 60000;
+    }
+    const civil = ChatDays.civil(dayNumber);
+    const midnight = new Date(0);
+    midnight.setFullYear(civil.year, civil.month - 1, civil.day);
+    midnight.setHours(0, 0, 0, 0);
+    return midnight.getTime();
   }
 
   /** An ISO timestamp as epoch ms; undefined when it does not parse. */
@@ -212,7 +218,7 @@ export class ChatDays {
   }
 
   /** Today and the two days before it, in the words the language has. */
-  private static near(at: number, now: number, offset: number, lang: string): string | undefined {
+  private static near(at: number, now: number, offset: number | undefined, lang: string): string | undefined {
     let away = ChatDays.dayNumber(now, offset) - ChatDays.dayNumber(at, offset);
     // A computer's clock a little ahead: a chat from tomorrow is today's.
     if (away < 0) {

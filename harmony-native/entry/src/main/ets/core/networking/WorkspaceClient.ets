@@ -1,41 +1,16 @@
-import { util } from '@kit.ArkTS';
 import { HostTransport } from './HostTransport';
 import { TunnelHttpResponse } from '../relay/RelayClient';
 import { Wire } from '../herdr/HerdrModels';
+import { Utf8 } from '../markdown/Utf8';
+import { WorkspaceFileTree, WorkspaceFileContent, WorkspaceFilePath } from '../workspace/WorkspaceFiles';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
 
-/** One file in a folder listing (`GET /api/fs/browse`). */
-export class FolderEntry {
-  name: string = '';
-  path: string = '';
-  isDirectory: boolean = false;
-}
+export class WorkspaceRequestError extends Error {
+  readonly status: number;
 
-/** One folder and its entries. */
-export class FolderListing {
-  path: string = '';
-  parent: string | undefined = undefined;
-  entries: FolderEntry[] = [];
-
-  static from(raw: Record<string, Object> | undefined): FolderListing | undefined {
-    if (raw === undefined) {
-      return undefined;
-    }
-    const listing = new FolderListing();
-    listing.path = Wire.str(raw, 'path') ?? '';
-    listing.parent = Wire.str(raw, 'parent');
-    for (const entry of Wire.list(raw, 'entries')) {
-      const name = Wire.str(entry, 'name');
-      if (name === undefined || name.length === 0) {
-        continue;
-      }
-      const row = new FolderEntry();
-      row.name = name;
-      row.path = Wire.str(entry, 'path') ?? '';
-      row.isDirectory = Wire.bool(entry, 'isDirectory') ?? false;
-      listing.entries.push(row);
-    }
-    return listing;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
   }
 }
 
@@ -114,10 +89,8 @@ export class GitStatus {
  * The workspace surface of one chat's project: the folder listing, file
  * contents, and the project's git status and diffs.
  *
- * Port of the routes `android-native/.../artifacts/ArtifactAPI.kt` and
- * `GitAPI.kt` use (`GET /api/fs/browse`, `GET /api/files-abs`,
- * `GET /api/workspaces/:id/git/status|diff`), over the same `HostTransport`
- * as the rest of this client.
+ * Project-relative routes from the iOS and Android ArtifactAPI, over the
+ * same paired HostTransport as the rest of this client.
  */
 export class WorkspaceClient {
   private readonly transport: HostTransport;
@@ -128,60 +101,89 @@ export class WorkspaceClient {
     this.device = device;
   }
 
-  private headers(json: boolean): Map<string, string> {
+  private headers(accept: string = 'application/json'): Map<string, string> {
     const headers = new Map<string, string>();
-    headers.set('accept', 'application/json');
-    if (json) {
-      headers.set('content-type', 'application/json');
-    }
+    headers.set('accept', accept);
     this.device?.apply(headers);
     return headers;
   }
 
   private async getText(path: string): Promise<string | undefined> {
-    const response: TunnelHttpResponse = await this.transport.fetch('GET', path, this.headers(false));
+    const response: TunnelHttpResponse = await this.transport.fetch('GET', path, this.headers());
     if (response.status < 200 || response.status > 299) {
       return undefined;
     }
-    try {
-      return new util.TextDecoder().decodeToString(response.body);
-    } catch (e) {
-      return undefined;
-    }
+    return Utf8.decode(response.body);
   }
 
   private static query(params: string[]): string {
     return params.length > 0 ? `?${params.join('&')}` : '';
   }
 
-  /** `GET /api/fs/browse` — one folder and its entries. */
-  async browse(path: string, showHidden: boolean = false): Promise<FolderListing | undefined> {
-    const query = WorkspaceClient.query([
-      `path=${encodeURIComponent(path)}`,
-      `showHidden=${showHidden ? 'true' : 'false'}`
-    ]);
-    const text = await this.getText(`/api/fs/browse${query}`);
-    if (text === undefined) {
-      return undefined;
+  private async getFileResource(path: string, accept: string): Promise<Uint8Array> {
+    const response = await this.transport.fetch('GET', path, this.headers(accept));
+    if (response.status < 200 || response.status > 299) {
+      if (response.status === 0) {
+        throw new WorkspaceRequestError(0, 'Could not reach your computer.');
+      }
+      const raw = Wire.parseObject(Utf8.decode(response.body));
+      const detail = raw !== undefined ? Wire.str(raw, 'error') : undefined;
+      throw new WorkspaceRequestError(response.status, detail ?? `The computer returned HTTP ${response.status}.`);
     }
-    return FolderListing.from(Wire.parseObject(text));
+    return response.body;
   }
 
-  /** `GET /api/files-abs` — one text file's contents. */
-  async readFile(path: string, maxBytes: number = 400000): Promise<string | undefined> {
-    const query = WorkspaceClient.query([
-      `path=${encodeURIComponent(path)}`,
-      `maxBytes=${maxBytes}`
-    ]);
-    const text = await this.getText(`/api/files-abs${query}`);
-    if (text === undefined) {
-      return undefined;
+  async files(workspaceId: string, showHidden: boolean, refresh: boolean = false): Promise<WorkspaceFileTree> {
+    const query = `?showHiddenFiles=${showHidden}${refresh ? '&refresh=true' : ''}`;
+    const bytes = await this.getFileResource(`/api/workspaces/${encodeURIComponent(workspaceId)}/files${query}`,
+      'application/json');
+    const tree = WorkspaceFileTree.from(Wire.parseObject(Utf8.decode(bytes)));
+    if (tree === undefined) {
+      throw new Error('The computer returned an invalid file list.');
     }
-    const parsed = Wire.parseObject(text);
-    if (parsed === undefined) {
-      return undefined;
+    return tree;
+  }
+
+  private fileRoute(workspaceId: string, path: string, route: string): string {
+    const encoded = WorkspaceFilePath.encode(path);
+    if (encoded === undefined) {
+      throw new Error('Invalid project file path.');
     }
-    return Wire.str(parsed, 'content');
+    return `/api/workspaces/${encodeURIComponent(workspaceId)}/${route}/${encoded}`;
+  }
+
+  async fileContent(workspaceId: string, path: string): Promise<WorkspaceFileContent> {
+    const bytes = await this.getFileResource(`${this.fileRoute(workspaceId, path, 'files')}?maxBytes=400000`,
+      'application/json');
+    const preview = WorkspaceFileContent.from(Wire.parseObject(Utf8.decode(bytes)));
+    if (preview === undefined) {
+      throw new Error('The computer returned an invalid file preview.');
+    }
+    return preview;
+  }
+
+  fileBytes(workspaceId: string, path: string): Promise<Uint8Array> {
+    return this.getFileResource(this.fileRoute(workspaceId, path, 'files-binary'), 'application/octet-stream');
+  }
+
+  async startStaticPreview(workspaceId: string, path: string): Promise<string> {
+    if (WorkspaceFilePath.encode(path) === undefined) {
+      throw new Error('Invalid project file path.');
+    }
+    const payload: Record<string, Object> = {};
+    payload['staticOnly'] = true;
+    payload['entryFile'] = path;
+    const headers = this.headers();
+    headers.set('content-type', 'application/json');
+    const route = `/api/workspaces/${encodeURIComponent(workspaceId)}/preview/start`;
+    const response = await this.transport.fetch('POST', route, headers, Utf8.encode(JSON.stringify(payload)));
+    const parsed = Wire.parseObject(Utf8.decode(response.body));
+    const url = parsed !== undefined ? Wire.str(parsed, 'url') : undefined;
+    if (response.status >= 200 && response.status < 300 && url !== undefined && /^https?:\/\//i.test(url)) {
+      return url;
+    }
+    const detail = parsed !== undefined ? (Wire.str(parsed, 'lastError') ?? Wire.str(parsed, 'error')) : undefined;
+    throw new WorkspaceRequestError(response.status, detail ?? 'Could not start a project preview on your computer.');
   }
 
   /** `GET /api/workspaces/:id/git/status` — the project's git state. */
