@@ -135,7 +135,6 @@ export struct GlassIconButton {
   /** The glyph colour; the accent when unset. */
   tint: string = '';
   /** The circle's diameter (36 for a bar, 40 for a trailing action). */
-  /** The circle's diameter. */
   diameter: number = 40;
   dark: boolean = false;
   /** Accessible name for the control. */

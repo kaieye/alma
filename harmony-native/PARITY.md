@@ -800,7 +800,10 @@ density 560, system language 中文) on 2026-12-27 against a real desktop
       title, subtitle, 50-high prominent "扫描二维码", plain "粘贴配对链接",
       bottom hint. Matches the geometry and the zh-Hans strings recorded in
       §1.3. The 30px close button is absent on first launch, as on iOS.
-- [x] `02-threads.png` — the thread list after the `harmony/d` merge:
+- [x] `02-threads.png` — the thread list after the `harmony/d` merge (header
+      redrawn 2026-12-27: navigation on one row — Archived / Personal / Agents /
+      Settings — and the list's own + New / Refresh on a second, so nothing
+      clips on a phone width):
       `Recents` / `Projects` / `GTD` titles, chats grouped by day (`Today` /
       `Yesterday` with the time at the row's end), the favourite star per row,
       the host name and connection state, and `Archived` / `Agents` /

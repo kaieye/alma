@@ -407,11 +407,12 @@ export struct AppShell {
   private hostPage() {
     Column() {
       // Header: the actions beside the list (the host's name lives in the
-      // list). The row scrolls sideways when it outgrows a narrow phone, so
-      // the last button is never clipped.
-      Scroll() {
-        Row() {
-          Button('Archived')
+      // list). Six actions do not fit one phone-width row at a readable size,
+      // so they sit on two: navigation on the first (Archived, Personal,
+      // Agents, Settings), the list's own actions on the second (+ New,
+      // Refresh) — nothing is clipped on a narrow screen.
+      Row({ space: 4 }) {
+        Button(this.showArchived ? 'Chats' : 'Archived')
           .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
@@ -452,31 +453,35 @@ export struct AppShell {
           .onClick(() => {
             this.openSettings();
           })
+      }
+      .width('100%')
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: 0 })
+
+      // The list's own actions on their own line, so the navigation row above
+      // never crowds them off a phone's width.
+      Row({ space: 4 }) {
+        Blank()
         Button('+ New')
           .fontSize(this.fs(Tokens.textCaption))
-          .height(32)
+          .height(30)
           .borderRadius(8)
           .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
           .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
           .onClick(() => {
             this.newThread();
           })
-          Button('Refresh')
-            .fontSize(this.fs(Tokens.textCaption))
-            .height(32)
-            .borderRadius(8)
-            .fontColor(this.secondary())
-            .backgroundColor(Color.Transparent)
-            .onClick(() => {
-              this.connect();
-            })
-        }
-        .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm })
+        Button('Refresh')
+          .fontSize(this.fs(Tokens.textCaption))
+          .height(30)
+          .borderRadius(8)
+          .fontColor(this.secondary())
+          .backgroundColor(Color.Transparent)
+          .onClick(() => {
+            this.connect();
+          })
       }
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
       .width('100%')
-      .padding({ top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, bottom: Tokens.spaceSm })
 
       // Search: a plain field; an empty query shows the whole list again.
       TextInput({ placeholder: 'Search conversations…', text: this.searchQuery })
