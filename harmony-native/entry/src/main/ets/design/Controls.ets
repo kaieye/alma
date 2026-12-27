@@ -44,20 +44,20 @@ export function themeFor(themeMode: string, systemDark: boolean): Theme {
 @Component
 export struct IconButton {
   /** A `sys.symbol.*` resource (preferred). */
-  icon: Resource | undefined = undefined;
+  @Prop icon: Resource | undefined = undefined;
   /** A short text label when there is no symbol (e.g. a count). */
-  text: string = '';
+  @Prop text: string = '';
   /** Glyph size in vp; 22 for a back chevron, 18 for a trailing action. */
-  iconSize: number = 18;
+  @Prop iconSize: number = 18;
   /** 36 for a bar action, 44 for a tappable row end. */
-  size: number = 36;
+  @Prop size: number = 36;
   /** The glyph colour; the theme's foreground when unset. */
-  tint: string = '';
+  @Prop tint: string = '';
   @Prop dark: boolean = false;
   /** A floating glass circle instead of a flat transparent one. */
-  filled: boolean = false;
+  @Prop filled: boolean = false;
   /** Accessible name. */
-  label: string = '';
+  @Prop label: string = '';
   onTap: (() => void) | undefined = undefined;
 
   @State private pressed: boolean = false;

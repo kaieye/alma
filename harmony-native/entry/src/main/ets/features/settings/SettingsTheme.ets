@@ -48,15 +48,19 @@ export class SettingsStyle {
   }
 
   static input(dark: boolean): string {
-    return dark ? Palette.borderDark : '#f1f1f4';
+    return dark ? Palette.borderDark : Palette.pill;
   }
 
   static danger(dark: boolean): string {
-    return dark ? '#f28b82' : '#d64545';
+    return dark ? Palette.destructiveDark : Palette.destructive;
   }
 
+  /** The accent: Magpie's graphite (iOS `Theme.Palette.primary` / Android
+   *  `P.primary`). Settings used a system blue (`#2f6fed` / `#7cb2ff`), which
+   *  does not exist in the other clients' palette and made Settings the one
+   *  screen with a different accent. */
   static accent(dark: boolean): string {
-    return dark ? '#7cb2ff' : '#2f6fed';
+    return dark ? Palette.primaryDark : Palette.primary;
   }
 
   static primaryFg(dark: boolean): string {
