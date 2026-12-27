@@ -9,6 +9,7 @@ import {
   HerdrSnapshot
 } from '../../core/herdr/HerdrModels';
 import { BoardContextFold, ChatPageMerge } from '../../core/herdr/HerdrModel';
+import { TerminalPaneView } from './TerminalPaneView';
 import { Palette, Tokens } from '../../design/Tokens';
 
 /**
@@ -41,6 +42,8 @@ export struct AgentChatView {
   @State private pageEnd: number = 0;
   /** The error code of an answer with no page (`no_agent_session`, ...). */
   @State private unavailable: string = '';
+  /** Whether the pane's terminal screen is shown instead of its chat. */
+  @State private showTerminal: boolean = false;
   private unsubscribe: (() => void) | undefined = undefined;
   private refreshTimer: number = -1;
   private loadingOlder: boolean = false;
@@ -195,7 +198,9 @@ export struct AgentChatView {
   build() {
     Column() {
       this.header()
-      if (this.loading) {
+      if (this.showTerminal) {
+        TerminalPaneView({ paneID: this.paneID, herdr: this.herdr })
+      } else if (this.loading) {
         Column() {
           LoadingProgress()
             .width(28)
@@ -252,7 +257,9 @@ export struct AgentChatView {
         .layoutWeight(1)
         .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
       }
-      this.composer()
+      if (!this.showTerminal) {
+        this.composer()
+      }
     }
     .width('100%')
     .height('100%')
@@ -288,6 +295,15 @@ export struct AgentChatView {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
+      Button(this.showTerminal ? 'Chat' : 'Terminal')
+        .fontSize(Tokens.textCaption)
+        .height(30)
+        .borderRadius(8)
+        .fontColor(this.secondary())
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.showTerminal = !this.showTerminal;
+        })
       if (this.showStop()) {
         Button(this.stopping ? 'Stopping…' : 'Stop')
           .fontSize(Tokens.textCaption)

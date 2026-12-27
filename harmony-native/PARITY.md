@@ -443,11 +443,21 @@ healthy ≥5s session.
         in `HerdrModels`/`HerdrSnapshotDelta`/`Agents home ordering`/
         `ChatPageMerge`/`BoardContext folding` suites) registered in
         `List.test.ets`
+  - [x] Terminal screen (`core/herdr/TerminalScreen.ets`,
+        `features/agents/TerminalPaneView.ets`, `HerdrClient.screen` /
+        `sendText` / `sendKeys`): the pane's visible screen read with
+        `pane.read` (ANSI format, polled every 1s while visible), ANSI escape
+        sequences stripped, tabs/backspace/CR applied, rows reflowed to a
+        column width and capped; a monospace scroll view, a text field that
+        types via `pane.send_text`, and Esc / Ctrl-C / Enter keys via
+        `pane.send_keys`; opened from the agent chat header's Terminal button.
+        11 local cases (`entry/src/test/herdr/TerminalScreenTest.ets`)
   - [ ] Not ported: the live `/ws/herdr/chat` chat stream and `/ws/herdr/screen`
-        terminal view (the chat polls `since=` every 2.5s instead), the
-        terminal/screen view, tabs/workspace management (new/close/rename),
-        later/archive/groups/mutes, search, the rail, recaps, PRs/landed and
-        attachments (the subagent-task list stays as the no-herdr fallback)
+        terminal stream (the chat polls `since=` every 2.5s and the terminal
+        polls `pane.read` every 1s instead), terminal colours, tabs/workspace
+        management (new/close/rename), later/archive/groups/mutes, search,
+        the rail, recaps, PRs/landed and attachments (the subagent-task list
+        stays as the no-herdr fallback)
 - [x] Boards (`docs/board.md`): `core/boards/BoardModels.ets` and
       `core/networking/BoardsClient.ets` provide defensive models, card status
       and needs-you derivation, board-context folding, move/parallel patches
@@ -455,7 +465,8 @@ healthy ≥5s session.
       Agents header and provides board/lane/card management and auto-run
       controls; `entry/src/test/boards/BoardsTest.ets` covers parsing, status,
       needs-you, context folding and pure patches
-- [ ] Boards terminal pane view
+- [ ] Boards terminal pane view (the pane terminal is reachable from the
+      agent chat; a card's chat is not opened from the board yet)
 - [x] Settings → Connection: the active host and its state (Connected /
       Connecting… / Offline / Not connected), as the other clients word it
 - [x] Providers list in Settings (`GET /api/providers`): name, type, model

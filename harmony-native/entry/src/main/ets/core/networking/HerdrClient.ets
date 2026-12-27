@@ -515,12 +515,23 @@ export class HerdrClient {
       }
     }
   }
-  /** Reads one pane's visible screen as plain text (`pane.read`). */
-  async screen(paneID: string): Promise<string> {
+  /** Types raw text into a pane (`pane.send_text`, Android's `sendText`). */
+  async sendText(paneID: string, text: string): Promise<void> {
+    const params: Record<string, Object> = {};
+    params['pane_id'] = paneID;
+    params['text'] = text;
+    await this.rpc('pane.send_text', params, true);
+  }
+
+  /**
+   * Reads one pane's visible screen (`pane.read`): plain text by default, or
+   * the ANSI-coloured text when `ansi` is true (Android's `screen(pane, ansi)`).
+   */
+  async screen(paneID: string, ansi: boolean = false): Promise<string> {
     const params: Record<string, Object> = {};
     params['pane_id'] = paneID;
     params['source'] = 'visible';
-    params['format'] = 'text';
+    params['format'] = ansi ? 'ansi' : 'text';
     const result = await this.rpc('pane.read', params, false);
     if (result === undefined || result === null || typeof result !== 'object') {
       return '';
