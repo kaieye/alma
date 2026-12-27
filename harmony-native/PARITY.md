@@ -710,26 +710,32 @@ density 560, system language 中文) on 2026-12-27 against a real desktop
       title, subtitle, 50-high prominent "扫描二维码", plain "粘贴配对链接",
       bottom hint. Matches the geometry and the zh-Hans strings recorded in
       §1.3. The 30px close button is absent on first launch, as on iOS.
-- [x] `02-threads.png` — the thread list (first cut): host name + link state,
-      `Archived` / `Agents` / `Settings` / `+ New` / `Refresh` buttons, search
-      field, project groups (`alma`, `default`, `No project`). **Known gap at
-      capture time**: the favourite star is clipped at the right edge of a row
-      (the row content extends past `1320`), and the list has not yet got the
-      iOS/Android Recents/Projects/GTD titles or chats-by-day grouping (the
-      `harmony/d` worktree addresses that).
+- [x] `02-threads.png` — the thread list after the `harmony/d` merge:
+      `Recents` / `Projects` / `GTD` titles, chats grouped by day (`Today` /
+      `Yesterday` with the time at the row's end), the favourite star per row,
+      the host name and connection state, and `Archived` / `Agents` /
+      `Settings` / `+ New` / `Refresh` in the top bar. (The first cut's
+      clipped star is gone; the layout tree puts the star at
+      `[1166,890][1292,1016]`, inside the 1320px screen.)
 - [x] `03-chat.png` — one conversation: title, model button
       (`magpie:jiji/gpt-6.3-astra`), "You" / "Alma" rows, the tool-call marker
       ("Used run_script · output-available"), multi-paragraph reply text,
       `67K · 7%` context gauge, `↻` and `Send` in the composer. The typed
       `ping` was sent through the tunnel and the reply streamed back.
-- [x] `04-settings.png` — Settings (first cut): Providers (Magpie · custom · 6
-      models, On), then every skill the host has as a full-height row.
-      **Known gap at capture time**: the skills list is not folded or
-      grouped and fills the page; the real Settings root (sections, sub-pages,
-      connection log, appearance, terminal, etc.) is the `harmony/c` worktree's
-      job.
-- [ ] Agents (herdr) screenshot — pending the `harmony/e` worktree; the
-      existing Agents screen is the pre-herdr `GET /api/agents` first cut.
+- [x] `04-settings.png` — the Settings root after the `harmony/c` merge:
+      `Your Device` (Forget This Device), `Connection` (host, Encryption,
+      Paired, Alma on the Computer, Check for Updates), `Features to Show`,
+      `Providers` (N models), `Coding Agents`, `Tool model`, `Skills`,
+      `Recently Deleted`, `Appearance` (System / Light / Dark), with the
+      pushed pages behind the rows (terminal font/scheme, connection log,
+      prompts, etc.). The flat skills list of the first cut is gone.
+- [x] `05-agents.png` — the herdr Agents home after the `harmony/e` merge:
+      `Spaces` / `Needs You First` controls, `Settled` section with the live
+      pane (`Tab 1` · `shell · docs`), from `/api/herdr/workspaces` +
+      `/ws/herdr?delta=1`.
+- [x] `06-agent-chat.png` — one herdr pane's chat (`Tab 1` header, `Chat` /
+      `Idle` state, "No conversation yet / Send a message to start.", the
+      composer "Message the agent…" + Send).
 
 HarmonyOS-only differences to record next to each screenshot:
 
