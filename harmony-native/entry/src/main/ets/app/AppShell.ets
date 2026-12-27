@@ -406,9 +406,12 @@ export struct AppShell {
   @Builder
   private hostPage() {
     Column() {
-      // Header: the actions beside the list (the host's name lives in the list).
-      Row() {
-        Button('Archived')
+      // Header: the actions beside the list (the host's name lives in the
+      // list). The row scrolls sideways when it outgrows a narrow phone, so
+      // the last button is never clipped.
+      Scroll() {
+        Row() {
+          Button('Archived')
           .fontSize(this.fs(Tokens.textCaption))
           .height(32)
           .borderRadius(8)
@@ -458,18 +461,22 @@ export struct AppShell {
           .onClick(() => {
             this.newThread();
           })
-        Button('Refresh')
-          .fontSize(this.fs(Tokens.textCaption))
-          .height(32)
-          .borderRadius(8)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.connect();
-          })
+          Button('Refresh')
+            .fontSize(this.fs(Tokens.textCaption))
+            .height(32)
+            .borderRadius(8)
+            .fontColor(this.secondary())
+            .backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.connect();
+            })
+        }
+        .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm })
       }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
       .width('100%')
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+      .padding({ top: Tokens.spaceSm, bottom: Tokens.spaceSm })
 
       // Search: a plain field; an empty query shows the whole list again.
       TextInput({ placeholder: 'Search conversations…', text: this.searchQuery })

@@ -13,6 +13,7 @@ import { Logger } from '../../platform/Logger';
 import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
 import { Haptics } from '../../platform/Haptics';
+import { IconButton } from '../../design/Controls';
 import { RemoteImage } from '../../design/RemoteImage';
 import { MarkdownSplitter, MarkdownBlock, BlockKind } from '../../core/markdown/MarkdownSplitter';
 import { InlineMarkdown, InlineSpan, InlineStyle } from '../../core/markdown/InlineMarkdown';
@@ -171,16 +172,17 @@ export struct ChatView {
   @Builder
   private header() {
     Row({ space: 8 }) {
-      Button('‹')
-        .fontSize(22)
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .fontColor(this.fg())
-        .backgroundColor(Color.Transparent)
-        .onClick(() => {
+      IconButton({
+        icon: $r('sys.symbol.chevron_backward'),
+        iconSize: 20,
+        diameter: 36,
+        tint: this.fg(),
+        dark: this.dark(),
+        label: 'Back',
+        onTap: () => {
           this.onBack?.();
-        })
+        }
+      })
       Text(this.thread?.title !== undefined && this.thread.title.length > 0 ? this.thread.title : 'Untitled')
         .fontSize(this.fs(Tokens.textBody))
         .fontWeight(FontWeight.Medium)
@@ -651,22 +653,26 @@ export struct ChatView {
         // The attached image waiting to go with the next message: a chip with
         // its name and a remove button, as the compositors on both phones have.
         Row({ space: 8 }) {
-          Text(`📎 ${this.pendingImage.filename}`)
+          SymbolGlyph($r('sys.symbol.paperclip'))
+            .fontSize(this.fs(Tokens.textCaption))
+            .fontColor([this.secondary()])
+          Text(this.pendingImage.filename)
             .fontSize(this.fs(Tokens.textCaption))
             .fontColor(this.fg())
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
-          Button('✕')
-            .fontSize(this.fs(Tokens.textCaption))
-            .width(26)
-            .height(26)
-            .borderRadius(13)
-            .fontColor(this.secondary())
-            .backgroundColor(Color.Transparent)
-            .onClick(() => {
+          IconButton({
+            icon: $r('sys.symbol.xmark'),
+            iconSize: 12,
+            diameter: 26,
+            tint: this.secondary(),
+            dark: this.dark(),
+            label: 'Remove image',
+            onTap: () => {
               this.pendingImage = undefined;
-            })
+            }
+          })
         }
         .width('100%')
         .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 6, bottom: 6 })
@@ -690,39 +696,45 @@ export struct ChatView {
           .onChange((value: string) => {
             this.draft = value;
           })
-        Button(this.dictating ? '⏹' : '🎤')
-          .fontSize(this.fs(Tokens.textCaption))
-          .width(40)
-          .height(40)
-          .borderRadius(10)
-          .fontColor(this.dictating ? this.danger() : this.secondary())
-          .backgroundColor(Color.Transparent)
-          .enabled(SpeechPrefs.dictationEnabled && !this.sending)
-          .onClick(() => {
-            this.toggleDictation();
-          })
-        Button('📎')
-          .fontSize(this.fs(Tokens.textCaption))
-          .width(40)
-          .height(40)
-          .borderRadius(10)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .enabled(!this.sending && !this.uploading)
-          .onClick(() => {
-            this.pickImage();
-          })
-        Button('↻')
-          .fontSize(this.fs(Tokens.textBody))
-          .width(40)
-          .height(40)
-          .borderRadius(10)
-          .fontColor(this.secondary())
-          .backgroundColor(Color.Transparent)
-          .enabled(!this.generating)
-          .onClick(() => {
-            this.regenerate();
-          })
+        IconButton({
+          icon: this.dictating ? $r('sys.symbol.stop_circle_fill') : $r('sys.symbol.mic'),
+          iconSize: 18,
+          diameter: 40,
+          tint: this.dictating ? this.danger() : this.secondary(),
+          dark: this.dark(),
+          label: this.dictating ? 'Stop dictation' : 'Dictate',
+          onTap: () => {
+            if (SpeechPrefs.dictationEnabled && !this.sending) {
+              this.toggleDictation();
+            }
+          }
+        })
+        IconButton({
+          icon: $r('sys.symbol.paperclip'),
+          iconSize: 18,
+          diameter: 40,
+          tint: this.secondary(),
+          dark: this.dark(),
+          label: 'Attach image',
+          onTap: () => {
+            if (!this.sending && !this.uploading) {
+              this.pickImage();
+            }
+          }
+        })
+        IconButton({
+          icon: $r('sys.symbol.arrow_clockwise'),
+          iconSize: 18,
+          diameter: 40,
+          tint: this.secondary(),
+          dark: this.dark(),
+          label: 'Regenerate',
+          onTap: () => {
+            if (!this.generating) {
+              this.regenerate();
+            }
+          }
+        })
         if (this.generating) {
           Button('Stop')
             .fontSize(this.fs(Tokens.textBody))

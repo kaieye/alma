@@ -110,7 +110,7 @@ export function pressOpacity(pressed: boolean): number {
 }
 
 /** The spring the press returns on (a fast ease-out down, a spring back). */
-export function pressCurve(pressed: boolean): ICurve {
+export function pressCurve(pressed: boolean): Curve | ICurve {
   return pressed ? Curve.EaseOut : curves.springMotion(0.32, 0.88);
 }
 
@@ -135,7 +135,8 @@ export struct GlassIconButton {
   /** The glyph colour; the accent when unset. */
   tint: string = '';
   /** The circle's diameter (36 for a bar, 40 for a trailing action). */
-  size: number = 40;
+  /** The circle's diameter. */
+  diameter: number = 40;
   dark: boolean = false;
   /** Accessible name for the control. */
   label: string = '';
@@ -149,13 +150,13 @@ export struct GlassIconButton {
         .fontSize(this.iconSize)
         .fontColor([this.tint.length > 0 ? this.tint : Theme.of(this.dark).fg])
     }
-    .width(this.size)
-    .height(this.size)
+    .width(this.diameter)
+    .height(this.diameter)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .backgroundColor(circleGlass(this.dark).fill)
     .backdropBlur(circleGlass(this.dark).blur)
-    .borderRadius(this.size / 2)
+    .borderRadius(this.diameter / 2)
     .border({ width: 0.8, color: circleGlass(this.dark).rim })
     .shadow({
       radius: circleGlass(this.dark).shadowRadius,

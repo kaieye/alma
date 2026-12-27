@@ -50,7 +50,7 @@ export struct IconButton {
   /** Glyph size in vp; 22 for a back chevron, 18 for a trailing action. */
   @Prop iconSize: number = 18;
   /** 36 for a bar action, 44 for a tappable row end. */
-  @Prop size: number = 36;
+  @Prop diameter: number = 36;
   /** The glyph colour; the theme's foreground when unset. */
   @Prop tint: string = '';
   @Prop dark: boolean = false;
@@ -80,11 +80,11 @@ export struct IconButton {
           .maxLines(1)
       }
     }
-    .width(this.size)
-    .height(this.size)
+    .width(this.diameter)
+    .height(this.diameter)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
-    .borderRadius(this.size / 2)
+    .borderRadius(this.diameter / 2)
     .backgroundColor(this.filled ? circleGlass(this.dark).fill : Color.Transparent)
     .backdropBlur(this.filled ? circleGlass(this.dark).blur : 0)
     .border(this.filled ? { width: 0.8, color: circleGlass(this.dark).rim } : { width: 0 })
@@ -152,7 +152,7 @@ export struct PageHeader {
           IconButton({
             icon: $r('sys.symbol.chevron_backward'),
             iconSize: 20,
-            size: 36,
+            diameter: 36,
             dark: this.dark,
             label: 'Back',
             onTap: () => {
@@ -307,7 +307,7 @@ export struct ListRow {
   @Prop dark: boolean = false;
   showChevron: boolean = false;
   destructive: boolean = false;
-  enabled: boolean = true;
+  active: boolean = true;
   onTap: (() => void) | undefined = undefined;
 
   @State private pressed: boolean = false;
@@ -317,7 +317,7 @@ export struct ListRow {
       Column({ space: 2 }) {
         Text(this.title)
           .fontSize(scaledFont(Tokens.textBody))
-          .fontColor(!this.enabled ? Theme.of(this.dark).secondary : (this.destructive ? Theme.of(this.dark).destructive : Theme.of(this.dark).fg))
+          .fontColor(!this.active ? Theme.of(this.dark).secondary : (this.destructive ? Theme.of(this.dark).destructive : Theme.of(this.dark).fg))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.subtitle.length > 0) {
@@ -347,7 +347,7 @@ export struct ListRow {
     .width('100%')
     .constraintSize({ minHeight: 44 })
     .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
-    .backgroundColor(this.pressed && this.enabled ? Theme.of(this.dark).selection : Color.Transparent)
+    .backgroundColor(this.pressed && this.active ? Theme.of(this.dark).selection : Color.Transparent)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.pressed = true;
@@ -358,7 +358,7 @@ export struct ListRow {
       }
     })
     .onClick(() => {
-      if (!this.enabled) {
+      if (!this.active) {
         return;
       }
       Haptics.light();
@@ -375,8 +375,8 @@ export struct ListRow {
 export struct PrimaryButton {
   title: string = '';
   @Prop dark: boolean = false;
-  height: number = 50;
-  enabled: boolean = true;
+  buttonHeight: number = 50;
+  active: boolean = true;
   onTap: (() => void) | undefined = undefined;
 
   @State private pressed: boolean = false;
@@ -390,12 +390,12 @@ export struct PrimaryButton {
         .maxLines(1)
     }
     .width('100%')
-    .height(this.height)
+    .height(this.buttonHeight)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .backgroundColor(Theme.of(this.dark).accent)
     .borderRadius(14)
-    .opacity(this.enabled ? (this.pressed ? 0.86 : 1) : 0.45)
+    .opacity(this.active ? (this.pressed ? 0.86 : 1) : 0.45)
     .scale({ x: this.pressed ? 0.98 : 1, y: this.pressed ? 0.98 : 1 })
     .animation({ duration: pressDuration(this.pressed), curve: pressCurve(this.pressed) })
     .onTouch((event: TouchEvent) => {
@@ -408,7 +408,7 @@ export struct PrimaryButton {
       }
     })
     .onClick(() => {
-      if (!this.enabled) {
+      if (!this.active) {
         return;
       }
       Haptics.medium();
