@@ -66,6 +66,8 @@ export struct AppShell {
   @State private addingDevice: boolean = false;
   @State private pairings: Pairing[] = [];
   private api: AlmaApi | undefined = undefined;
+  /** Unsubscribes from links arriving while the app is running. */
+  private deepLinkUnsubscribe: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
     Dependencies.shared().start();
@@ -79,6 +81,17 @@ export struct AppShell {
     if (link !== undefined) {
       this.confirmDeepLink(link);
     }
+    // A link arriving while the app is already open (`onNewWant`): ask too.
+    // Without this, a deep link from a browser while Alma sits in the
+    // background parsed fine and then did nothing.
+    this.deepLinkUnsubscribe = DeepLink.onLink((arrived: PairingLink) => {
+      this.confirmDeepLink(arrived);
+    });
+  }
+
+  aboutToDisappear(): void {
+    this.deepLinkUnsubscribe?.();
+    this.deepLinkUnsubscribe = undefined;
   }
 
   /**
