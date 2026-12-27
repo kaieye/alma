@@ -30,6 +30,8 @@ import { ChatView } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
 import { AgentsView } from '../features/agents/AgentsView';
 import { BoardsClient } from '../core/networking/BoardsClient';
+import { WorkspaceClient } from '../core/networking/WorkspaceClient';
+import { WorkspaceView } from '../features/workspace/WorkspaceView';
 import { Logger } from '../platform/Logger';
 import { DeepLink } from '../platform/DeepLink';
 import { CryptoProbe } from '../platform/CryptoProbe';
@@ -98,6 +100,12 @@ export struct AppShell {
   @State private prefsRevision: number = 0;
   private api: AlmaApi | undefined = undefined;
   @State private boardsClient: BoardsClient | undefined = undefined;
+  /** The workspace client (Files / Changes) for the current host. */
+  private workspaceClient: WorkspaceClient | undefined = undefined;
+  /** The workspace page: whether it is open, its project id and start path. */
+  @State private showWorkspace: boolean = false;
+  @State private workspaceId: string = '';
+  @State private workspacePath: string = '';
   /** The host's settings document (`GET /api/settings`). */
   @State private settings: AppSettings = new AppSettings();
   @State private settingsKnown: boolean = false;
@@ -248,6 +256,15 @@ export struct AppShell {
             this.addingDevice = false;
           }
         })
+      } else if (this.showWorkspace) {
+        WorkspaceView({
+          workspaceId: this.workspaceId,
+          startPath: this.workspacePath,
+          client: this.workspaceClient,
+          onClose: () => {
+            this.showWorkspace = false;
+          }
+        })
       } else if (this.showTrash) {
         RecentlyDeletedView({
           loadTrash: () => this.loadTrash(),
@@ -313,6 +330,9 @@ export struct AppShell {
           },
           onApproveAllTools: (request: PendingApproval) => {
             this.approveAllTools(request);
+          },
+          onOpenWorkspace: () => {
+            this.openWorkspace();
           },
           onBack: () => {
             this.openThread = undefined;
@@ -600,6 +620,7 @@ export struct AppShell {
       Dependencies.shared().disconnect();
       this.api = undefined;
       this.boardsClient = undefined;
+      this.workspaceClient = undefined;
       this.threads = [];
       this.workspaces = [];
       this.labels = [];
@@ -726,6 +747,7 @@ export struct AppShell {
           Dependencies.shared().disconnect();
           this.api = undefined;
           this.boardsClient = undefined;
+      this.workspaceClient = undefined;
           this.threads = [];
           this.workspaces = [];
           this.models = [];
@@ -780,6 +802,7 @@ export struct AppShell {
           const api = new AlmaApi(client, device);
           this.api = api;
           this.boardsClient = new BoardsClient(client, device);
+          this.workspaceClient = new WorkspaceClient(client, device);
           const threads = await api.threads();
           this.threads = threads;
           this.workspaces = await api.workspaces();
@@ -1881,6 +1904,7 @@ export struct AppShell {
           Dependencies.shared().disconnect();
           this.api = undefined;
           this.boardsClient = undefined;
+      this.workspaceClient = undefined;
           this.pairing = undefined;
           this.openThread = undefined;
           this.showSettings = false;
@@ -2395,6 +2419,26 @@ export struct AppShell {
       return Promise.resolve(undefined);
     }
     return api.thread(id);
+  }
+
+  /**
+   * Opens the open chat's project workspace (Files / Changes). A chat with no
+   * project has none; the view says so rather than showing an empty page.
+   */
+  private openWorkspace(): void {
+    const thread = this.openThread;
+    const workspaceId = thread?.workspaceId;
+    this.workspaceId = workspaceId !== undefined ? workspaceId : '';
+    let path = '';
+    if (workspaceId !== undefined) {
+      for (const w of this.workspaces) {
+        if (w.id === workspaceId) {
+          path = w.path;
+        }
+      }
+    }
+    this.workspacePath = path;
+    this.showWorkspace = true;
   }
 
   private fg(): string {

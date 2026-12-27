@@ -613,6 +613,28 @@ healthy ≥5s session.
             HarmonyOS has neither equivalent surface nor shader path here, and
             the plan does not invent one.
 
+### Workspace (plan §08) — partial
+
+- [x] `core/networking/WorkspaceClient.ets`: `GET /api/fs/browse` (folder entries),
+      `GET /api/files-abs` (text file contents), `GET /api/workspaces/:id/git/status`
+      (branch, ahead/behind, staged/unstaged/conflicted), `GET
+      /api/workspaces/:id/git/diff?path=&staged=` — the routes Android's
+      `ArtifactAPI.kt` / `GitAPI.kt` use; 4 local cases
+      (`test/workspace/WorkspaceModelsTest.ets`)
+- [x] `features/workspace/WorkspaceView.ets`, opened from the chat header's
+      `Files` button: a `Files` panel (folder browsing; a row tries the folder
+      route first and opens a file's contents when the browse route answers
+      400 — the host's browse entries carry only name+path, like Android) and a
+      `Changes` panel (the git status rows with modified/untracked labels and
+      a tap opening the unified diff in mono-space). Verified on the emulator
+      against the real project (`Workspace · main`, `Changes 7`, folder
+      browsing into `android-native`, a unified diff of a changed file);
+      screenshot `docs/snapshots/08-workspace-diff.png`
+- [ ] Not ported: the Browser / Terminal / Screen panels in the workspace
+      (the pane terminal lives in the herdr agent chat), file editing, git
+      stage/commit/push actions, the in-app browser and remote screen
+      streaming (ScreenLiveView)
+
 ### Relay tunnel — what is proven on a real device
 
 - [x] HKDF routing token (`core/relay/RelayCrypto.ets`) is byte-correct: a

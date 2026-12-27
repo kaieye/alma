@@ -24,6 +24,7 @@ import appearanceTest from './design/AppearanceTest';
 import terminalPrefsTest from './design/TerminalPrefsTest';
 import connectionLogTest from './logging/ConnectionLogTest';
 import appSettingsTest from './settings/AppSettingsTest';
+import workspaceModelsTest from './workspace/WorkspaceModelsTest';
 import boardsTest from './boards/BoardsTest';
 
 /**
@@ -66,5 +67,6 @@ export default function testsuite() {
   terminalPrefsTest();
   connectionLogTest();
   appSettingsTest();
+  workspaceModelsTest();
   boardsTest();
 }

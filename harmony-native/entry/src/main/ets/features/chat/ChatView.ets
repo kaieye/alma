@@ -61,6 +61,8 @@ export struct ChatView {
   /** "Run every tool without asking from now on": auto-approve on + allow once. */
   onApproveAllTools: ((request: PendingApproval) => void) | undefined = undefined;
   onBack: (() => void) | undefined = undefined;
+  /** Opens this chat's project workspace (Files / Changes); the shell supplies it. */
+  onOpenWorkspace: (() => void) | undefined = undefined;
 
   @State private messages: ChatMessageDto[] = [];
   @State private draft: string = '';
@@ -186,6 +188,15 @@ export struct ChatView {
             this.chooseModel();
           })
       }
+      Button('Files')
+        .fontSize(Tokens.textCaption)
+        .height(28)
+        .borderRadius(8)
+        .fontColor(this.secondary())
+        .backgroundColor(Color.Transparent)
+        .onClick(() => {
+          this.onOpenWorkspace?.();
+        })
       if (this.generating) {
         LoadingProgress()
           .width(16)
