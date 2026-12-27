@@ -53,7 +53,7 @@ export struct IconButton {
   size: number = 36;
   /** The glyph colour; the theme's foreground when unset. */
   tint: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   /** A floating glass circle instead of a flat transparent one. */
   filled: boolean = false;
   /** Accessible name. */
@@ -120,7 +120,7 @@ export struct IconButton {
 @Component
 export struct PageHeader {
   title: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   /** Show a back chevron on the left. */
   showBack: boolean = true;
   /** A short text action on the right (e.g. Done). */
@@ -219,7 +219,7 @@ export struct PageHeader {
 @Component
 export struct MessageBubble {
   role: string = 'assistant';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
 
   @BuilderParam content: () => void = this.emptyContent;
 
@@ -245,7 +245,7 @@ export struct MessageBubble {
 @Component
 export struct SectionTitle {
   title: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   /** The trailing count label, when the section has one. */
   count: string = '';
 
@@ -274,7 +274,7 @@ export struct SectionTitle {
  */
 @Component
 export struct PageSurface {
-  dark: boolean = false;
+  @Prop dark: boolean = false;
 
   @BuilderParam content: () => void = this.emptyContent;
 
@@ -304,7 +304,7 @@ export struct ListRow {
   title: string = '';
   subtitle: string = '';
   value: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   showChevron: boolean = false;
   destructive: boolean = false;
   enabled: boolean = true;
@@ -374,7 +374,7 @@ export struct ListRow {
 @Component
 export struct PrimaryButton {
   title: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   height: number = 50;
   enabled: boolean = true;
   onTap: (() => void) | undefined = undefined;
