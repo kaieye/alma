@@ -599,11 +599,19 @@ healthy ≥5s session.
       - [x] API surface for the remaining composer/prompts routes: `/api/prompts`,
             `/api/plugins/commands`, `/api/refs/kinds`, `POST /api/prompt/optimize`,
             `/api/update/status|check|download|install`
-      - [ ] Voice input engine / dictation models (the Settings → Voice section
-            is a placeholder row; no speech engine on HarmonyOS yet)
-      - [ ] Push notifications / notification prefs
-      - [ ] App icon picker and Visual effects / Chat water toggles (iOS-only
-            surfaces so far)
+      - [x] Voice section in Settings (`Read Alma's replies aloud`, `Dictation`)
+            backed by `SpeechPrefs`; the dictation engine is Core Speech Kit's
+            `speechRecognizer` (see the Voice bullet above), so the older
+            "placeholder row / no engine" note no longer applies. Not ported:
+            voice notes (recording/upload) and the desktop's own TTS voice.
+      - [—] Push notifications / notification prefs: remote push is blocked on
+            the server (it registers only ios/android, see the Local
+            notifications bullet); local notifications work and have no
+            preferences screen of their own yet.
+      - [—] App icon picker and Visual effects / Chat water toggles: iOS-only
+            app surfaces (alternate icons via Apple's mechanism, Metal shaders);
+            HarmonyOS has neither equivalent surface nor shader path here, and
+            the plan does not invent one.
 
 ### Relay tunnel — what is proven on a real device
 
