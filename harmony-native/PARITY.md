@@ -42,8 +42,13 @@ Captured 2026-12-26 against `main` at `72061c973`.
       machine-local block lives in git-ignored `build-profile.local.json5`
       (`scripts/signing-config.mjs`), a pre-commit `guard` refuses secrets, and a
       signed HAP passes `hap-sign-tool verify-app` (`Verify success`)
-- [ ] HarmonyOS CI job that runs the ArkTS ledger tests (parity with the
-      `android-chat-fences` job)
+- [x] HarmonyOS CI job that runs the ArkTS ledger tests (parity with the
+      `android-chat-fences` job): `harmony-chat-fences` in
+      `.github/workflows/tests.yml` runs `hvigorw test` on the host previewer
+      and gates on `Failure: 0` in the harness log. The hosted macOS runner
+      has no DevEco toolchain; the job says so explicitly and expects either
+      a runner with DevEco / command-line tools installed or `DEVECO_HOME` set
+      (see the job's first step).
 
 ## 1. Pairing — "phone to host"
 
@@ -366,11 +371,16 @@ healthy ≥5s session.
       derivation), `AeadStream` (AES-256-GCM, 1024-frame replay window),
       `InnerFrame` (JSON + binary codec), `RelayClient` (HTTP-over-tunnel and
       the tunneled WebSocket bridge)
-- [ ] **One device run, still outstanding**: re-measure the AES-GCM round trip
-      (the split ciphertext/tag shape `AeadStream.open` uses), the handshake
-      against the real desktop, and a real send/stream. The device disconnected
-      mid-session at ~00:45 and never came back; nothing network-facing has
-      been measured on a phone since.
+- [x] **End-to-end on the HarmonyOS emulator (2026-12-27)**: a real
+      `relay.alma.now` `alma://connect?u=…&k=…&e2e=1` deep link → confirm
+      dialog → pairing saved → E2E handshake over the relay → 4 threads
+      loaded → `/ws/threads` socket opened → a chat's messages rendered
+      (tool-call marker, context gauge) → a typed `ping` sent through
+      `generate_response` → the row persisted on the desktop with its
+      `optimisticId` and the reply streamed back into the chat. This is the
+      previously outstanding device run (AES-GCM round trip, handshake against
+      the real desktop, a send/stream). Run on the `Pura 90` emulator
+      (`127.0.0.1:5555`), because no physical device is attached.
 
 - [x] Device revocation follows iOS: `x-alma-device` on every REST request
       (`features/pairing/DeviceIdentity.ets` + `core/networking/AlmaApi.ets`),
