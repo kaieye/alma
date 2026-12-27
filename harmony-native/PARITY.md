@@ -503,11 +503,50 @@ satisfying the table above.
 
 ## 3. Snapshots
 
-- [ ] Freeze the pairing screen at the same geometry and strings as iOS
-- [ ] Freeze the thread list, chat, agents and settings screens the same way,
-      each recorded before its feature is ported
-- [ ] Record the HarmonyOS-only differences (status bar, safe areas, back
-      gesture, camera permission dialog) next to each screenshot
+Baseline screenshots taken on the `Pura 90` HarmonyOS emulator (`1320x2856`,
+density 560, system language 中文) on 2026-12-27 against a real desktop
+(`WuChenjun的MacBook Air`, 4 threads), stored under `harmony-native/docs/snapshots/`:
+
+- [x] `01-pairing.png` — the pairing screen: 88px icon with radius 22, 34 bold
+      title, subtitle, 50-high prominent "扫描二维码", plain "粘贴配对链接",
+      bottom hint. Matches the geometry and the zh-Hans strings recorded in
+      §1.3. The 30px close button is absent on first launch, as on iOS.
+- [x] `02-threads.png` — the thread list (first cut): host name + link state,
+      `Archived` / `Agents` / `Settings` / `+ New` / `Refresh` buttons, search
+      field, project groups (`alma`, `default`, `No project`). **Known gap at
+      capture time**: the favourite star is clipped at the right edge of a row
+      (the row content extends past `1320`), and the list has not yet got the
+      iOS/Android Recents/Projects/GTD titles or chats-by-day grouping (the
+      `harmony/d` worktree addresses that).
+- [x] `03-chat.png` — one conversation: title, model button
+      (`magpie:jiji/gpt-6.3-astra`), "You" / "Alma" rows, the tool-call marker
+      ("Used run_script · output-available"), multi-paragraph reply text,
+      `67K · 7%` context gauge, `↻` and `Send` in the composer. The typed
+      `ping` was sent through the tunnel and the reply streamed back.
+- [x] `04-settings.png` — Settings (first cut): Providers (Magpie · custom · 6
+      models, On), then every skill the host has as a full-height row.
+      **Known gap at capture time**: the skills list is not folded or
+      grouped and fills the page; the real Settings root (sections, sub-pages,
+      connection log, appearance, terminal, etc.) is the `harmony/c` worktree's
+      job.
+- [ ] Agents (herdr) screenshot — pending the `harmony/e` worktree; the
+      existing Agents screen is the pre-herdr `GET /api/agents` first cut.
+
+HarmonyOS-only differences to record next to each screenshot:
+
+- Status bar: the system status bar is 137px tall at the top of a 2856px
+  screen; the app's content starts under it. The emulator shows the time and
+  battery in the status bar, not in the app.
+- Safe areas: the screen has rounded corners and a bottom gesture bar; the app
+  uses `expandSafeArea` only on the paste sheet's keyboard edge. No
+  `window.setWindowLayoutFullScreen` / immersive mode is set.
+- Back gesture: system back (no in-app bar); the chat header and Settings
+  header carry their own `‹` button.
+- Camera permission dialog: Scan Kit (`@kit.ScanKit`) brings the system
+  scanning UI; Alma declares no `CAMERA` permission of its own, so the system
+  camera permission prompt belongs to the scanner, not to Alma.
+- System language: the pairing screen follows `i18n.System.getSystemLanguage()`
+  (`zh*` → Chinese), while the rest of the first cut still uses English copy.
 
 ## 4. Delivery order (from the plan)
 
