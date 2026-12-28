@@ -4,7 +4,7 @@ import { WorkspaceClient } from '../../core/networking/WorkspaceClient';
 import { HerdrClient } from '../../core/networking/HerdrClient';
 import { HostTransport } from '../../core/networking/HostTransport';
 import { AgentDockChanges, AgentDockLiveTools } from '../../core/herdr/AgentDockChanges';
-import { AgentChatItem, AgentChatKind } from '../../core/herdr/HerdrModels';
+import { AgentChatItem, AgentChatKind, HerdrChatAnswer, HerdrChatPage } from '../../core/herdr/HerdrModels';
 import { ChatPageMerge } from '../../core/herdr/HerdrModel';
 import { WorkspaceChangeGroup } from '../../core/workspace/WorkspaceFileChanges';
 import { WorkspaceFileNode, WorkspaceFilePath } from '../../core/workspace/WorkspaceFiles';
@@ -164,7 +164,7 @@ export struct AgentDockView {
     let sessionID = this.sessionID;
     try {
       for (let i = 0; i < 20; i++) {
-        const answer = await client.chat(this.paneId, 400, before);
+        const answer: HerdrChatAnswer = await client.chat(this.paneId, 400, before);
         if (request !== this.historyRequest || this.liveTools?.onChange === undefined) {
           return;
         }
@@ -172,7 +172,7 @@ export struct AgentDockView {
           return;
         }
         sessionID = answer.sessionID || sessionID;
-        const page = answer.page;
+        const page: HerdrChatPage | undefined = answer.page;
         if (page === undefined) {
           if (before === undefined && answer.errorCode === 'no_agent_session') {
             break;
