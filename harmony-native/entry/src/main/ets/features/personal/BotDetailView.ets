@@ -14,6 +14,7 @@ import { LengthMetrics } from '@kit.ArkUI';
 import { Palette, Tokens } from '../../design/Tokens';
 import { BotAvatarView } from './BotAvatarView';
 import { BotRoutinesSection } from './BotRoutinesSection';
+import { PastChatsView } from './PastChatsView';
 
 /**
  * One bot's page: avatar (geometric face, custom emoji, or picture),
@@ -45,6 +46,7 @@ export struct BotDetailView {
   @State private picking: boolean = false;
   @State private error: string = '';
   @State private message: string = '';
+  @State private showPastChats: boolean = false;
   private zh: boolean = false;
   private modeChosen: boolean = false;
 
@@ -116,6 +118,9 @@ export struct BotDetailView {
               .onClick(() => { this.openChat(true); })
           }.width('100%')
 
+          Button(this.zh ? '过往对话' : 'Past Chats')
+            .height(38).fontSize(Tokens.textCaption).fontColor(this.color_()).backgroundColor(this.surface())
+            .enabled(!this.busy && this.client !== undefined).onClick(() => { this.showPastChats = true; })
           BotRoutinesSection({ bot: this.current, client: this.client, models: this.models, dark: this.dark, zh: this.zh })
           this.avatarSection()
           this.profileSection()
@@ -139,6 +144,25 @@ export struct BotDetailView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.dark ? Palette.backgroundDark : Palette.background)
+    .bindSheet($$this.showPastChats, this.pastChats(), {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      showClose: true,
+      backgroundColor: this.dark ? Palette.backgroundDark : Palette.background
+    })
+  }
+
+  @Builder
+  private pastChats() {
+    PastChatsView({
+      bot: this.current,
+      client: this.client,
+      dark: this.dark,
+      zh: this.zh,
+      onOpen: (id: string) => {
+        this.showPastChats = false;
+        this.onOpenThread?.(id);
+      }
+    })
   }
 
   @Builder

@@ -5,6 +5,7 @@ import { Wire } from '../herdr/HerdrModels';
 import { Utf8 } from '../markdown/Utf8';
 import {
   AvatarStyle,
+  BotPastChat,
   BotProfileDraft,
   BotRoom,
   BotTemplate,
@@ -296,6 +297,27 @@ export class BotsClient {
       throw new Error('The computer returned no bot chat.');
     }
     return threadId;
+  }
+
+  async pastChats(bot: PersonalBot, currentId: string = bot.threadId): Promise<BotPastChat[]> {
+    const route = bot.isDefault ? '/api/personal/past' : '/api/bots/' + encodeURIComponent(bot.id) + '/dm/past';
+    try {
+      const raw = await this.request('GET', route);
+      return BotPastChat.list(Wire.list(raw, 'threads'), currentId);
+    } catch (error) {
+      if (!(error instanceof BotsError) || error.status !== 404) { throw error as Error; }
+      if (bot.isDefault) { return []; }
+    }
+    // Older hosts expose these same bot DMs through the ordinary thread list.
+    const rows = WireObjects.rows(await this.requestAny('GET', '/api/threads?fields=list'));
+    const matching = rows.filter((row: Record<string, Object>) => {
+      const metadata = Wire.obj(row, 'metadata');
+      const dm = metadata === undefined ? undefined : Wire.obj(metadata, 'botDm');
+      return dm !== undefined && Wire.str(dm, 'botId') === bot.id;
+    });
+    matching.sort((a: Record<string, Object>, b: Record<string, Object>) =>
+      (Date.parse(Wire.str(b, 'updatedAt') ?? '') || 0) - (Date.parse(Wire.str(a, 'updatedAt') ?? '') || 0));
+    return BotPastChat.list(matching, currentId, 'id');
   }
 
   picturePath(avatar: string): string {

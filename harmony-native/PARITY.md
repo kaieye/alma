@@ -1083,9 +1083,14 @@ entry point, automated cases, and on-device evidence.
 - [x] Running Tasks → Rules edits the daily model budget. The emulator
       verified that zero saves as a numeric limit and clearing the input saves
       as unlimited through the existing settings endpoint.
+- [x] Alma and Bot details open Past Chats in a sheet, using the host's
+      personal or bot conversation history. Selecting an old conversation
+      opens the ordinary chat route without changing the active bot DM or
+      Alma's main thread. Three local cases cover route selection, the older
+      host fallback, filtering, titles and the 20-item limit.
 - [~] Still to port from the plan: Today date ranges and
       message-level result routing (the Today row opens its thread, not the
-      message anchor), past-chat / session pages, room creation/member/goal
+      message anchor), session pages, room creation/member/goal
       management, and bot/group bindings (and the bot page has no SOUL.md /
       USER.md editor).
 - [x] On the emulator (2026-12-27): `Personal` in the thread-list header opens

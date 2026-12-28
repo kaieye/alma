@@ -99,6 +99,35 @@ export class BotChannelBinding {
   }
 }
 
+/** A prior Alma or bot conversation, listed newest first by the host. */
+export class BotPastChat {
+  static readonly LIMIT: number = 20;
+  id: string = '';
+  title: string = '';
+
+  static list(rows: Record<string, Object>[], currentId: string, idKey: string = 'threadId'): BotPastChat[] {
+    const chats: BotPastChat[] = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      const id = nonempty(row, idKey);
+      if (id.length === 0 || id === currentId || seen.has(id)) { continue; }
+      const chat = new BotPastChat();
+      chat.id = id;
+      chat.title = nonempty(row, 'title');
+      seen.add(id);
+      chats.push(chat);
+      if (chats.length === BotPastChat.LIMIT) { break; }
+    }
+    return chats;
+  }
+
+  displayTitle(bot: PersonalBot, fallback: string): string {
+    const prefix = bot.name + ' · ';
+    const title = !bot.isDefault && this.title.startsWith(prefix) ? this.title.slice(prefix.length) : this.title;
+    return title.trim().length === 0 || title === 'New Chat' ? fallback : title;
+  }
+}
+
 /** The profile fields `PUT /api/bots/:id` takes (iOS `saveProfile`, Android's edit). */
 export class BotProfileDraft {
   /** JSON null: the host reads an explicit null as "clear this field". */

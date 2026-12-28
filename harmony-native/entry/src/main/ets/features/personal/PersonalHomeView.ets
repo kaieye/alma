@@ -22,6 +22,7 @@ import { BotDetailView } from './BotDetailView';
 import { MemoryView } from './MemoryView';
 import { PersonalRunsView } from './PersonalRunsView';
 import { RoutineDetailView } from './RoutineDetailView';
+import { PastChatsView } from './PastChatsView';
 
 /** Alma's personal home, with the companion chat, Today and Bots & Rooms. */
 @Component
@@ -42,7 +43,7 @@ export struct PersonalHomeView {
   @State private memories: PersonalMemory[] = [];
   @State private routines: PersonalRoutine[] = [];
   @State private openRoutine: PersonalRoutine | undefined = undefined;
-  @State private showRoutineDetail: boolean = false;
+  @State private showDetailSheet: boolean = false;
   @State private routineError: string = '';
   @State private overview: PersonalOverview = new PersonalOverview();
   @State private today: PersonalToday = new PersonalToday();
@@ -113,12 +114,41 @@ export struct PersonalHomeView {
     .width('100%')
     .height('100%')
     .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
-    .bindSheet($$this.showRoutineDetail, this.routineDetail(), {
+    .bindSheet($$this.showDetailSheet, this.personalDetail(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       showClose: true,
       backgroundColor: this.dark() ? Palette.backgroundDark : Palette.background,
       onDisappear: () => { this.openRoutine = undefined; }
     })
+  }
+
+  @Builder
+  private personalDetail() {
+    if (this.openRoutine !== undefined) {
+      this.routineDetail()
+    } else {
+      this.pastChats()
+    }
+  }
+
+  @Builder
+  private pastChats() {
+    PastChatsView({
+      bot: PersonalBot.companion(this.bots),
+      currentId: this.overview.threadId,
+      client: this.getClient(),
+      dark: this.dark(),
+      zh: this.zh,
+      onOpen: (id: string) => {
+        this.showDetailSheet = false;
+        this.openThread(id);
+      }
+    })
+  }
+
+  private openPastChats(): void {
+    this.openRoutine = undefined;
+    this.showDetailSheet = true;
   }
 
   @Builder
@@ -218,6 +248,9 @@ export struct PersonalHomeView {
         .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
         .enabled(this.working.length === 0)
         .onClick(() => { this.openAlma(); })
+      Button(this.zh ? '过往对话' : 'Past Chats')
+        .height(36).fontSize(Tokens.textCaption).fontColor(this.secondary()).backgroundColor(Color.Transparent)
+        .enabled(this.connected).onClick(() => { this.openPastChats(); })
       if (this.overview.running > 0 || this.overview.pendingApprovals > 0) {
         Text(`${this.overview.running} running · ${this.overview.pendingApprovals} waiting for you`)
           .fontSize(Tokens.textCaption).fontColor(this.secondary())
@@ -384,7 +417,7 @@ export struct PersonalHomeView {
                 .justifyContent(FlexAlign.Center).accessibilityRole(AccessibilityRoleType.BUTTON)
                 .onClick(() => {
                   this.openRoutine = routine;
-                  this.showRoutineDetail = true;
+                  this.showDetailSheet = true;
                 })
               Button(routine.enabled ? (this.zh ? '暂停' : 'Pause') : (this.zh ? '恢复' : 'Resume'))
                 .fontSize(Tokens.textCaption).height(32).borderRadius(8)
@@ -418,12 +451,12 @@ export struct PersonalHomeView {
             this.routines = this.routines.map((row: PersonalRoutine) => row.id === routine.id ? routine : row);
           },
           onClose: () => {
-            this.showRoutineDetail = false;
+            this.showDetailSheet = false;
             this.loadRoutines();
           },
           onDelete: () => {
             const id = this.openRoutine?.id;
-            this.showRoutineDetail = false;
+            this.showDetailSheet = false;
             this.routines = this.routines.filter((row: PersonalRoutine) => row.id !== id);
           }
         })

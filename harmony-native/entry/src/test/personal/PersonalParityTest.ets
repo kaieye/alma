@@ -11,6 +11,7 @@ import {
   BotAvatarExprs,
   BotAvatarShapes,
   BotAvatarSpec,
+  BotPastChat,
   BotProfileDraft,
   FollowedHerdrChat,
   MemoryLook,
@@ -73,6 +74,57 @@ class ScriptedTransport implements HostTransport {
 }
 
 export default function personalParityTest() {
+  describe('Past bot chats', () => {
+    it('uses the personal and custom history routes without changing the current chat', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      const alma = PersonalBot.companion([]);
+      transport.queue(200, '{"threads":[{"threadId":"current","title":"Current"},{"threadId":"previous","title":"Old Alma chat"},{"threadId":"previous"},{}]}');
+      const history = await client.pastChats(alma, 'current');
+      expect(transport.calls[0]).assertEqual('GET /api/personal/past');
+      expect(history.length).assertEqual(1);
+      expect(history[0].displayTitle(alma, 'New Chat')).assertEqual('Old Alma chat');
+      const bot = PersonalBot.from(obj('{"id":"bot/42","name":"Writer","dmThreadId":"active"}')) as PersonalBot;
+      transport.queue(200, '{"threads":[{"threadId":"active"},{"threadId":"past","title":"Writer · Draft"}]}');
+      const past = await client.pastChats(bot);
+      expect(transport.calls[1]).assertEqual('GET /api/bots/bot%2F42/dm/past');
+      expect(past.length).assertEqual(1);
+      expect(past[0].displayTitle(bot, 'New Chat')).assertEqual('Draft');
+      expect(bot.threadId).assertEqual('active');
+    });
+
+    it('falls back on older hosts and filters the thread list to the requested bot', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      const bot = PersonalBot.from(obj('{"id":"writer","dmThreadId":"active"}')) as PersonalBot;
+      transport.queue(404, '{}');
+      transport.queue(200, '[{"id":"older","updatedAt":"2026-12-10","metadata":{"botDm":{"botId":"writer"}}},{"id":"active","metadata":{"botDm":{"botId":"writer"}}},{"id":"other","metadata":{"botDm":{"botId":"other"}}},{"id":"newer","updatedAt":"2026-12-12","metadata":{"botDm":{"botId":"writer"}}}]');
+      const history = await client.pastChats(bot);
+      expect(transport.calls[1]).assertEqual('GET /api/threads?fields=list');
+      expect(history.map((chat: BotPastChat) => chat.id).join(',')).assertEqual('newer,older');
+      transport.queue(503, '{"error":"Busy"}');
+      let failure = '';
+      try { await client.pastChats(bot); } catch (error) { failure = (error as Error).message; }
+      expect(failure).assertEqual('Busy');
+      expect(transport.calls.length).assertEqual(3);
+      transport.queue(404, '{}');
+      expect((await client.pastChats(PersonalBot.companion([]))).length).assertEqual(0);
+      expect(transport.calls.length).assertEqual(4);
+    });
+
+    it('caps the display to the most recent twenty distinct past chats', 0, () => {
+      const rows: Record<string, Object>[] = [];
+      for (let index = 0; index <= BotPastChat.LIMIT; index++) {
+        const row: Record<string, Object> = { 'threadId': index.toString() };
+        rows.push(row);
+      }
+      const history = BotPastChat.list(rows, '0');
+      expect(history.length).assertEqual(20);
+      expect(history[0].id).assertEqual('1');
+      expect(history[19].id).assertEqual('20');
+    });
+  });
+
   describe('Bot routines', () => {
     it('creates a daily routine in the selected bot chat and local time zone', 0, () => {
       const draft = BotRoutineDraft.from(undefined, 'Asia/Shanghai', 0);
