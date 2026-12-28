@@ -31,6 +31,11 @@ export class BotsError extends Error {
   }
 }
 
+export interface BotProactiveState {
+  on: boolean;
+  expectsCheckIn: boolean;
+}
+
 /** `/api/personal/*`, `/api/bots*`, `/api/rooms` and `/api/memories*` on the paired computer. */
 export class BotsClient {
   private readonly transport: HostTransport;
@@ -181,7 +186,22 @@ export class BotsClient {
    * top level), and `Clear*` fields ride as JSON null.
    */
   async updateBot(id: string, profile: BotProfileDraft): Promise<PersonalBot> {
-    const raw = await this.request('PUT', `/api/bots/${encodeURIComponent(id)}`, profile.body());
+    return this.patchBot(id, profile.body());
+  }
+
+  async updateBotProactive(bot: PersonalBot, on: boolean): Promise<BotProactiveState> {
+    const patch: Record<string, Object> = { 'proactive': on };
+    if (bot.isDefault) {
+      const overview = await this.updatePersonalRules(patch);
+      return { on: overview.rules.proactive, expectsCheckIn: overview.rules.proactive && overview.threadId.length > 0 };
+    }
+    const updated = await this.patchBot(bot.id, patch);
+    const active = updated.proactive ?? on;
+    return { on: active, expectsCheckIn: active && updated.enabled };
+  }
+
+  private async patchBot(id: string, patch: Record<string, Object>): Promise<PersonalBot> {
+    const raw = await this.request('PUT', `/api/bots/${encodeURIComponent(id)}`, patch);
     const bot = PersonalBot.from(Wire.obj(raw, 'bot') ?? raw);
     if (bot === undefined) {
       throw new Error('The computer returned no updated bot.');

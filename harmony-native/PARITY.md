@@ -1075,8 +1075,15 @@ entry point, automated cases, and on-device evidence.
       Hypium cases cover schedule validation, create/update payloads, and
       legacy host handling. The emulator opened the editor against a paired
       host and switched between all four schedule modes.
-- [~] Still to port from the plan: the bot check-in switch, Rules page
-      daily-budget editing, Today date ranges and
+- [x] Bot details expose “Text you first” where supported. Alma uses the
+      personal rule, custom bots patch their own profile, and the routines
+      list refreshes after the host updates its check-ins. Removing the
+      check-in clears the switch. The emulator verified the custom bot and
+      Alma paths against an isolated fixture with delayed scheduler updates.
+- [x] Running Tasks → Rules edits the daily model budget. The emulator
+      verified that zero saves as a numeric limit and clearing the input saves
+      as unlimited through the existing settings endpoint.
+- [~] Still to port from the plan: Today date ranges and
       message-level result routing (the Today row opens its thread, not the
       message anchor), past-chat / session pages, room creation/member/goal
       management, and bot/group bindings (and the bot page has no SOUL.md /

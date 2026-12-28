@@ -21,6 +21,7 @@ import {
   PersonalMemory,
   PersonalMemoryPage,
   PersonalMoney,
+  PersonalBudget,
   PersonalOverview,
   PersonalRules,
   PersonalRuleMode,
@@ -136,6 +137,10 @@ export default function personalParityTest() {
       expect(draft.problem(original)).assertUndefined();
       expect(Wire.obj(draft.body('writer', original, undefined), 'payload')?.['agentTurn']).assertUndefined();
       expect(draft.schedule).assertEqual('0 9 * * MON-FRI');
+      const personal = PersonalRoutine.from(obj('{"id":"personal","schedule":"30 9 * * *","payload":{"personalCheckIn":true,"systemEvent":"Check for news"}}'));
+      expect(personal?.copyEnabled(false).isCheckIn()).assertTrue();
+      const personalDraft = BotRoutineDraft.from(personal, 'UTC');
+      expect(Wire.obj(personalDraft.body('alma', personal, undefined), 'payload')?.['agentTurn']).assertUndefined();
     });
 
     it('reads the scoped list, creates and updates jobs, and hides the feature on a legacy host', 0, async () => {
@@ -168,6 +173,59 @@ export default function personalParityTest() {
         failed = (error as Error).message;
       }
       expect(failed).assertEqual('Try again');
+    });
+  });
+
+  describe('Personal check-ins and budget', () => {
+    it('patches only the custom bot’s proactive setting and detects a disabled bot', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      const bot = PersonalBot.from(obj('{"id":"writer/one","proactive":false}')) as PersonalBot;
+      expect(bot.proactive).assertFalse();
+      expect(PersonalBot.from(obj('{"id":"legacy"}'))?.proactive).assertUndefined();
+      transport.queue(200, '{"id":"writer/one","enabled":false,"proactive":true}');
+      const active = await client.updateBotProactive(bot, true);
+      expect(transport.calls[0]).assertEqual('PUT /api/bots/writer%2Fone');
+      expect(transport.bodies[0]).assertEqual('{"proactive":true}');
+      expect(active.on).assertTrue();
+      expect(active.expectsCheckIn).assertFalse();
+      transport.queue(200, '{"bot":{"id":"writer/one","enabled":true,"proactive":true}}');
+      expect((await client.updateBotProactive(bot, true)).expectsCheckIn).assertTrue();
+    });
+
+    it('uses personal settings for Alma and trusts the host’s returned rule', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      const alma = PersonalBot.from(obj('{"id":"alma","proactive":false}')) as PersonalBot;
+      transport.queue(200, '{"threadId":"main","settings":{"proactive":false}}');
+      const off = await client.updateBotProactive(alma, true);
+      expect(transport.calls[0]).assertEqual('PUT /api/personal/settings');
+      expect(transport.bodies[0]).assertEqual('{"proactive":true}');
+      expect(off.on).assertFalse();
+      expect(off.expectsCheckIn).assertFalse();
+      transport.queue(200, '{"settings":{"proactive":true}}');
+      expect((await client.updateBotProactive(alma, true)).expectsCheckIn).assertFalse();
+      transport.queue(200, '{"threadId":"main","settings":{"proactive":true}}');
+      expect((await client.updateBotProactive(alma, true)).expectsCheckIn).assertTrue();
+    });
+
+    it('keeps a zero budget distinct from an unlimited one and skips invalid or unchanged input', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      expect(PersonalBudget.patch(' 2,50 ', 5)?.['dailyBudgetUsd']).assertEqual(2.5);
+      expect(PersonalBudget.patch('2.50', 2.5)).assertUndefined();
+      expect(PersonalBudget.patch('', undefined)).assertUndefined();
+      expect(PersonalBudget.patch('-1', 5)).assertUndefined();
+      expect(PersonalBudget.patch('Infinity', 5)).assertUndefined();
+      expect(PersonalBudget.patch('0x10', 5)).assertUndefined();
+      const zero = PersonalBudget.patch('0', undefined) as Record<string, Object>;
+      transport.queue(200, '{"settings":{"dailyBudgetUsd":0},"today":{"budgetUsd":0}}');
+      expect((await client.updatePersonalRules(zero)).rules.dailyBudgetUsd).assertEqual(0);
+      expect(transport.bodies[0]).assertEqual('{"dailyBudgetUsd":0}');
+      const clear = PersonalBudget.patch(' ', 0) as Record<string, Object>;
+      transport.queue(200, '{"settings":{"dailyBudgetUsd":null},"today":{"budgetUsd":null}}');
+      expect((await client.updatePersonalRules(clear)).budgetUsd).assertUndefined();
+      expect(transport.bodies[1]).assertEqual('{"dailyBudgetUsd":null}');
     });
   });
 

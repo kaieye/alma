@@ -38,7 +38,7 @@ export struct BotRoutineEditor {
         Button(this.zh ? '保存' : 'Save')
           .fontColor(this.dark ? Palette.primaryForegroundDark : Palette.primaryForeground)
           .backgroundColor(this.dark ? Palette.primaryDark : Palette.primary)
-          .enabled(!this.busy && (this.draft.prompt.trim().length > 0 || this.original?.botCheckIn === true))
+          .enabled(!this.busy && (this.draft.prompt.trim().length > 0 || this.original?.isCheckIn() === true))
           .onClick(() => { this.save(); })
       }.width('100%').padding(Tokens.spaceSm)
       if (this.error.length > 0) {
@@ -50,7 +50,7 @@ export struct BotRoutineEditor {
           TextInput({ placeholder: this.zh ? '名称' : 'Name', text: this.draft.name })
             .fontColor(this.ink()).backgroundColor(this.surface())
             .onChange((value: string) => { this.draft.name = value; })
-          if (!this.original?.botCheckIn) {
+          if (!this.original?.isCheckIn()) {
             TextArea({ placeholder: this.zh ? '要做什么' : 'What to do', text: this.draft.prompt })
               .height(96).fontColor(this.ink()).backgroundColor(this.surface())
               .onChange((value: string) => { this.draft.prompt = value; })

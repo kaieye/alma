@@ -78,7 +78,7 @@ export class BotRoutineDraft {
   }
 
   problem(original?: PersonalRoutine, now: number = Date.now()): BotRoutineProblem | undefined {
-    if (!original?.botCheckIn && this.prompt.trim().length === 0) {
+    if (!original?.isCheckIn() && this.prompt.trim().length === 0) {
       return BotRoutineProblem.Prompt;
     }
     if (this.mode === BotRoutineMode.Every) {
@@ -101,7 +101,7 @@ export class BotRoutineDraft {
 
   body(botId: string, original: PersonalRoutine | undefined, channel: BotChannelBinding | undefined): Record<string, Object> {
     const payload: Record<string, Object> = { 'botId': botId };
-    if (!original?.botCheckIn) { payload['agentTurn'] = this.prompt.trim(); }
+    if (!original?.isCheckIn()) { payload['agentTurn'] = this.prompt.trim(); }
     if (this.scheduleType === 'cron') { payload['timezone'] = this.timezone; }
     if (channel !== undefined) {
       payload['deliverTo'] = channel.chatId;

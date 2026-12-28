@@ -20,6 +20,7 @@ export class PersonalBot {
   threadId: string = '';
   isDefault: boolean = false;
   enabled: boolean = true;
+  proactive: boolean | undefined = undefined;
 
   static from(raw: Record<string, Object>): PersonalBot | undefined {
     const id = nonempty(raw, 'id');
@@ -40,6 +41,7 @@ export class PersonalBot {
     bot.threadId = nonempty(raw, 'dmThreadId');
     bot.isDefault = Wire.bool(raw, 'isDefault') ?? (id === 'alma');
     bot.enabled = Wire.bool(raw, 'enabled') ?? true;
+    bot.proactive = Wire.bool(raw, 'proactive');
     return bot;
   }
 
@@ -517,6 +519,20 @@ export class PersonalOverview {
   }
 }
 
+export class PersonalBudget {
+  private static readonly NULL: Object = JSON.parse('null') as Object;
+
+  static patch(text: string, current: number | undefined): Record<string, Object> | undefined {
+    const cleaned = text.trim().replace(',', '.');
+    if (cleaned.length === 0) {
+      return current === undefined ? undefined : { 'dailyBudgetUsd': PersonalBudget.NULL };
+    }
+    if (!/^(\d+(\.\d*)?|\.\d+)$/.test(cleaned)) { return undefined; }
+    const amount = Number(cleaned);
+    return !Number.isFinite(amount) || amount === current ? undefined : { 'dailyBudgetUsd': amount };
+  }
+}
+
 /** `PersonalMoney.format`: sub-cent costs keep three decimals, else two. */
 export class PersonalMoney {
   static format(value: number): string {
@@ -649,6 +665,7 @@ export class PersonalRoutine {
   deliverTo: string = '';
   deliveryPlatform: string = '';
   botCheckIn: boolean = false;
+  personalCheckIn: boolean = false;
 
   static from(raw: Record<string, Object>): PersonalRoutine | undefined {
     const id = nonempty(raw, 'id');
@@ -670,6 +687,7 @@ export class PersonalRoutine {
       routine.deliverTo = nonempty(payload, 'deliverTo');
       routine.deliveryPlatform = nonempty(payload, 'deliveryPlatform');
       routine.botCheckIn = Wire.bool(payload, 'botCheckIn') ?? false;
+      routine.personalCheckIn = Wire.bool(payload, 'personalCheckIn') ?? false;
     }
     routine.lastRunAt = nonempty(raw, 'lastRunAt');
     return routine;
@@ -701,7 +719,12 @@ export class PersonalRoutine {
     copy.deliverTo = this.deliverTo;
     copy.deliveryPlatform = this.deliveryPlatform;
     copy.botCheckIn = this.botCheckIn;
+    copy.personalCheckIn = this.personalCheckIn;
     return copy;
+  }
+
+  isCheckIn(): boolean {
+    return this.botCheckIn || this.personalCheckIn;
   }
 }
 

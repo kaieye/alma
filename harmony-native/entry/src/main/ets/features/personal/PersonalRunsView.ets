@@ -4,6 +4,7 @@ import {
   FollowedHerdrChat,
   PersonalActivity,
   PersonalApproval,
+  PersonalBudget,
   PersonalMoney,
   PersonalOverview,
   PersonalRules,
@@ -38,7 +39,7 @@ class PersonalTaskRow {
 @Component
 export struct PersonalRunsView {
   client: BotsClient | undefined = undefined;
-  @Prop overview: PersonalOverview = new PersonalOverview();
+  @Prop @Watch('overviewChanged') overview: PersonalOverview = new PersonalOverview();
   dark: boolean = false;
   onClose: (() => void) | undefined = undefined;
   onOpenThread: ((threadId: string) => void) | undefined = undefined;
@@ -55,6 +56,9 @@ export struct PersonalRunsView {
   @State private openRun: PersonalRun | undefined = undefined;
   @State private showRules: boolean = false;
   @State private rulesBusy: boolean = false;
+  @State private budgetText: string = '';
+  private budgetDirty: boolean = false;
+  private rulesWrite: number = 0;
   private zh: boolean = false;
   private visible: boolean = false;
 
@@ -62,6 +66,7 @@ export struct PersonalRunsView {
     this.visible = true;
     this.zh = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
     this.load();
+    this.refreshOverview();
   }
 
   aboutToDisappear(): void {
@@ -126,7 +131,10 @@ export struct PersonalRunsView {
           Button(this.zh ? '规则' : 'Rules')
             .height(32).borderRadius(16).fontSize(Tokens.textCaption)
             .fontColor(this.fg()).backgroundColor(this.surface())
-            .onClick(() => { this.showRules = true; })
+            .onClick(() => {
+              this.resetBudget(this.overview);
+              this.showRules = true;
+            })
         }
         .width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
 
@@ -285,24 +293,25 @@ export struct PersonalRunsView {
           }, (category: string) => category)
         }
         .width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+        this.dailyBudget()
         Column({ space: Tokens.spaceSm }) {
           this.ruleToggle(this.zh ? '先发消息给你' : 'Text you first', this.zh ? '一天几次，Alma 看看有没有值得告诉你的事。'
-            : 'A few times a day Alma looks around and texts you when something is worth saying.', this.overview.rules.proactive,
+            : 'A few times a day Alma looks around and texts you when something is worth saying.', () => this.overview.rules.proactive,
             (on: boolean) => { this.updateRules(this.patchBool('proactive', on)); })
           this.ruleToggle(this.zh ? '把结果报告到聊天' : 'Report results to the chat',
             this.zh ? 'Alma 在后台做完的事，以一条消息发给你。' : 'What came of work Alma did on the side, as a message from her.',
-            this.overview.rules.reportResults, (on: boolean) => { this.updateRules(this.patchBool('reportResults', on)); })
+            () => this.overview.rules.reportResults, (on: boolean) => { this.updateRules(this.patchBool('reportResults', on)); })
           this.ruleToggle(this.zh ? '新邮件通过聊天转达' : 'Route new email through the chat',
             this.zh ? 'Alma 决定要不要告诉你，并把真正的工作交给一个会话。' : 'Alma decides whether to tell you, and hands real work to a thread.',
-            this.overview.rules.routeEmail, (on: boolean) => { this.updateRules(this.patchRouting('email', on)); })
+            () => this.overview.rules.routeEmail, (on: boolean) => { this.updateRules(this.patchRouting('email', on)); })
           this.ruleToggle(this.zh ? 'Telegram 消息通过聊天转达' : 'Route Telegram messages through the chat',
             this.zh ? 'Alma bot 不会自己回的消息：别人的私聊，以及群里回复或 @ 你。'
               : 'Messages the Alma bot won’t answer itself: DMs from others, and group replies or @-mentions for you.',
-            this.overview.rules.routeTelegram, (on: boolean) => { this.updateRules(this.patchRouting('telegram', on)); })
+            () => this.overview.rules.routeTelegram, (on: boolean) => { this.updateRules(this.patchRouting('telegram', on)); })
           this.ruleToggle(this.zh ? '系统通知通过聊天转达' : 'Route computer notifications through the chat',
             this.zh ? '电脑上其他应用的通知，按应用成批处理。大多数只是记一笔。'
               : 'Other apps’ notifications on your computer, batched per app. Most are only noted.',
-            this.overview.rules.routeNotifications, (on: boolean) => { this.updateRules(this.patchRouting('notifications', on)); })
+            () => this.overview.rules.routeNotifications, (on: boolean) => { this.updateRules(this.patchRouting('notifications', on)); })
           if (this.overview.rules.routeNotifications
             && (this.overview.notificationStatus === 'needs_access' || this.overview.notificationStatus === 'dbus_unavailable'
               || this.overview.notificationStatus === 'error')) {
@@ -311,7 +320,7 @@ export struct PersonalRunsView {
           }
           this.ruleToggle(this.zh ? '允许转达的消息直接开工' : 'Let routed messages start work',
             this.zh ? '关闭时，消息只是记一笔。' : 'When off, messages are only noted.',
-            this.overview.rules.autoHandle, (on: boolean) => { this.updateRules(this.patchRouting('autoHandle', on)); })
+            () => this.overview.rules.autoHandle, (on: boolean) => { this.updateRules(this.patchRouting('autoHandle', on)); })
         }
         .width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
         if (this.error.length > 0) {
@@ -324,13 +333,37 @@ export struct PersonalRunsView {
   }
 
   @Builder
-  private ruleToggle(title: string, hint: string, on: boolean, onChange: (on: boolean) => void) {
+  private dailyBudget() {
+    Row({ space: Tokens.spaceSm }) {
+      Column({ space: 3 }) {
+        Text(this.zh ? '每日预算' : 'Daily budget').fontSize(Tokens.textBody).fontColor(this.fg())
+        Text(this.zh ? '后台运行的模型费用。留空表示不限。' : 'Model costs of background runs. Empty for no limit.')
+          .fontSize(Tokens.textCaption).fontColor(this.secondary())
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Text('$').fontSize(Tokens.textBody).fontColor(this.secondary())
+      TextInput({ text: this.budgetText, placeholder: this.zh ? '不限' : 'No limit' })
+        .type(InputType.NUMBER_DECIMAL).enterKeyType(EnterKeyType.Done)
+        .width(92).height(36).fontSize(Tokens.textBody).textAlign(TextAlign.End)
+        .fontColor(this.fg()).backgroundColor(this.surface())
+        .enabled(!this.rulesBusy && this.client !== undefined)
+        .accessibilityText(this.zh ? '每日预算（美元）' : 'Daily budget in US dollars')
+        .onChange((value: string) => {
+          this.budgetText = value;
+          this.budgetDirty = true;
+        })
+        .onSubmit(() => { this.commitBudget(); })
+        .onBlur(() => { this.commitBudget(); })
+    }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+  }
+
+  @Builder
+  private ruleToggle(title: string, hint: string, isOn: () => boolean, onChange: (on: boolean) => void) {
     Row({ space: Tokens.spaceSm }) {
       Column({ space: 2 }) {
         Text(title).fontSize(Tokens.textBody).fontColor(this.fg())
         Text(hint).fontSize(Tokens.textCaption).fontColor(this.secondary())
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      Toggle({ type: ToggleType.Switch, isOn: on })
+      Toggle({ type: ToggleType.Switch, isOn: isOn() })
         .selectedColor(this.dark ? Palette.primaryDark : Palette.primary)
         .enabled(!this.rulesBusy)
         .onChange((next: boolean) => { onChange(next); })
@@ -360,6 +393,7 @@ export struct PersonalRunsView {
       return;
     }
     if (this.showRules) {
+      this.commitBudget();
       this.showRules = false;
       this.error = '';
       return;
@@ -499,11 +533,12 @@ export struct PersonalRunsView {
 
   private refreshOverview(): void {
     const client = this.client;
-    if (client === undefined) {
+    if (client === undefined || this.rulesBusy) {
       return;
     }
+    const observedWrite = this.rulesWrite;
     client.personal().then((overview: PersonalOverview) => {
-      if (this.visible) {
+      if (this.visible && this.rulesWrite === observedWrite) {
         this.onOverview?.(overview);
       }
     }).catch(() => {});
@@ -601,21 +636,44 @@ export struct PersonalRunsView {
     });
   }
 
+  private overviewChanged(): void {
+    if (this.showRules && !this.budgetDirty) { this.resetBudget(this.overview); }
+  }
+
+  private resetBudget(overview: PersonalOverview): void {
+    this.budgetText = overview.rules.dailyBudgetUsd?.toString() ?? '';
+    this.budgetDirty = false;
+  }
+
+  private commitBudget(): void {
+    if (!this.budgetDirty || this.rulesBusy || this.client === undefined) { return; }
+    const patch = PersonalBudget.patch(this.budgetText, this.overview.rules.dailyBudgetUsd);
+    if (patch === undefined) {
+      this.resetBudget(this.overview);
+    } else {
+      this.updateRules(patch);
+    }
+  }
+
   private updateRules(patch: Record<string, Object>): void {
     const client = this.client;
     if (client === undefined || this.rulesBusy) {
       return;
     }
+    const savesBudget = patch['dailyBudgetUsd'] !== undefined;
+    this.rulesWrite++;
     this.rulesBusy = true;
     this.error = '';
     client.updatePersonalRules(patch).then((overview: PersonalOverview) => {
       if (this.visible) {
         this.rulesBusy = false;
+        if (savesBudget) { this.resetBudget(overview); }
         this.onOverview?.(overview);
       }
     }).catch((e: Error) => {
       if (this.visible) {
         this.rulesBusy = false;
+        if (savesBudget) { this.resetBudget(this.overview); }
         this.error = e.message;
       }
     });
