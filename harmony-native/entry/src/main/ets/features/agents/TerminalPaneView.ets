@@ -1,8 +1,13 @@
+import { common } from '@kit.AbilityKit';
 import { HerdrClient, HerdrEvent } from '../../core/networking/HerdrClient';
 import { PaneScreenFeed } from '../../core/herdr/PaneFeeds';
 import { Wire } from '../../core/herdr/HerdrModels';
-import { TerminalScreen } from '../../core/herdr/TerminalScreen';
+import { TerminalPaintRow, TerminalPaintRun, TerminalPaintedScreen, TerminalScreen } from '../../core/herdr/TerminalScreen';
+import { TerminalScheme } from '../../design/TerminalScheme';
+import { TerminalSchemeStore } from '../../design/TerminalPrefs';
 import { Palette, Tokens } from '../../design/Tokens';
+import { SettingsStore } from '../settings/SettingsStore';
+import { systemDark } from '../settings/SettingsTheme';
 
 /**
  * One herdr pane's terminal screen: visible text pushed over `/ws/herdr/screen`
@@ -18,6 +23,8 @@ export struct TerminalPaneView {
   herdr: HerdrClient | undefined = undefined;
 
   @State private screen: TerminalScreen = new TerminalScreen([]);
+  /** The screen resolved through the chosen TerminalScheme, as the grid draws it. */
+  @State private paintedRows: TerminalPaintRow[] = [];
   @State private draft: string = '';
   @State private error: string = '';
   @State private sending: boolean = false;
@@ -33,6 +40,7 @@ export struct TerminalPaneView {
   private firstFrameTimer: number = -1;
   private closeStream: (() => void) | undefined = undefined;
   private unsubscribe: (() => void) | undefined = undefined;
+  private unsubscribeSettings: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
     this.active = true;
@@ -40,6 +48,10 @@ export struct TerminalPaneView {
       if (event.type === 'disposed') {
         this.detach();
       }
+    });
+    // A new scheme / theme / size repaints the open screen (postmortem 495).
+    this.unsubscribeSettings = SettingsStore.onChange(() => {
+      this.repaint();
     });
     this.onPaneChanged();
   }
@@ -53,6 +65,8 @@ export struct TerminalPaneView {
     this.epoch += 1;
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.unsubscribeSettings?.();
+    this.unsubscribeSettings = undefined;
     this.stopFollowing();
     this.stopPolling();
     clearTimeout(this.retryTimer);
@@ -67,6 +81,7 @@ export struct TerminalPaneView {
     this.stopPolling();
     clearTimeout(this.retryTimer);
     this.screen = new TerminalScreen([]);
+    this.paintedRows = [];
     this.draft = '';
     this.error = '';
     this.sending = false;
@@ -111,6 +126,7 @@ export struct TerminalPaneView {
         this.live = true;
         this.frameVersion += 1;
         this.screen = TerminalScreen.from(frame.text, frame.cols ?? 80, 400);
+        this.repaint();
         this.error = '';
       }
     }, () => {
@@ -185,6 +201,7 @@ export struct TerminalPaneView {
           return;
         }
         this.screen = TerminalScreen.from(text, 80, 400);
+        this.repaint();
         this.error = '';
       })
       .catch((e: Error) => {
@@ -247,6 +264,20 @@ export struct TerminalPaneView {
       });
   }
 
+  /**
+   * Re-resolves the screen through the chosen TerminalScheme. Postmortem 495:
+   * an agent's screen takes the Settings → Terminal colours and a new scheme
+   * reaches a screen that is already open.
+   */
+  private repaint(): void {
+    this.paintedRows = TerminalPaintedScreen.from(this.screen, this.scheme()).rows;
+  }
+
+  private scheme(): TerminalScheme {
+    return TerminalSchemeStore.resolved(SettingsStore.terminalSchemeChoice(), this.dark(),
+      SettingsStore.macDark(), SettingsStore.macLight());
+  }
+
   build() {
     Column({ space: 6 }) {
       if (this.error.length > 0) {
@@ -258,15 +289,23 @@ export struct TerminalPaneView {
       }
       Scroll() {
         Column({ space: 0 }) {
-          ForEach(this.screen.rows, (row: string, index: number) => {
-            Text(row.length > 0 ? row : ' ')
-              .fontSize(11)
-              .fontFamily('monospace')
-              .fontColor(this.fg())
-              .width('100%')
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Clip })
-          }, (row: string, index: number) => `${index}:${row}`)
+          ForEach(this.paintedRows, (row: TerminalPaintRow, index: number) => {
+            Text() {
+              ForEach(row.runs, (run: TerminalPaintRun) => {
+                Span(run.text.length > 0 ? run.text : ' ')
+                  .fontColor(run.fg)
+                  .textBackgroundStyle({ color: run.bg, radius: 0 })
+                  .decoration({ type: run.underline ? TextDecorationType.Underline : TextDecorationType.None })
+                  .fontWeight(run.bold ? FontWeight.Bold : FontWeight.Normal)
+                  .fontStyle(run.italic ? FontStyle.Italic : FontStyle.Normal)
+              }, (run: TerminalPaintRun, runIndex: number) => `${runIndex}:${run.key()}`)
+            }
+            .fontSize(11)
+            .fontFamily('monospace')
+            .width('100%')
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Clip })
+          }, (row: TerminalPaintRow, index: number) => `${index}:${row.key}`)
         }
         .alignItems(HorizontalAlign.Start)
         .width('100%')
@@ -274,7 +313,7 @@ export struct TerminalPaneView {
       }
       .width('100%')
       .layoutWeight(1)
-      .backgroundColor(this.dark() ? '#111114' : '#f4f4f6')
+      .backgroundColor(this.scheme().backgroundHex())
       .borderRadius(10)
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
 
@@ -353,10 +392,7 @@ export struct TerminalPaneView {
   }
 
   private dark(): boolean {
-    const context = this.getUIContext().getHostContext();
-    if (context === undefined) {
-      return false;
-    }
-    return context.resourceManager.getConfigurationSync().colorMode === 0;
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    return SettingsStore.isDark(systemDark(context));
   }
 }

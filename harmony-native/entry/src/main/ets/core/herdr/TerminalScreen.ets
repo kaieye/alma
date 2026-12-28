@@ -1,3 +1,4 @@
+import { TerminalScheme } from '../../design/TerminalScheme';
 import { Wire } from './HerdrModels';
 import { TerminalAnsi, TerminalStyle } from './TerminalAnsi';
 
@@ -120,6 +121,91 @@ export class TerminalRow {
   }
 }
 
+/**
+ * A run of cells painted through a TerminalScheme: the same shape the Terminal
+ * tab's emulator renders, so the herdr pane screen paints its colours the same
+ * way. Port of Android `ANSIText.parse` flush (`AgentScreen.kt`) and iOS
+ * `ANSIText.parse(_:scheme:)` (`AgentScreen.swift`).
+ */
+export class TerminalPaintRun {
+  text: string;
+  readonly fg: string;
+  readonly bg: string;
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly underline: boolean;
+  readonly cursor: boolean;
+
+  constructor(text: string, fg: string, bg: string, bold: boolean, italic: boolean, underline: boolean, cursor: boolean) {
+    this.text = text;
+    this.fg = fg;
+    this.bg = bg;
+    this.bold = bold;
+    this.italic = italic;
+    this.underline = underline;
+    this.cursor = cursor;
+  }
+
+  key(): string {
+    return `${this.cursor ? '1' : '0'}${this.bold ? 'b' : ''}${this.italic ? 'i' : ''}${this.underline ? 'u' : ''}${this.fg}|${this.bg}|${this.text}`;
+  }
+}
+
+/** One screen row as painted runs, the unit TerminalPaneView draws. */
+export class TerminalPaintRow {
+  readonly runs: TerminalPaintRun[];
+  readonly text: string;
+  readonly key: string;
+
+  constructor(runs: TerminalPaintRun[]) {
+    this.runs = runs;
+    this.text = runs.map((run: TerminalPaintRun): string => run.text).join('');
+    this.key = runs.map((run: TerminalPaintRun): string => run.key()).join('\n');
+  }
+}
+
+/** A whole screen painted for one scheme: what TerminalPaneView renders. */
+export class TerminalPaintedScreen {
+  readonly rows: TerminalPaintRow[];
+
+  constructor(rows: TerminalPaintRow[]) {
+    this.rows = rows;
+  }
+
+  /**
+   * Resolves every run's SGR style through `scheme` and merges adjacent runs
+   * whose paint agrees, exactly as the Terminal tab's emulator does
+   * (`TerminalEmulator.runsOf`). Default ink and paper follow the scheme; an
+   * explicit background is opaque, an unset one is left transparent so the
+   * view's own scheme background shows through.
+   */
+  static from(screen: TerminalScreen, scheme: TerminalScheme): TerminalPaintedScreen {
+    const out: TerminalPaintRow[] = [];
+    for (const row of screen.styledRows) {
+      const runs: TerminalPaintRun[] = [];
+      let current: TerminalPaintRun | undefined = undefined;
+      for (const run of row.runs) {
+        const paint = run.style.paint(scheme, run.cursor);
+        if (current !== undefined && current.fg === paint.foreground && current.bg === paint.background
+          && current.bold === run.style.bold && current.italic === run.style.italic
+          && current.underline === run.style.underline && current.cursor === run.cursor) {
+          current.text += run.text;
+          continue;
+        }
+        current = new TerminalPaintRun(run.text, paint.foreground, paint.background,
+          run.style.bold, run.style.italic, run.style.underline, run.cursor);
+        runs.push(current);
+      }
+      if (runs.length === 0) {
+        // A blank row still needs one cell to keep its line height.
+        runs.push(new TerminalPaintRun(' ', scheme.foregroundHex(), '#00000000', false, false, false, false));
+      }
+      out.push(new TerminalPaintRow(runs));
+    }
+    return new TerminalPaintedScreen(out);
+  }
+}
+
 class ScreenGlyph {
   readonly text: string;
   readonly columns: number;
@@ -229,6 +315,15 @@ export class TerminalScreen {
 
   text(): string {
     return this.rows.join('\n');
+  }
+
+  /**
+   * The screen's rows with each run's SGR style resolved through `scheme`,
+   * the way Android's `screenColors()` + `ANSIText.parse` and iOS's
+   * `ANSIText.parse(_:scheme:)` paint an agent's screen.
+   */
+  paint(scheme: TerminalScheme): TerminalPaintRow[] {
+    return TerminalPaintedScreen.from(this, scheme).rows;
   }
 
   static from(raw: string, cols: number = 80, maxRows: number = 400, cursor?: TerminalCursor): TerminalScreen {
