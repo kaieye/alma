@@ -23,6 +23,7 @@ import markdownExtrasTest from './markdown/MarkdownExtrasTest';
 import messagePartsTest from './markdown/MessagePartsTest';
 import herdrModelTest from './herdr/HerdrModelTest';
 import agentDockChangesTest from './herdr/AgentDockChangesTest';
+import agentDockOutputsTest from './herdr/AgentDockOutputsTest';
 import terminalScreenTest from './herdr/TerminalScreenTest';
 import handoffTest from './handoff/HandoffTest';
 import appearanceTest from './design/AppearanceTest';
@@ -77,6 +78,7 @@ export default function testsuite() {
   messagePartsTest();
   herdrModelTest();
   agentDockChangesTest();
+  agentDockOutputsTest();
   terminalScreenTest();
   handoffTest();
   appearanceTest();

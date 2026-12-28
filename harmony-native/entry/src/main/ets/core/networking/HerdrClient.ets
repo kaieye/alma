@@ -17,6 +17,7 @@ import {
   Wire
 } from '../herdr/HerdrModels';
 import { FeedKind, HerdrFeed } from '../herdr/HerdrModel';
+import { HerdrSent } from '../herdr/AgentDockOutputs';
 import { DeviceIdentity } from '../../features/pairing/DeviceIdentity';
 import { WorkspaceFileContent, WorkspaceFileNode, WorkspaceFilePath, WorkspaceFileTree } from '../workspace/WorkspaceFiles';
 
@@ -475,6 +476,52 @@ export class HerdrClient {
   async fileBytes(paneID: string, path: string): Promise<Uint8Array> {
     this.checkFilePath(path);
     return (await this.paneFileResource(paneID, '/api/herdr/files/binary', `&path=${encodeURIComponent(path)}`)).body;
+  }
+
+  /**
+   * Fetches a file the pane's agent sent with `alma send`
+   * (`GET /api/herdr/sent?pane=&path=` — only a path from a finished,
+   * successful send is served). Returns the bytes; throws with the wording
+   * `HerdrSent.fetch` uses on iOS when the computer refuses it.
+   */
+  async sent(paneID: string, path: string): Promise<Uint8Array> {
+    const response = await this.request('GET', HerdrSent.url(paneID, path));
+    if (response.status >= 200 && response.status <= 299) {
+      return response.body;
+    }
+    const raw = Wire.parseObject(HerdrClient.textOf(response));
+    const error = raw === undefined ? '' : Wire.str(raw, 'error') ?? '';
+    switch (response.status) {
+      case 404:
+        if (error === 'Route not found') {
+          throw new Error('Update Alma on your computer to open files agents send.');
+        }
+        throw new Error('This file is no longer on your computer.');
+      case 413:
+        throw new Error('This file is too large to open on the phone.');
+      default:
+        throw new Error(`HTTP ${response.status}`);
+    }
+  }
+
+  /**
+   * `GET /api/herdr/subagent?pane=&tool=&limit=` — one `Agent`/`Task` call's
+   * own transcript, read for the Outputs subagent picker. An answer with no
+   * page carries the error code (`subagent_not_found`, `read_failed`, ...).
+   */
+  async subagent(paneID: string, toolID: string, limit: number = 400): Promise<HerdrChatAnswer> {
+    const path = `/api/herdr/subagent?pane=${encodeURIComponent(paneID)}` +
+      `&tool=${encodeURIComponent(toolID)}&limit=${limit}`;
+    const response = await this.request('GET', path);
+    if (response.status === 404) {
+      const answer = new HerdrChatAnswer();
+      answer.errorCode = 'outdated';
+      return answer;
+    }
+    if (response.status < 200 || response.status > 299) {
+      return new HerdrChatAnswer();
+    }
+    return HerdrChatAnswer.from(Wire.parseObject(HerdrClient.textOf(response)));
   }
 
   private checkFilePath(path: string): void {

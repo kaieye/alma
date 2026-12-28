@@ -4,10 +4,19 @@ import { WorkspaceClient } from '../../core/networking/WorkspaceClient';
 import { HerdrClient } from '../../core/networking/HerdrClient';
 import { HostTransport } from '../../core/networking/HostTransport';
 import { AgentDockChanges, AgentDockLiveTools } from '../../core/herdr/AgentDockChanges';
+import {
+  HerdrOutputDay,
+  HerdrOutputFile,
+  HerdrOutputPaths,
+  HerdrOutputs,
+  HerdrOutputSubagent
+} from '../../core/herdr/AgentDockOutputs';
 import { AgentChatItem, AgentChatKind, HerdrChatAnswer, HerdrChatPage } from '../../core/herdr/HerdrModels';
 import { ChatPageMerge } from '../../core/herdr/HerdrModel';
+import { ChatDays } from '../../core/threads/ChatDays';
+import { Utf8 } from '../../core/markdown/Utf8';
 import { WorkspaceChangeGroup } from '../../core/workspace/WorkspaceFileChanges';
-import { WorkspaceFileNode, WorkspaceFilePath } from '../../core/workspace/WorkspaceFiles';
+import { WorkspaceFileContent, WorkspaceFileNode, WorkspaceFilePath } from '../../core/workspace/WorkspaceFiles';
 import { TerminalNotice } from '../../core/workspace/TerminalClient';
 import { ThreadHomeBack } from '../../core/threads/ThreadHome';
 import { Palette, Tokens } from '../../design/Tokens';
@@ -19,7 +28,7 @@ import { AgentGitView } from './AgentGitView';
 
 const SHOW_HIDDEN = 'agentFiles.showHidden';
 
-/** The pane's Files, Changes, Git and Terminal surfaces. */
+/** The pane's Files, Changes, Git, Terminal and Outputs surfaces. */
 @Component
 export struct AgentDockView {
   paneId: string = '';
@@ -36,6 +45,10 @@ export struct AgentDockView {
   @Prop themeMode: string = 'system';
   @Prop showGit: boolean = true;
   @Prop showTerminal: boolean = true;
+  /** Outputs is gated by Settings → Features to Show (`Feature.Outputs`),
+   *  as iOS/Android do; the shell passes it down like `showGit`. Shown when
+   *  the host settings aren't known yet. */
+  @Prop showOutputs: boolean = true;
   @Prop notice: TerminalNotice = TerminalNotice.none();
 
   @State private tab: string = 'files';
@@ -54,6 +67,17 @@ export struct AgentDockView {
   @State private activeChange: WorkspaceChangeGroup | undefined = undefined;
   @State private historyLoading: boolean = false;
   @State private historyError: string = '';
+  /** Outputs: the files the chat made, grouped by day, and its subagents. */
+  @State private outputs: HerdrOutputs = new HerdrOutputs([], '');
+  @State private outputDays: HerdrOutputDay[] = [];
+  /** The subagent (its call's id) whose outputs Outputs shows; '' = the main chat's. */
+  @State private pickedSubagent: string = '';
+  /** That subagent's own transcript, read from its computer. */
+  @State private subagentItems: AgentChatItem[] = [];
+  @State private subagentLoading: boolean = false;
+  /** A file outside the chat's folder that the agent sent; its bytes come
+   *  from `/api/herdr/sent` for the preview. */
+  @State private sentFile: string = '';
   private history: AgentChatItem[] = [];
   private historyLoaded: boolean = false;
   private historyRequest: number = 0;
@@ -71,6 +95,8 @@ export struct AgentDockView {
       this.liveTools.onChange = () => {
         if (this.tab === 'changes') {
           this.updateChanges();
+        } else if (this.tab === 'outputs') {
+          this.updateOutputs();
         }
       };
     }
@@ -100,6 +126,10 @@ export struct AgentDockView {
 
   private goBack(): boolean {
     if (this.tab === 'git' && this.gitBack.handle?.() === true) {
+      return true;
+    }
+    if (this.sentFile.length > 0) {
+      this.sentFile = '';
       return true;
     }
     if (this.file.length > 0) {
@@ -133,6 +163,13 @@ export struct AgentDockView {
       }
       return;
     }
+    if (tab === 'outputs') {
+      this.updateOutputs();
+      if (!this.historyLoaded && !this.historyLoading) {
+        this.loadHistory();
+      }
+      return;
+    }
     if (tab === 'git') {
       this.gitOpened = true;
     }
@@ -147,6 +184,62 @@ export struct AgentDockView {
     const prior = this.activeChange?.path;
     if (prior !== undefined) {
       this.activeChange = this.changes.find((change: WorkspaceChangeGroup) => change.path === prior);
+    }
+  }
+
+  /** Recomputes the Outputs list from the merged transcript (history + live tools). */
+  private updateOutputs(): void {
+    const items = ChatPageMerge.upsert(this.history, this.liveTools?.items ?? []);
+    this.outputs = new HerdrOutputs(items, this.cwd);
+    this.refreshOutputDays();
+  }
+
+  private refreshOutputDays(): void {
+    const picked = this.pickedSubagent;
+    if (picked.length === 0) {
+      this.outputDays = HerdrOutputs.days(this.outputs.files);
+      return;
+    }
+    const subItems = this.subagentItems;
+    this.outputDays = HerdrOutputs.days(new HerdrOutputs(subItems, this.cwd).files);
+  }
+
+  /** Picks the subagent whose outputs Outputs shows ('' = the main chat's)
+   *  and reads its transcript from the computer. */
+  private pickSubagent(toolID: string): void {
+    if (this.pickedSubagent === toolID) {
+      return;
+    }
+    this.pickedSubagent = toolID;
+    this.subagentItems = [];
+    this.subagentLoading = false;
+    this.refreshOutputDays();
+    if (toolID.length > 0) {
+      this.loadSubagent(toolID);
+    }
+  }
+
+  private async loadSubagent(toolID: string): Promise<void> {
+    const client = this.herdr;
+    if (client === undefined) {
+      return;
+    }
+    this.subagentLoading = true;
+    try {
+      const answer = await client.subagent(this.paneId, toolID);
+      if (this.pickedSubagent !== toolID) {
+        return;
+      }
+      if (answer.page !== undefined) {
+        this.subagentItems = answer.page.items;
+        this.refreshOutputDays();
+      }
+    } catch (_) {
+      // The transcript isn't on the computer: the empty state says so.
+    } finally {
+      if (this.pickedSubagent === toolID) {
+        this.subagentLoading = false;
+      }
     }
   }
 
@@ -200,6 +293,8 @@ export struct AgentDockView {
       this.history = ChatPageMerge.replace(pages.flat());
       if (this.tab === 'changes') {
         this.updateChanges();
+      } else if (this.tab === 'outputs') {
+        this.updateOutputs();
       }
     }
   }
@@ -277,7 +372,7 @@ export struct AgentDockView {
 
   build() {
     Column() {
-      if (this.file.length === 0 && this.activeChange === undefined) {
+      if (this.file.length === 0 && this.activeChange === undefined && this.sentFile.length === 0) {
         this.header()
         if (this.folder.length === 0 || this.tab !== 'files') {
           Row({ space: Tokens.spaceSm }) {
@@ -289,11 +384,23 @@ export struct AgentDockView {
             if (this.showTerminal || this.tab === 'terminal') {
               this.tabButton('terminal', 'Terminal')
             }
+            if (this.showOutputs || this.tab === 'outputs') {
+              this.tabButton('outputs', 'Outputs')
+            }
           }.width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceSm })
         }
       }
       Stack() {
-        if (this.file.length > 0) {
+        if (this.sentFile.length > 0) {
+          Column() {
+            WorkspaceFilePreview({
+              path: this.sentFile,
+              readText: this.herdr === undefined ? undefined : (path: string) => this.sentText(path),
+              readBytes: this.herdr === undefined ? undefined : (path: string) => this.sentBytesOf(path),
+              onBack: () => { this.sentFile = ''; }
+            })
+          }.width('100%').height('100%')
+        } else if (this.file.length > 0) {
           Column() {
             WorkspaceFilePreview({
               path: this.file,
@@ -320,6 +427,10 @@ export struct AgentDockView {
             } else {
               this.changeList()
             }
+          }.width('100%').height('100%')
+        } else if (this.tab === 'outputs') {
+          Column() {
+            this.outputsView()
           }.width('100%').height('100%')
         }
         if (this.gitOpened && this.workspace !== undefined) {
@@ -389,7 +500,7 @@ export struct AgentDockView {
       MenuItem({ content: 'Refresh' }).onClick(() => {
         if (this.tab === 'files') {
           this.openFolder(this.folder, true);
-        } else if (this.tab === 'changes') {
+        } else if (this.tab === 'changes' || this.tab === 'outputs') {
           this.loadHistory();
         } else if (this.workspace === undefined) {
           this.resolveWorkspace();
@@ -488,6 +599,225 @@ export struct AgentDockView {
         }.width('100%').height('100%')
       }.width('100%').layoutWeight(1).onRefreshing(() => { this.openFolder(this.folder, true); })
     }
+  }
+
+  /** The files a chat made (by day, newest first) and a picker for a
+   *  subagent's own outputs — port of iOS's `AgentDockOutputs` and Android's
+   *  `DockOutputs`. */
+  @Builder
+  private outputsView() {
+    Column({ space: 0 }) {
+      if (this.outputs.subagents.length > 0) {
+        Row() {
+          this.outputsPicker()
+        }.width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 2, bottom: 4 })
+      }
+      if (this.outputDays.length === 0 || this.outputDays[0].files.length === 0) {
+        this.outputsEmpty()
+      } else {
+        List() {
+          if (this.historyError.length > 0) {
+            ListItem() {
+              Column({ space: Tokens.spaceXs }) {
+                Text(this.historyError).fontSize(Tokens.textCaption).fontColor(this.secondary())
+                Button('Try Again').onClick(() => { this.loadHistory(); })
+              }.width('100%').padding(Tokens.spaceMd)
+            }
+          }
+          ForEach(this.outputDays, (group: HerdrOutputDay) => {
+            ListItemGroup({ header: this.dayHeader(group.day) }) {
+              ForEach(group.files, (f: HerdrOutputFile) => {
+                ListItem() {
+                  this.outputRow(f, this.pickedSubagent)
+                }
+              }, (f: HerdrOutputFile) => 'out-' + f.path)
+            }
+          }, (group: HerdrOutputDay) => 'day-' + String(group.day))
+        }.width('100%').layoutWeight(1)
+      }
+    }.width('100%').layoutWeight(1)
+  }
+
+  @Builder
+  private outputsPicker() {
+    Button(this.pickedSubagentTitle())
+      .height(32).fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium)
+      .fontColor(this.ink()).backgroundColor(this.dark ? Palette.pillDark : Palette.pill)
+      .borderRadius(16).padding({ left: 12, right: 12 })
+      .accessibilityText('Show outputs of')
+      .bindMenu(this.subagentMenu)
+  }
+
+  @Builder
+  private subagentMenu() {
+    Menu() {
+      MenuItem({ content: 'Main' }).selectIcon(true).selected(this.pickedSubagent.length === 0)
+        .onClick(() => { this.pickSubagent(''); })
+      ForEach(this.outputs.subagents, (s: HerdrOutputSubagent) => {
+        MenuItem({ content: s.title, labelInfo: s.kind }).selectIcon(true).selected(s.id === this.pickedSubagent)
+          .onClick(() => { this.pickSubagent(s.id); })
+      }, (s: HerdrOutputSubagent) => 'sub-' + s.id)
+    }
+  }
+
+  private pickedSubagentTitle(): string {
+    if (this.pickedSubagent.length === 0) {
+      return 'Main';
+    }
+    const picked = this.outputs.subagents.find((s: HerdrOutputSubagent) => s.id === this.pickedSubagent);
+    if (picked === undefined) {
+      return 'Main';
+    }
+    return (picked.running ? '◌ ' : picked.failed ? '✕ ' : '') + picked.title;
+  }
+
+  @Builder
+  private dayHeader(day: number) {
+    Text(this.dayTitle(day))
+      .fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium).fontColor(this.secondary())
+      .width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: 4 })
+  }
+
+  /** "Today" / "Yesterday" / "Weekday Month D"; "Earlier" for files with no
+   *  time (iOS's `dayTitle`: Today, Yesterday, otherwise weekday + month day). */
+  private dayTitle(day: number): string {
+    if (day <= 0) {
+      return 'Earlier';
+    }
+    const today = ChatDays.dayNumber(Date.now());
+    const target = ChatDays.dayNumber(day);
+    if (target === today) {
+      return 'Today';
+    }
+    if (target === today - 1) {
+      return 'Yesterday';
+    }
+    const date = new Date(day);
+    const weekdays: string[] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const months: string[] = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    ];
+    return `${weekdays[date.getDay()]} ${months[date.getMonth()]} ${date.getDate()}`;
+  }
+
+  /** The picked subagent's tool call, when one is picked. */
+  private pickedSubagentTool(): HerdrOutputSubagent | undefined {
+    if (this.pickedSubagent.length === 0) {
+      return undefined;
+    }
+    return this.outputs.subagents.find((s: HerdrOutputSubagent) => s.id === this.pickedSubagent);
+  }
+
+  @Builder
+  private outputsEmpty() {
+    if (this.pickedSubagent.length > 0 && this.subagentLoading && this.subagentItems.length === 0) {
+      Column() {
+        LoadingProgress().width(28).height(28)
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+    } else if (this.pickedSubagent.length > 0 && this.subagentResult().length > 0) {
+      // A subagent that wrote nothing: its answer is what it made.
+      Scroll() {
+        Text(this.subagentResult())
+          .fontSize(Tokens.textBody).fontColor(this.ink()).width('100%').textAlign(TextAlign.Start)
+          .padding(12)
+      }.width('100%').layoutWeight(1).padding(Tokens.spaceSm)
+    } else if (this.historyLoading && this.pickedSubagent.length === 0) {
+      Column() {
+        LoadingProgress().width(28).height(28)
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+    } else {
+      Column({ space: Tokens.spaceXs }) {
+        Text('No files yet').fontSize(Tokens.textBody).fontColor(this.ink())
+        Text('Files the agent writes, edits or sends show up here.')
+          .fontSize(Tokens.textCaption).fontColor(this.secondary()).textAlign(TextAlign.Center)
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(Tokens.spaceMd)
+    }
+  }
+
+  /** A finished subagent's result text (its tool result), when it has one. */
+  private subagentResult(): string {
+    const picked = this.pickedSubagentTool();
+    if (picked === undefined || !picked.tool.done) {
+      return '';
+    }
+    return picked.tool.result;
+  }
+
+  @Builder
+  private outputRow(f: HerdrOutputFile, subagent: string) {
+    Row({ space: Tokens.spaceSm }) {
+      Column({ space: Tokens.spaceXs }) {
+        Text(f.name()).fontSize(Tokens.textBody).fontColor(this.ink())
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(this.outputFolder(f)).fontSize(Tokens.textCaption)
+          .fontColor(this.secondary()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      if (f.changed && (f.added > 0 || f.removed > 0)) {
+        Text('+' + f.added).fontSize(Tokens.textCaption).fontColor(this.dark ? '#81c995' : '#217a3c')
+        Text('−' + f.removed).fontSize(Tokens.textCaption).fontColor(this.dark ? '#f28b82' : '#b23a3a')
+      } else if (f.sent) {
+        Text('➤').fontSize(Tokens.textCaption).fontColor(this.secondary())
+      }
+      if (this.canOpenOutput(f)) {
+        Text('›').fontSize(18).fontColor(this.secondary())
+      }
+    }.width('100%').padding(Tokens.spaceMd)
+      .onClick(() => { this.openOutput(f, subagent); })
+  }
+
+  /** Whether a row opens anything: a file inside the chat's folder, a sent
+   *  file, or a changed one (its diff in Changes). */
+  private canOpenOutput(f: HerdrOutputFile): boolean {
+    return HerdrOutputPaths.inside(f.path, this.cwd) || f.sent || f.changed;
+  }
+
+  /** A file's folder relative to the chat's folder when inside it. */
+  private outputFolder(f: HerdrOutputFile): string {
+    return HerdrOutputPaths.relative(HerdrOutputPaths.parent(f.path), this.cwd);
+  }
+
+  /** A tap: a file inside the chat's folder opens its preview; a sent file
+   *  outside it is fetched from `/api/herdr/sent`; a changed file outside it
+   *  opens its diff in Changes; anything else does nothing. */
+  private openOutput(f: HerdrOutputFile, subagent: string): void {
+    if (HerdrOutputPaths.inside(f.path, this.cwd)) {
+      this.file = HerdrOutputPaths.relative(f.path, this.cwd);
+      return;
+    }
+    if (f.sent) {
+      this.sentFile = f.path;
+      return;
+    }
+    if (f.changed) {
+      const items = this.pickedSubagent.length === 0
+        ? ChatPageMerge.upsert(this.history, this.liveTools?.items ?? [])
+        : this.subagentItems;
+      const group = AgentDockChanges.collect(items, this.cwd)
+        .find((change: WorkspaceChangeGroup) => change.path === f.path);
+      if (group !== undefined) {
+        this.activeChange = group;
+        this.selectTab('changes');
+      }
+    }
+  }
+
+  private async sentText(path: string): Promise<WorkspaceFileContent> {
+    const herdr = this.herdr;
+    if (herdr === undefined) {
+      throw new Error('Not connected to your computer.');
+    }
+    const bytes = await herdr.sent(this.paneId, path);
+    const file = new WorkspaceFileContent();
+    file.content = Utf8.decode(bytes);
+    return file;
+  }
+
+  private async sentBytesOf(path: string): Promise<Uint8Array> {
+    const herdr = this.herdr;
+    if (herdr === undefined) {
+      throw new Error('Not connected to your computer.');
+    }
+    return herdr.sent(this.paneId, path);
   }
 
   private ink(): string { return this.dark ? Palette.foregroundDark : Palette.foreground; }
