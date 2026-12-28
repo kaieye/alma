@@ -2444,6 +2444,24 @@
                 "description": "각 실행이 거쳐 간 시스템 지점을 이 컴퓨터에 남기는 기록이에요 — 미리 정한 위치만 남기고 프롬프트, 이름, 인수, 출력, 신원은 절대 남기지 않아요. ✓ = 완료 확인, ! = 명시적 실패, ? = 믿을 만한 확인 없음. 기록은 이 컴퓨터에만 남아요. 살펴보려면 채팅에서 @Rearview에게 물어보세요.",
                 "freeze": "스냅샷 확정",
                 "freezeHint": "공개 열만 담은, 바꿀 수 없는 일반 텍스트 — 공유할 수 있는 내용 그대로예요."
+            },
+            "sharedPages": {
+                "title": "공유된 웹 페이지",
+                "description": "share.alma.now에 웹 링크로 게시된 인터랙티브 카드입니다. 언제든 비밀번호와 만료 기간을 관리하거나 공유를 중지할 수 있습니다.",
+                "empty": "공유 중인 카드가 아직 없습니다. 카드의 공유 아이콘을 클릭해 링크를 게시해 보세요.",
+                "serverConfig": "공유 서버",
+                "serverConfigHint": "기본 Alma 공유 호스트를 사용하거나 직접 호스팅한 share-server를 설정하세요.",
+                "serverUrl": "공유 서버 URL",
+                "apiToken": "API 토큰 (선택 사항)",
+                "tokenConfigured": "설정됨",
+                "tokenPlaceholder": "선택 사항: Bearer 또는 자체 호스팅 API 토큰",
+                "tokenConfiguredPlaceholder": "설정됨 — 교체하려면 새 토큰을 입력하세요",
+                "clearToken": "토큰 지우기",
+                "resetDefault": "기본값으로 재설정",
+                "configSaved": "공유 서버 설정을 저장했습니다",
+                "configReset": "기본 공유 서버로 재설정했습니다",
+                "tokenCleared": "API 토큰을 지웠습니다",
+                "invalidUrl": "서버 URL은 http:// 또는 https://로 시작해야 합니다"
             }
         },
         "usage": {
@@ -8503,5 +8521,40 @@
             "autoMore": "{{a}}, {{b}} 외 {{n}}명",
             "create": "룸 만들기"
         }
+    },
+    "cards": {
+        "untitled": "인터랙티브 카드",
+        "shared": "공유됨",
+        "openInBrowser": "브라우저에서 열기",
+        "openFailed": "브라우저에서 카드를 열지 못했습니다",
+        "shareWebPage": "웹 페이지로 공유",
+        "manageShare": "공유 링크 관리",
+        "linkCopied": "링크를 클립보드에 복사했습니다",
+        "shareUpdated": "공유 페이지를 업데이트했습니다 · 링크 복사됨",
+        "updateShare": "업데이트",
+        "updateAvailable": "업데이트 가능",
+        "syncUpdate": "업데이트 동기화",
+        "views_one": "조회 {{count}}회",
+        "views_other": "조회 {{count}}회",
+        "locked": "잠김",
+        "unlocked": "공개 링크",
+        "passcode": "비밀번호",
+        "passcodePlaceholder": "비밀번호 입력…",
+        "passcodeNewPlaceholder": "새 비밀번호…",
+        "setPasscode": "설정",
+        "changePasscode": "변경",
+        "removePasscode": "제거",
+        "passcodeSet": "비밀번호 보호가 활성화되었습니다",
+        "passcodeRemoved": "비밀번호가 제거되었습니다",
+        "expiresNever": "만료 없음",
+        "expiresOn": "만료일: {{date}}",
+        "ttlNever": "무제한",
+        "expiryUpdated": "링크 만료 기간이 업데이트되었습니다",
+        "saveHtml": "HTML 저장",
+        "stopSharing": "공유 중지",
+        "unshared": "공유가 중지되었습니다",
+        "errorAuth": "웹 페이지를 게시하려면 로그인하거나 설정 → 데이터에서 공유 서버 토큰을 설정하세요.",
+        "errorUnreachable": "공유 서버에 연결할 수 없습니다. 네트워크 또는 설정 → 데이터의 공유 서버 URL을 확인하세요.",
+        "openShareSettings": "공유 설정"
     }
 }

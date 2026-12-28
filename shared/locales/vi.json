@@ -2421,6 +2421,24 @@
                 "description": "Sổ ghi cục bộ các điểm dừng của hệ thống mà mỗi lượt chạy đi qua — chỉ vị trí định trước, không bao giờ gồm lời nhắc, tên, đối số, đầu ra hay danh tính. ✓ = biên nhận hoàn tất, ! = lỗi rõ ràng, ? = không có biên nhận đáng tin. Dữ liệu ở lại trên máy này; hỏi @Rearview trong trò chuyện để khám phá.",
                 "freeze": "Đóng băng ảnh chụp",
                 "freezeHint": "Văn bản thuần bất biến, chỉ cột công khai — đúng những gì bạn có thể chọn chia sẻ."
+            },
+            "sharedPages": {
+                "title": "Trang web đã chia sẻ",
+                "description": "Các thẻ tương tác được xuất bản thành liên kết web trên share.alma.now. Quản lý mật mã, thời hạn hoặc dừng chia sẻ bất cứ lúc nào.",
+                "empty": "Chưa có thẻ nào đang chia sẻ. Nhấn biểu tượng Chia sẻ trên bất kỳ thẻ nào để xuất bản liên kết.",
+                "serverConfig": "Máy chủ chia sẻ",
+                "serverConfigHint": "Dùng máy chủ chia sẻ mặc định của Alma hoặc cấu hình share-server tự lưu trữ của bạn.",
+                "serverUrl": "URL máy chủ chia sẻ",
+                "apiToken": "API Token (tùy chọn)",
+                "tokenConfigured": "Đã cấu hình",
+                "tokenPlaceholder": "Bearer hoặc API token tự lưu trữ (tùy chọn)",
+                "tokenConfiguredPlaceholder": "Đã cấu hình — nhập token mới để thay thế",
+                "clearToken": "Xóa token",
+                "resetDefault": "Đặt lại mặc định",
+                "configSaved": "Đã lưu cài đặt máy chủ chia sẻ",
+                "configReset": "Đã đặt lại về máy chủ chia sẻ mặc định",
+                "tokenCleared": "Đã xóa API token",
+                "invalidUrl": "URL máy chủ phải bắt đầu bằng http:// hoặc https://"
             }
         },
         "usage": {
@@ -8396,5 +8414,40 @@
             "autoMore": "{{a}}, {{b}} & {{n}} nữa",
             "create": "Tạo phòng"
         }
+    },
+    "cards": {
+        "untitled": "Thẻ tương tác",
+        "shared": "Đã chia sẻ",
+        "openInBrowser": "Mở trong trình duyệt",
+        "openFailed": "Không thể mở thẻ trong trình duyệt",
+        "shareWebPage": "Chia sẻ thành trang web",
+        "manageShare": "Quản lý liên kết chia sẻ",
+        "linkCopied": "Đã sao chép liên kết vào bảng nhớ tạm",
+        "shareUpdated": "Đã cập nhật trang chia sẻ · Đã sao chép liên kết",
+        "updateShare": "Cập nhật",
+        "updateAvailable": "Có bản cập nhật",
+        "syncUpdate": "Đồng bộ cập nhật",
+        "views_one": "{{count}} lượt xem",
+        "views_other": "{{count}} lượt xem",
+        "locked": "Đã khóa",
+        "unlocked": "Liên kết công khai",
+        "passcode": "Mật mã",
+        "passcodePlaceholder": "Nhập mật mã…",
+        "passcodeNewPlaceholder": "Mật mã mới…",
+        "setPasscode": "Đặt",
+        "changePasscode": "Đổi",
+        "removePasscode": "Gỡ",
+        "passcodeSet": "Đã bật bảo vệ bằng mật mã",
+        "passcodeRemoved": "Đã gỡ mật mã",
+        "expiresNever": "Không hết hạn",
+        "expiresOn": "Hết hạn {{date}}",
+        "ttlNever": "Vĩnh viễn",
+        "expiryUpdated": "Đã cập nhật thời hạn liên kết",
+        "saveHtml": "Lưu HTML",
+        "stopSharing": "Dừng chia sẻ",
+        "unshared": "Đã dừng chia sẻ",
+        "errorAuth": "Hãy đăng nhập hoặc cấu hình mã thông báo máy chủ chia sẻ trong Cài đặt → Dữ liệu để xuất bản trang web.",
+        "errorUnreachable": "Không thể kết nối tới máy chủ chia sẻ. Kiểm tra mạng hoặc URL máy chủ chia sẻ trong Cài đặt → Dữ liệu.",
+        "openShareSettings": "Cài đặt chia sẻ"
     }
 }

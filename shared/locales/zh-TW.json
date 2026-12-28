@@ -2396,6 +2396,24 @@
                 "description": "本機帳本，記錄每次執行實際經過的系統地點——只含預先定義地點，絕不含提示詞、名稱、參數、輸出或身份。✓=完成回執，!=明確失敗，?=無可靠回執。它只存在於這台機器上；在對話裡 @倒後鏡 即可檢視分析。",
                 "freeze": "凍結快照",
                 "freezeHint": "不可變純文字，僅公開欄位——你看到的就是你可以選擇分享的全部。"
+            },
+            "sharedPages": {
+                "title": "已分享的網頁",
+                "description": "發布到 share.alma.now 的互動式卡片連結。可隨時管理密碼、有效期限或停止分享。",
+                "empty": "尚無已分享的卡片。點擊任一卡片上的分享圖示即可發布網頁連結。",
+                "serverConfig": "分享伺服器",
+                "serverConfigHint": "使用預設的 Alma 分享主機，或設定您自行託管的 share-server。",
+                "serverUrl": "分享伺服器網址",
+                "apiToken": "API 權杖（選填）",
+                "tokenConfigured": "已設定",
+                "tokenPlaceholder": "選填的 Bearer 或自託管 API 權杖",
+                "tokenConfiguredPlaceholder": "已設定 — 輸入新權杖以取代",
+                "clearToken": "清除權杖",
+                "resetDefault": "重設為預設",
+                "configSaved": "已儲存分享伺服器設定",
+                "configReset": "已重設為預設分享伺服器",
+                "tokenCleared": "已清除 API 權杖",
+                "invalidUrl": "伺服器網址必須以 http:// 或 https:// 開頭"
             }
         },
         "usage": {
@@ -8333,5 +8351,40 @@
             "autoMore": "{{a}}、{{b}} 和另外 {{n}} 位",
             "create": "建立房間"
         }
+    },
+    "cards": {
+        "untitled": "互動式卡片",
+        "shared": "已分享",
+        "openInBrowser": "在瀏覽器中開啟",
+        "openFailed": "無法在瀏覽器中開啟卡片",
+        "shareWebPage": "分享為網頁",
+        "manageShare": "管理分享連結",
+        "linkCopied": "連結已複製到剪貼簿",
+        "shareUpdated": "已更新分享頁面 · 連結已複製",
+        "updateShare": "更新內容",
+        "updateAvailable": "有新內容可同步",
+        "syncUpdate": "同步更新",
+        "views_one": "{{count}} 次瀏覽",
+        "views_other": "{{count}} 次瀏覽",
+        "locked": "已設密碼",
+        "unlocked": "公開連結",
+        "passcode": "存取密碼",
+        "passcodePlaceholder": "輸入存取密碼…",
+        "passcodeNewPlaceholder": "輸入新密碼…",
+        "setPasscode": "設定",
+        "changePasscode": "變更",
+        "removePasscode": "移除",
+        "passcodeSet": "已啟用密碼保護",
+        "passcodeRemoved": "已移除存取密碼",
+        "expiresNever": "永久有效",
+        "expiresOn": "有效期限至 {{date}}",
+        "ttlNever": "永久",
+        "expiryUpdated": "已更新有效期限",
+        "saveHtml": "儲存 HTML",
+        "stopSharing": "停止分享",
+        "unshared": "已停止分享",
+        "errorAuth": "請先登入，或在「設定 → 資料」中設定分享伺服器權杖後再發布網頁。",
+        "errorUnreachable": "無法連線至分享伺服器，請檢查網路或在「設定 → 資料」中確認伺服器網址。",
+        "openShareSettings": "分享設定"
     }
 }

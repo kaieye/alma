@@ -20,9 +20,12 @@ import (
 func (a *App) dataSSharedCardsCard(c *ui.Context, p *theme.Palette, _ *dataSState) {
 	T := i18n.T
 	a.cardSharesEnsureLoaded()
+	a.cardShareConfigEnsureLoaded()
 	a.cardFlushClipboard(c)
 	cs := a.cardShares()
-	sCard(c, p, func() {
+
+	a2Card(dataSharedPagesAnchor, c, p, func() {
+		// Header row: title + count + Refresh (?refresh=1)
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
 				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
@@ -35,53 +38,180 @@ func (a *App) dataSSharedCardsCard(c *ui.Context, p *theme.Palette, _ *dataSStat
 						})
 					}
 				})
-				ui.Text(c, T("settings.data.sharedPages.description", "Interactive cards published as public web links on share.alma.now. Stop sharing any link at any time.")).
+				ui.Text(c, T("settings.data.sharedPages.description", "Interactive cards published as web links on share.alma.now. Manage passcodes, expirations, or stop sharing at any time.")).
 					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			})
 			if dataSBtn(c.Key("dataS-shares-refresh"), p, dataSBtnOpts{
 				v: dataSBtnOutline, label: T("common.refresh", "Refresh"), icon: bpgIcRefresh, iconSize: 13,
 				spin: cs.loading, h: 26, px: sgStep8, gap: sgStep4, iconGapExtra: sgStep4, disabled: cs.loading,
 			}).Shrink(0).Clicked() {
-				a.cardSharesReload()
+				a.cardSharesReloadRefresh(true)
+				a.cardShareConfigReload()
 			}
 		})
 
+		// Active shared cards list
 		if len(cs.list) == 0 {
 			ui.Text(c, T("settings.data.sharedPages.empty", "No active shared cards yet. Click the Share icon on any card to publish a link.")).
 				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-			return
+		} else {
+			ui.Column(c.Key("dataS-shares-list")).Gap(sgFieldY).Children(func() {
+				for _, item := range cs.list {
+					if item == nil {
+						continue
+					}
+					it := item
+					title := strings.TrimSpace(it.Title)
+					if title == "" {
+						title = it.Slug
+					}
+					locked := it.Visibility == "passcode"
+					outdated := it.CurrentHash != "" && it.PublishedHash != "" && it.CurrentHash != it.PublishedHash
+					ui.Row(c.Key("sh-"+it.Slug)).Padding(10, 12).Gap(sgRowGapX).Radius(swCardRadius).
+						Border(1, p.Border.Alpha(0.55)).Background(p.Muted.Alpha(0.28)).AlignItems(ui.Center).Children(func() {
+						ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).Children(func() {
+							// Row 1: Title + passcode lock pill + update badge
+							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, title).FontSize(12.5).FontWeight(500).TextColor(p.Foreground).
+									MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+								if locked {
+									_, amberFg, amberBg := cardAmberColors(p)
+									ui.Row(c).Padding(1.5, 6).Radius(999).Gap(3).AlignItems(ui.Center).
+										Background(amberBg).Shrink(0).Children(func() {
+										ui.Icon(c, bpgIcLock).Size(10.5, 10.5).TextColor(amberFg).Shrink(0)
+										ui.Text(c, T("cards.locked", "Locked")).FontSize(10.5).FontWeight(500).TextColor(amberFg).NoWrap()
+									})
+								}
+								if outdated {
+									amberDot, amberFg, amberBg := cardAmberColors(p)
+									ui.Row(c).Padding(1.5, 6).Radius(999).Gap(3).AlignItems(ui.Center).
+										Background(amberBg).Shrink(0).Children(func() {
+										ui.Box(c).Size(5.5, 5.5).Radius(3).Background(amberDot).Shrink(0)
+										ui.Text(c, T("cards.updateAvailable", "Update available")).FontSize(10.5).FontWeight(500).TextColor(amberFg).NoWrap()
+									})
+								}
+							})
+							// Row 2: Share URL
+							ui.Text(c, it.ShareURL).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+							// Row 3: View count + expiry info
+							ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
+								ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+									ui.Icon(c, bpgIcEye).Size(11.5, 11.5).TextColor(p.MutedForeground).Shrink(0)
+									ui.Text(c, cardViewsLabel(it.ViewCount)).FontSize(11).TextColor(p.MutedForeground).NoWrap()
+								})
+								ui.Text(c, cardExpiryLabel(it.ExpiresAt)).FontSize(11).TextColor(p.MutedForeground).NoWrap()
+							})
+						})
+						ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+							if bpCardMiniBtn(c.Key("cp-"+it.Slug), p, bpgIcCopy, T("common.copy", "Copy"), false).Clicked() {
+								c.WriteClipboard(it.ShareURL)
+								a.dataSToast(toastSuccess, T("cards.linkCopied", "Link copied to clipboard"))
+							}
+							if bpCardMiniBtn(c.Key("op-"+it.Slug), p, bpgIcExternal, T("common.open", "Open"), false).Clicked() {
+								cardOpenExternal(it.ShareURL)
+							}
+							if bpCardMiniBtn(c.Key("rm-"+it.Slug), p, bpgIcTrash, T("cards.stopSharing", "Stop sharing"), true).Clicked() {
+								a.cardStopShare(it.SourceKey, it.Slug, bpgCardMeta{})
+							}
+						})
+					})
+				}
+			})
 		}
 
-		ui.Column(c.Key("dataS-shares-list")).Gap(6).Children(func() {
-			for _, item := range cs.list {
-				if item == nil {
-					continue
+		// Share Server configuration section (GET/PUT /api/cards/config)
+		defURL := cs.defaultServerURL()
+		curURL := cs.currentServerURL()
+		hasToken := cs.cfg != nil && cs.cfg.HasToken
+		draftURL := strings.TrimRight(strings.TrimSpace(cs.cfgURL), "/")
+		effectiveDraft := draftURL
+		if effectiveDraft == "" {
+			effectiveDraft = defURL
+		}
+		urlChanged := effectiveDraft != curURL
+		draftToken := strings.TrimSpace(cs.cfgToken)
+		dirty := urlChanged || draftToken != ""
+		canReset := curURL != defURL || draftURL != ""
+
+		ui.Column(c.Key("dataS-share-cfg")).Gap(sgStackY).
+			BorderWidth(sgRule, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).
+			Padding(sgStackY, 0, 0, 0).Children(func() {
+			ui.Column(c).Gap(sgTextY).Children(func() {
+				ui.Text(c, T("settings.data.sharedPages.serverConfig", "Share Server")).
+					FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+				ui.Text(c, T("settings.data.sharedPages.serverConfigHint", "Use the default Alma share host or configure your own self-hosted share-server.")).
+					FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			})
+
+			// Share Server URL field
+			ui.Column(c.Key("dataS-share-url-wrap")).Gap(sgTextY).Children(func() {
+				ui.Text(c, T("settings.data.sharedPages.serverUrl", "Share Server URL")).
+					FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
+				urlIn := dataSInput(c, p, "dataS-share-url", &cs.cfgURL, defURL, p.Foreground).
+					FillWidth().Font(theme.FontMono).FontSize(textXs)
+				if urlIn.Changed() {
+					cs.cfgErr = ""
 				}
-				it := item
-				title := strings.TrimSpace(it.Title)
-				if title == "" {
-					title = it.Slug
+				if urlIn.Submitted() && dirty && !cs.cfgSaving {
+					a.cardShareConfigSave()
 				}
-				ui.Row(c.Key("sh-"+it.Slug)).Padding(8, 10).Gap(8).Radius(swCardRadius).
-					Border(1, p.Border.Alpha(0.55)).Background(p.Muted.Alpha(0.28)).AlignItems(ui.Center).Children(func() {
-					ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, title).FontSize(12.5).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-						ui.Text(c, it.ShareURL).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
-					})
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-						if bpCardMiniBtn(c.Key("cp-"+it.Slug), p, bpgIcCopy, T("common.copy", "Copy"), false).Clicked() {
-							c.WriteClipboard(it.ShareURL)
-							a.showToast(T("cards.linkCopied", "Link copied to clipboard"))
-						}
-						if bpCardMiniBtn(c.Key("op-"+it.Slug), p, bpgIcExternal, T("common.open", "Open"), false).Clicked() {
-							openExternal(it.ShareURL)
-						}
-						if bpCardMiniBtn(c.Key("rm-"+it.Slug), p, bpgIcTrash, T("cards.stopSharing", "Stop"), true).Clicked() {
-							a.cardStopShare(it.SourceKey, it.Slug, bpgCardMeta{})
-						}
-					})
+			})
+
+			// Optional API Token field + Clear Token button
+			ui.Column(c.Key("dataS-share-token-wrap")).Gap(sgTextY).Children(func() {
+				ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, T("settings.data.sharedPages.apiToken", "API Token (optional)")).
+						FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
+					if hasToken {
+						ui.Row(c).Padding(sgChipPadY, sgChipPadX).Radius(999).Background(ui.Hex("#10b981").Alpha(0.14)).Shrink(0).Children(func() {
+							ui.Text(c, T("settings.data.sharedPages.tokenConfigured", "Configured")).
+								FontSize(10.5).FontWeight(500).TextColor(ui.Hex("#10b981")).NoWrap()
+						})
+					}
 				})
+				tokPlaceholder := T("settings.data.sharedPages.tokenPlaceholder", "Optional Bearer or self-host API token")
+				if hasToken {
+					tokPlaceholder = T("settings.data.sharedPages.tokenConfiguredPlaceholder", "Configured — enter a new token to replace")
+				}
+				ui.Row(c).Gap(sgFieldY).AlignItems(ui.Center).Children(func() {
+					tokIn := dataSInput(c, p, "dataS-share-token", &cs.cfgToken, tokPlaceholder, p.Foreground).
+						Password().Grow(1).Shrink(1).MinWidth(0).Font(theme.FontMono).FontSize(textXs)
+					if tokIn.Changed() {
+						cs.cfgErr = ""
+					}
+					if tokIn.Submitted() && dirty && !cs.cfgSaving {
+						a.cardShareConfigSave()
+					}
+					if hasToken {
+						if dataSBtn(c.Key("dataS-share-clear-tok"), p, dataSBtnOpts{
+							v: dataSBtnOutline, label: T("settings.data.sharedPages.clearToken", "Clear Token"),
+							h: 26, disabled: cs.cfgSaving,
+						}).Shrink(0).Clicked() {
+							a.cardShareConfigClearToken()
+						}
+					}
+				})
+			})
+
+			if cs.cfgErr != "" {
+				ui.Text(c, cs.cfgErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 			}
+
+			// Save / Reset to Default actions
+			ui.Row(c.Key("dataS-share-cfg-actions")).Gap(sgFieldY).AlignItems(ui.Center).Children(func() {
+				if dataSBtn(c.Key("dataS-share-save"), p, dataSBtnOpts{
+					v: dataSBtnPrimary, label: T("common.save", "Save"),
+					spin: cs.cfgSaving, h: 26, disabled: cs.cfgSaving || !dirty,
+				}).Shrink(0).Clicked() {
+					a.cardShareConfigSave()
+				}
+				if dataSBtn(c.Key("dataS-share-reset"), p, dataSBtnOpts{
+					v: dataSBtnOutline, label: T("settings.data.sharedPages.resetDefault", "Reset to Default"),
+					icon: siDataRotateCcw, iconSize: 13, h: 26, disabled: cs.cfgSaving || !canReset,
+				}).Shrink(0).Clicked() {
+					a.cardShareConfigReset()
+				}
+			})
 		})
 	})
 }

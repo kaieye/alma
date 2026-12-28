@@ -2404,6 +2404,24 @@
                 "description": "各実行が通過したシステム地点のローカル台帳。定義済み地点のみで、プロンプト・名前・引数・出力・身元は一切含みません。✓=完了受領、!=明示的失敗、?=信頼できる受領なし。この端末内に留まり、チャットで @リアビュー と参照できます。",
                 "freeze": "スナップショットを凍結",
                 "freezeHint": "不変のプレーンテキスト（公開列のみ）— 共有するか決めるのはあなた自身です。"
+            },
+            "sharedPages": {
+                "title": "共有 Web ページ",
+                "description": "share.alma.now に Web リンクとして公開したインタラクティブカードです。パスコードや有効期限の管理、共有停止がいつでも行えます。",
+                "empty": "共有中のカードはまだありません。任意のカードの共有アイコンをクリックしてリンクを公開できます。",
+                "serverConfig": "共有サーバー",
+                "serverConfigHint": "既定の Alma 共有ホストを使用するか、セルフホストの share-server を設定します。",
+                "serverUrl": "共有サーバー URL",
+                "apiToken": "API トークン（任意）",
+                "tokenConfigured": "設定済み",
+                "tokenPlaceholder": "任意の Bearer またはセルフホスト API トークン",
+                "tokenConfiguredPlaceholder": "設定済み — 新しいトークンを入力して置き換え",
+                "clearToken": "トークンをクリア",
+                "resetDefault": "既定に戻す",
+                "configSaved": "共有サーバー設定を保存しました",
+                "configReset": "既定の共有サーバーに戻しました",
+                "tokenCleared": "API トークンをクリアしました",
+                "invalidUrl": "サーバー URL は http:// または https:// で始まる必要があります"
             }
         },
         "usage": {
@@ -8427,5 +8445,40 @@
             "autoMore": "{{a}}、{{b}} ほか {{n}} 名",
             "create": "ルームを作成"
         }
+    },
+    "cards": {
+        "untitled": "インタラクティブカード",
+        "shared": "共有中",
+        "openInBrowser": "ブラウザで開く",
+        "openFailed": "ブラウザでカードを開けませんでした",
+        "shareWebPage": "Web ページとして共有",
+        "manageShare": "共有リンクを管理",
+        "linkCopied": "リンクをクリップボードにコピーしました",
+        "shareUpdated": "共有ページを更新しました · リンクをコピー済み",
+        "updateShare": "更新",
+        "updateAvailable": "更新あり",
+        "syncUpdate": "更新を同期",
+        "views_one": "{{count}} 回閲覧",
+        "views_other": "{{count}} 回閲覧",
+        "locked": "パスワード保護",
+        "unlocked": "公開リンク",
+        "passcode": "パスコード",
+        "passcodePlaceholder": "パスコードを入力…",
+        "passcodeNewPlaceholder": "新しいパスコード…",
+        "setPasscode": "設定",
+        "changePasscode": "変更",
+        "removePasscode": "解除",
+        "passcodeSet": "パスコード保護を有効にしました",
+        "passcodeRemoved": "パスコードを解除しました",
+        "expiresNever": "無期限",
+        "expiresOn": "有効期限: {{date}}",
+        "ttlNever": "無期限",
+        "expiryUpdated": "リンクの有効期限を更新しました",
+        "saveHtml": "HTML を保存",
+        "stopSharing": "共有を停止",
+        "unshared": "共有を停止しました",
+        "errorAuth": "Web ページを公開するには、サインインするか「設定 → データ」で共有サーバートークンを設定してください。",
+        "errorUnreachable": "共有サーバーに接続できませんでした。ネットワーク接続または「設定 → データ」の共有サーバー URL を確認してください。",
+        "openShareSettings": "共有設定"
     }
 }

@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -122,8 +123,9 @@ func (a *App) hdcSide() rcSide {
 }
 
 // apClientFor is the client whose server u is on (ap_server.go): this
-// computer's, or a remote herdr pane's. Else this computer's, which the
-// preview server then refuses, as it did any other URL.
+// computer's, or a remote herdr pane's (dock client or herdr chat backend).
+// Else this computer's, which the preview server then refuses, as it did any
+// other URL.
 func (a *App) apClientFor(u string) *api.Client {
 	if c := a.client; c != nil && strings.HasPrefix(u, c.Base+"/") {
 		return c
@@ -134,6 +136,31 @@ func (a *App) apClientFor(u string) *api.Client {
 	if s != nil {
 		for _, c := range s.hdClients {
 			if c != nil && strings.HasPrefix(u, c.Base+"/") {
+				return c
+			}
+		}
+	}
+	chatClient := func(cb *herdr.ChatBackend) *api.Client {
+		if cb == nil || cb.Base == "" || !strings.HasPrefix(u, cb.Base+"/") {
+			return nil
+		}
+		hc := cb.HTTP
+		if hc == nil {
+			hc = http.DefaultClient
+		}
+		return &api.Client{Base: cb.Base, HTTP: hc}
+	}
+	if sel := a.hdcSelection(); sel != nil {
+		if c := chatClient(sel.Backend); c != nil {
+			return c
+		}
+	}
+	hdGlueMu.Lock()
+	g := hdGlues[a]
+	hdGlueMu.Unlock()
+	if g != nil {
+		for _, cb := range g.chat {
+			if c := chatClient(cb); c != nil {
 				return c
 			}
 		}

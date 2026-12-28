@@ -1798,36 +1798,11 @@ func New(cfg Config) *Server {
 	gallery.RegisterCache(r, s.cfg.DataDir) // B32
 	genui.Register(r)                       // B32
 	s.Cards = &cards.Service{
-		DataDir:    s.cfg.DataDir,
-		PublicPort: s.cfg.PublicPort,
-		ShareConfig: func(ctx context.Context) (string, string) {
-			if s.Settings == nil {
-				return "", ""
-			}
-			st, err := s.Settings.Stored(ctx)
-			if err != nil || st == nil {
-				return "", ""
-			}
-			var serverURL, token string
-			if co, ok := jsonx.AsObject(st.Val("cards")); ok {
-				serverURL, _ = co.Val("shareServerUrl").(string)
-				token, _ = co.Val("shareToken").(string)
-			}
-			// Fall back to Alma Account JWT stored under mobileRelay when
-			// using the official share service (or no custom token set).
-			if strings.TrimSpace(token) == "" {
-				if mr, ok := jsonx.AsObject(st.Val("mobileRelay")); ok {
-					if rk, ok := mr.Val("registrationKey").(string); ok && strings.Count(strings.TrimSpace(rk), ".") == 2 {
-						token = strings.TrimSpace(rk)
-					} else if rks, ok := jsonx.AsObject(mr.Val("registrationKeys")); ok {
-						if official, ok := rks.Val("https://relay.alma.now").(string); ok && strings.Count(strings.TrimSpace(official), ".") == 2 {
-							token = strings.TrimSpace(official)
-						}
-					}
-				}
-			}
-			return serverURL, token
-		},
+		DataDir:     s.cfg.DataDir,
+		PublicPort:  s.cfg.PublicPort,
+		ShareConfig: s.cardsShareConfig,
+		ReadConfig:  s.cardsReadConfig,
+		SaveConfig:  s.cardsSaveConfig,
 		VerifyHerdrSent: func(ctx context.Context, pane, rawPath string) (string, error) {
 			if s.herdrSvc == nil {
 				return "", errors.New("herdr service unavailable")

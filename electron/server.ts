@@ -21607,6 +21607,32 @@ Write it in the same language as the user's message (or the agent's reply if the
                         this.broadcastToClients('message_added', saved);
                         return res.json({ ok: true });
                     }
+                    // Go's send-widget snapshots the HTML + assets locally and
+                    // builds the tool-widgetRenderer part; when Node owns the
+                    // live turn (or bridged turn), splice the part into Node's
+                    // in-flight assistant message via pendingMessagePartInjections.
+                    case 'inject-part': {
+                        const part = b.part as UIPart | undefined;
+                        if (!part || typeof part !== 'object' || typeof (part as { type?: unknown }).type !== 'string') {
+                            return res.status(400).json({ error: 'part required' });
+                        }
+                        const requestedId = typeof b.messageId === 'string' ? b.messageId.trim() : '';
+                        const anchor = typeof b.toolCallId === 'string' && b.toolCallId.trim() ? b.toolCallId.trim() : null;
+                        const inflight = this.inflightAssistantMessages.get(threadId);
+                        if (!inflight || !this.genHas('widget attach', threadId)) {
+                            return res.json({ injected: false });
+                        }
+                        if (requestedId && inflight.messageStorageId !== requestedId) {
+                            return res.json({ injected: false, mismatch: true });
+                        }
+                        const messageStorageId = inflight.messageStorageId;
+                        const buf = this.pendingMessagePartInjections.get(messageStorageId) ?? [];
+                        buf.push({ afterToolCallId: anchor, part });
+                        this.pendingMessagePartInjections.set(messageStorageId, buf);
+                        // go-bridge(turn-touch): a bridged Go turn writing this row reads the parts on its next row.
+                        this.goTurnBridge?.injected(messageStorageId);
+                        return res.json({ injected: true, messageId: messageStorageId });
+                    }
                     case 'batch-delete': {
                         const goBusy = new Set(Array.isArray(b.goBusy) ? b.goBusy.filter((x): x is string => typeof x === 'string') : []);
                         return res.json(this.batchDeleteCore(b.body, goBusy));

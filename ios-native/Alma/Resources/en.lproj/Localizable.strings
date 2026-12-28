@@ -102,3 +102,55 @@
 
 /* herdr: the section of the chats marked Done */
 "herdr.done.section" = "Done";
+
+/* Interactive cards & shared web pages (Chat/WidgetView.swift, Settings/SharedPagesSettings.swift) */
+"Interactive Card" = "Interactive Card";
+"Shared" = "Shared";
+"Open card full screen" = "Open card full screen";
+"Manage shared link" = "Manage shared link";
+"Share as web page" = "Share as web page";
+"Public Web Link" = "Public Web Link";
+"Share…" = "Share…";
+"Update Published Page" = "Update Published Page";
+"Update available" = "Update available";
+"Never expires" = "Never expires";
+"7 days" = "7 days";
+"30 days" = "30 days";
+"Expiration: Never" = "Expiration: Never";
+"Expiration: %@" = "Expiration: %@";
+"Expires %@" = "Expires %@";
+"Stop Sharing" = "Stop Sharing";
+"1 view" = "1 view";
+"%lld views" = "%lld views";
+"Passcode" = "Passcode";
+"Passcode Protection" = "Passcode Protection";
+"Protected with a passcode" = "Protected with a passcode";
+"Anyone with the link can view" = "Anyone with the link can view";
+"Enter passcode" = "Enter passcode";
+"New passcode" = "New passcode";
+"Set Passcode" = "Set Passcode";
+"Change Passcode" = "Change Passcode";
+"Remove Passcode" = "Remove Passcode";
+"Share failed (%lld)" = "Share failed (%lld)";
+"Failed to update expiry" = "Failed to update expiry";
+"Failed to update passcode" = "Failed to update passcode";
+"Failed to stop sharing" = "Failed to stop sharing";
+"Shared Web Pages" = "Shared Web Pages";
+"Shared Pages" = "Shared Pages";
+"No shared web pages yet" = "No shared web pages yet";
+"Share an interactive card from a chat to publish it as a web link." = "Share an interactive card from a chat to publish it as a web link.";
+"Stop sharing \"%@\"?" = "Stop sharing \"%@\"?";
+"Anyone with the link will no longer be able to view this page." = "Anyone with the link will no longer be able to view this page.";
+"Share Server" = "Share Server";
+"Server URL" = "Server URL";
+"API Token" = "API Token";
+"API Token (optional)" = "API Token (optional)";
+"Configured" = "Configured";
+"Clear Token" = "Clear Token";
+"Token will be cleared on Save" = "Token will be cleared on Save";
+"Reset to Default" = "Reset to Default";
+"Default is https://share.alma.now. Leave blank to use the default server, or enter your self-hosted share server URL." = "Default is https://share.alma.now. Leave blank to use the default server, or enter your self-hosted share server URL.";
+"Enter a valid http:// or https:// URL." = "Enter a valid http:// or https:// URL.";
+"Failed to load shared pages" = "Failed to load shared pages";
+"Failed to load share server settings" = "Failed to load share server settings";
+"Failed to save share server settings" = "Failed to save share server settings";

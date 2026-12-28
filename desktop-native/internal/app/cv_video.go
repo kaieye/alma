@@ -53,21 +53,27 @@ func cvIsVideo(mediaType, name string) bool {
 }
 
 // cvVidSource is the URL the player's page loads for u: a data URL or
-// another site's as it is, the Alma server's through the loopback server,
-// a file on its computer as the server's binary file route.
+// another site's as it is, the Alma server's (or a remote herdr pane's)
+// through the loopback server, a file on its computer as the server's
+// binary file route.
 func (a *App) cvVidSource(srv *apServer, u string) string {
 	cl := a.client
 	switch {
 	case strings.HasPrefix(u, "data:"):
 		return u
-	case cl == nil:
-		return ""
-	case strings.HasPrefix(u, cl.Base+"/"):
+	case cl != nil && strings.HasPrefix(u, cl.Base+"/"):
 		return srv.fileURL(u)
-	case strings.HasPrefix(u, "/api/"):
+	case cl != nil && strings.HasPrefix(u, "/api/"):
 		return srv.fileURL(cl.Base + u)
-	case strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://"):
+	}
+	if rc := a.apClientFor(u); rc != nil && rc.Base != "" && strings.HasPrefix(u, rc.Base+"/") {
+		return srv.fileURL(u)
+	}
+	if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
 		return u
+	}
+	if cl == nil {
+		return ""
 	}
 	resolved, local, errMsg := a.w5ImgRef(u)
 	if errMsg != "" || !local {

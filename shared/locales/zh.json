@@ -2442,6 +2442,24 @@
                 "description": "本机账本，记录每次运行实际经过的系统地点——只含预定义地点，绝不含提示词、名称、参数、输出或身份。✓=完成回执，!=明确失败，?=无可靠回执。它只存在于这台机器上；在对话里 @倒后镜 即可查看分析。",
                 "freeze": "冻结快照",
                 "freezeHint": "不可变纯文本，仅公开列——你看到的就是你可以选择分享的全部。"
+            },
+            "sharedPages": {
+                "title": "已分享的网页",
+                "description": "发布到 share.alma.now 的交互式卡片链接。可随时查看访问量、管理密码或停止分享。",
+                "empty": "暂无已分享的卡片。点击任意卡片右上角的分享图标即可生成网页链接。",
+                "serverConfig": "分享服务器",
+                "serverConfigHint": "默认使用 Alma 官方分享服务，也可配置自托管的 share-server 地址。",
+                "serverUrl": "分享服务器地址",
+                "apiToken": "API 令牌（可选）",
+                "tokenConfigured": "已配置",
+                "tokenPlaceholder": "可选的 Bearer 或自托管 API 令牌",
+                "tokenConfiguredPlaceholder": "已配置 — 输入新令牌可覆盖",
+                "clearToken": "清除令牌",
+                "resetDefault": "恢复默认",
+                "configSaved": "已保存分享服务器设置",
+                "configReset": "已恢复默认分享服务器",
+                "tokenCleared": "已清除 API 令牌",
+                "invalidUrl": "服务器地址必须以 http:// 或 https:// 开头"
             }
         },
         "usage": {
@@ -8490,12 +8508,29 @@
         "linkCopied": "链接已复制到剪贴板",
         "shareUpdated": "已更新分享页面 · 链接已复制",
         "updateShare": "更新内容",
+        "updateAvailable": "有新内容可同步",
+        "syncUpdate": "同步更新",
+        "views_one": "{{count}} 次浏览",
+        "views_other": "{{count}} 次浏览",
+        "locked": "已设密码",
+        "unlocked": "公开链接",
+        "passcode": "访问密码",
+        "passcodePlaceholder": "输入访问密码…",
+        "passcodeNewPlaceholder": "输入新密码…",
+        "setPasscode": "设置",
+        "changePasscode": "修改",
+        "removePasscode": "移除",
+        "passcodeSet": "已启用访问密码保护",
+        "passcodeRemoved": "已移除访问密码",
         "expiresNever": "永久有效",
         "expiresOn": "有效期至 {{date}}",
         "ttlNever": "永久",
         "expiryUpdated": "已更新有效期",
         "saveHtml": "导出 HTML",
         "stopSharing": "停止分享",
-        "unshared": "已停止分享"
+        "unshared": "已停止分享",
+        "errorAuth": "请先登录或在「设置 → 数据」中配置分享服务器令牌后再发布网页。",
+        "errorUnreachable": "无法连接到分享服务器，请检查网络或在「设置 → 数据」中核对服务器地址。",
+        "openShareSettings": "分享设置"
     }
 }
