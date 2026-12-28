@@ -1,3 +1,4 @@
+import { i18n } from '@kit.LocalizationKit';
 import { common } from '@kit.AbilityKit';
 import { Pairing } from '../pairing/Pairing';
 import { ProvidersPage, ProviderDetailPage } from './ProvidersPages';
@@ -19,7 +20,7 @@ import { AppSettings, BackgroundModelInfo, BackgroundModelKind, DesktopUpdate, F
 import { TerminalFont, TerminalSchemeStore } from '../../design/TerminalPrefs';
 import { ModelInfo, ProviderConfig, SkillInfo } from '../../core/networking/AlmaApi';
 import { ConnectionLog } from '../../core/logging/ConnectionLog';
-import { Tokens } from '../../design/Tokens';
+import { StatusColors, Tokens } from '../../design/Tokens';
 import { SpeechPrefs } from '../../platform/Speech';
 import { ThreadHome, ThreadHomeBack } from '../../core/threads/ThreadHome';
 
@@ -69,6 +70,7 @@ export struct SettingsView {
   /** The one currently in use, if any. */
   activeId: string | undefined = undefined;
   onForget: ((id: string) => void) | undefined = undefined;
+  onSelectDevice: ((id: string) => void) | undefined = undefined;
   onClose: (() => void) | undefined = undefined;
   /** Opens the pairing page to add another host. */
   onAddDevice: (() => void) | undefined = undefined;
@@ -117,6 +119,7 @@ export struct SettingsView {
 
   // --- forget confirmation dialog state --------------------------------
   @State private forgetTarget: Pairing | undefined = undefined;
+  @State private zh: boolean = false;
   /** Voice prefs (read replies aloud / dictation), mirrored for the toggles. */
   @State private readReplies: boolean = SpeechPrefs.readReplies;
   @State private dictationEnabled: boolean = SpeechPrefs.dictationEnabled;
@@ -124,6 +127,7 @@ export struct SettingsView {
   private appearanceUnsub: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
+    this.zh = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
     if (this.back !== undefined) {
       this.back.handle = () => {
         this.goBack();
@@ -306,6 +310,8 @@ export struct SettingsView {
     .width('100%')
     .height('100%')
     .backgroundColor(SettingsStyle.bg(this.dark()))
+    .borderRadius({ topLeft: SettingsStyle.CARD_RADIUS, topRight: SettingsStyle.CARD_RADIUS })
+    .clip(true)
   }
 
   // ------------------------------------------------------------------ root
@@ -313,89 +319,137 @@ export struct SettingsView {
   @Builder
   private rootPage() {
     Column() {
-      Row({ space: 8 }) {
-        Button('‹')
-          .fontSize(SettingsStyle.text(22))
-          .width(36)
-          .height(36)
-          .borderRadius(18)
-          .fontColor(SettingsStyle.fg(this.dark()))
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.onClose?.();
-          })
-        Text('Settings')
-          .fontSize(SettingsStyle.text(Tokens.textBody))
+      Stack({ alignContent: Alignment.Center }) {
+        Row() {
+          Blank().width(64)
+          Blank().layoutWeight(1)
+          Button(this.zh ? '完成' : 'Done')
+            .fontSize(SettingsStyle.text(Tokens.textBody + 1))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(SettingsStyle.fg(this.dark()))
+            .backgroundColor(SettingsStyle.cell(this.dark()))
+            .height(42)
+            .padding({ left: 20, right: 20 })
+            .borderRadius(22)
+            .onClick(() => {
+              this.onClose?.();
+            })
+        }
+        .width('100%')
+        .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd })
+        Text(this.zh ? '设置' : 'Settings')
+          .fontSize(SettingsStyle.text(Tokens.textHeadline + 1))
           .fontWeight(FontWeight.Medium)
           .fontColor(SettingsStyle.fg(this.dark()))
-          .layoutWeight(1)
-        Button('Done')
-          .fontSize(SettingsStyle.text(Tokens.textBody))
-          .fontColor(SettingsStyle.accent(this.dark()))
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.onClose?.();
-          })
       }
       .width('100%')
-      .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+      .height(58)
+      .padding({ top: 18, bottom: 15 })
 
       List() {
         // --- Your devices / Your Device --------------------------------
-        ListItemGroup({ header: this.header(this.pairings.length > 1 ? 'Your Devices' : 'Your Device') }) {
+        ListItemGroup({ header: this.header(this.zh ? '你的设备' : (this.pairings.length > 1 ? 'Your Devices' : 'Your Device')) }) {
           ForEach(this.pairings, (pairing: Pairing) => {
             ListItem() {
               Row({ space: 8 }) {
+                SymbolGlyph($r('sys.symbol.display'))
+                  .fontSize(21)
+                  .fontColor([SettingsStyle.secondary(this.dark())])
+                  .width(24)
+                  .height(24)
                 Column({ space: 2 }) {
                   Text(pairing.title())
                     .fontSize(SettingsStyle.text(Tokens.textBody))
                     .fontColor(SettingsStyle.fg(this.dark()))
                     .maxLines(1)
-                  Text(pairing.id === this.activeId ? this.connLabel() : this.pairedLabel(pairing))
-                    .fontSize(SettingsStyle.text(Tokens.textCaption))
-                    .fontColor(SettingsStyle.secondary(this.dark()))
-                    .maxLines(1)
+                  if (pairing.id === this.activeId) {
+                    Row({ space: 5 }) {
+                      Circle()
+                        .width(7)
+                        .height(7)
+                        .fill(this.connColor())
+                      Text(this.connLabel())
+                        .fontSize(SettingsStyle.text(Tokens.textCaption))
+                        .fontColor(SettingsStyle.secondary(this.dark()))
+                        .maxLines(1)
+                    }
+                    .alignItems(VerticalAlign.Center)
+                  } else {
+                    Text(this.pairedLabel(pairing))
+                      .fontSize(SettingsStyle.text(Tokens.textCaption))
+                      .fontColor(SettingsStyle.secondary(this.dark()))
+                      .maxLines(1)
+                  }
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
                 if (pairing.id === this.activeId) {
                   Text('✓')
-                    .fontSize(SettingsStyle.text(15))
+                    .fontSize(SettingsStyle.text(20))
                     .fontWeight(FontWeight.Medium)
-                    .fontColor(SettingsStyle.accent(this.dark()))
+                    .fontColor(SettingsStyle.fg(this.dark()))
                 }
-                Button('Forget')
-                  .fontSize(SettingsStyle.text(Tokens.textCaption))
-                  .height(30)
-                  .borderRadius(8)
-                  .fontColor(SettingsStyle.danger(this.dark()))
-                  .backgroundColor(Color.Transparent)
-                  .onClick(() => {
-                    this.confirmForget(pairing);
-                  })
               }
               .width('100%')
-              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+              .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
             }
+            .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+            .backgroundColor(SettingsStyle.cell(this.dark()))
+            .borderRadius({
+              topLeft: this.isFirstPairing(pairing) ? SettingsStyle.CARD_RADIUS : 0,
+              topRight: this.isFirstPairing(pairing) ? SettingsStyle.CARD_RADIUS : 0,
+              bottomLeft: 0,
+              bottomRight: 0
+            })
+            .swipeAction({
+              end: {
+                builder: () => {
+                  this.forgetSwipeAction(pairing);
+                }
+              }
+            })
+            .onClick(() => {
+              if (pairing.id !== this.activeId) {
+                this.onSelectDevice?.(pairing.id);
+              }
+            })
           }, (pairing: Pairing) => pairing.id)
           ListItem() {
             Row({ space: 8 }) {
-              Text('+ Add a Device')
+              Text(this.zh ? '+ 添加设备' : '+ Add a Device')
                 .fontSize(SettingsStyle.text(Tokens.textBody))
                 .fontColor(SettingsStyle.accent(this.dark()))
               Blank()
             }
             .width('100%')
-            .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+            .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+            .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
             .onClick(() => {
               this.onAddDevice?.();
             })
           }
+          .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+          .backgroundColor(SettingsStyle.cell(this.dark()))
+          .borderRadius({
+            topLeft: this.pairings.length === 0 ? SettingsStyle.CARD_RADIUS : 0,
+            topRight: this.pairings.length === 0 ? SettingsStyle.CARD_RADIUS : 0,
+            bottomLeft: SettingsStyle.CARD_RADIUS,
+            bottomRight: SettingsStyle.CARD_RADIUS
+          })
         }
+        // Device rows have an icon column, so their rule starts below the
+        // title column just like Android's SettingsGrid.iconRowRuleInset.
+        .divider({
+          strokeWidth: 0.5,
+          color: SettingsStyle.border(this.dark()),
+          startMargin: SettingsStyle.PAGE_PAD_X + 56,
+          endMargin: SettingsStyle.PAGE_PAD_X * 2
+        })
         if (this.pairings.length > 1) {
           ListItem() {
             SettingsSectionFooter({
-              text: 'Alma shows one device at a time; notifications arrive from all of them; tapping one opens its device.',
+              text: this.zh ? 'Alma 一次只显示一台设备。所有设备的通知都会送达，点通知会打开对应的设备。' : 'Alma shows one device at a time; notifications arrive from all of them; tapping one opens its device.',
               dark: this.dark()
             })
           }
@@ -403,25 +457,34 @@ export struct SettingsView {
 
         // --- Connection -------------------------------------------------
         if (this.activeId !== undefined) {
-          ListItemGroup({ header: this.header(this.pairings.length > 1 ? this.hostLabel : 'Connection') }) {
+          ListItemGroup({ header: this.header(this.pairings.length > 1 ? this.hostLabel : (this.zh ? '连接' : 'Connection')) }) {
             ListItem() {
-              this.labelled('Host', this.hostLabel)
+              this.labelled(this.zh ? '主机' : 'Host', this.hostLabel)
             }
+            .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+            .backgroundColor(SettingsStyle.cell(this.dark()))
+            .borderRadius({ topLeft: SettingsStyle.CARD_RADIUS, topRight: SettingsStyle.CARD_RADIUS, bottomLeft: 0, bottomRight: 0 })
             ListItem() {
-              this.labelled('Encryption', this.e2e() ? 'End-to-end' : 'Transport only')
+              this.labelled(this.zh ? '加密' : 'Encryption', this.e2e() ? (this.zh ? '端到端' : 'End-to-end') : (this.zh ? '仅传输' : 'Transport only'))
             }
+            .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+            .backgroundColor(SettingsStyle.cell(this.dark()))
             ListItem() {
-              this.labelled('Paired', this.pairedDate())
+              this.labelled(this.zh ? '配对时间' : 'Paired', this.pairedDate())
             }
+            .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+            .backgroundColor(SettingsStyle.cell(this.dark()))
             if (this.update !== undefined && this.update.current !== undefined) {
               ListItem() {
-                this.labelled('Alma on the Computer', this.update.current ?? '')
+                this.labelled(this.zh ? '电脑上的 Alma' : 'Alma on the Computer', this.update.current ?? '', true)
               }
+              .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+              .backgroundColor(SettingsStyle.cell(this.dark()))
             }
             if (this.update !== undefined && this.update.ready()) {
               ListItem() {
                 Row() {
-                  Text('Restart to Update')
+                  Text(this.zh ? '重新启动以更新' : 'Restart to Update')
                     .fontSize(SettingsStyle.text(Tokens.textBody))
                     .fontColor(SettingsStyle.accent(this.dark()))
                   Blank()
@@ -430,15 +493,18 @@ export struct SettingsView {
                     .fontColor(SettingsStyle.secondary(this.dark()))
                 }
                 .width('100%')
-                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+                .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
                 .onClick(() => {
                   this.installUpdate();
                 })
               }
+              .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+              .backgroundColor(SettingsStyle.cell(this.dark()))
             } else if (this.update !== undefined && this.update.available()) {
               ListItem() {
                 Row() {
-                  Text('Download Update')
+                  Text(this.zh ? '下载更新' : 'Download Update')
                     .fontSize(SettingsStyle.text(Tokens.textBody))
                     .fontColor(SettingsStyle.accent(this.dark()))
                   Blank()
@@ -447,15 +513,18 @@ export struct SettingsView {
                     .fontColor(SettingsStyle.secondary(this.dark()))
                 }
                 .width('100%')
-                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+                .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
                 .onClick(() => {
                   this.downloadUpdate();
                 })
               }
+              .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+              .backgroundColor(SettingsStyle.cell(this.dark()))
             } else if (this.update !== undefined && this.update.downloading()) {
               ListItem() {
                 Row() {
-                  Text('Downloading Update')
+                  Text(this.zh ? '正在下载更新' : 'Downloading Update')
                     .fontSize(SettingsStyle.text(Tokens.textBody))
                     .fontColor(SettingsStyle.fg(this.dark()))
                   Blank()
@@ -464,12 +533,15 @@ export struct SettingsView {
                     .fontColor(SettingsStyle.secondary(this.dark()))
                 }
                 .width('100%')
-                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+                .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
               }
+              .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+              .backgroundColor(SettingsStyle.cell(this.dark()))
             } else if (this.update !== undefined && this.update.canCheck()) {
               ListItem() {
                 Row() {
-                  Text('Check for Updates')
+                  Text(this.zh ? '检查更新' : 'Check for Updates')
                     .fontSize(SettingsStyle.text(Tokens.textBody))
                     .fontColor(SettingsStyle.accent(this.dark()))
                   Blank()
@@ -478,26 +550,30 @@ export struct SettingsView {
                       .width(16)
                       .height(16)
                   } else if (this.update.upToDate()) {
-                    Text('Up to date')
+                    Text(this.zh ? '已是最新版本' : 'Up to date')
                       .fontSize(SettingsStyle.text(Tokens.textBody))
                       .fontColor(SettingsStyle.secondary(this.dark()))
                   }
                 }
                 .width('100%')
-                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+                .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+                .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
                 .onClick(() => {
                   this.checkUpdate();
                 })
               }
+              .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+              .backgroundColor(SettingsStyle.cell(this.dark()))
             }
             ListItem() {
               Row() {
-                Text('Forget This Device')
+                Text(this.zh ? '忘记此设备' : 'Forget This Device')
                   .fontSize(SettingsStyle.text(Tokens.textBody))
                   .fontColor(SettingsStyle.danger(this.dark()))
               }
               .width('100%')
-              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+              .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
               .onClick(() => {
                 const active = this.activePairing();
                 if (active !== undefined) {
@@ -505,7 +581,16 @@ export struct SettingsView {
                 }
               })
             }
+            .margin({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
+            .backgroundColor(SettingsStyle.cell(this.dark()))
+            .borderRadius({ topLeft: 0, topRight: 0, bottomLeft: SettingsStyle.CARD_RADIUS, bottomRight: SettingsStyle.CARD_RADIUS })
           }
+          .divider({
+            strokeWidth: 0.5,
+            color: SettingsStyle.border(this.dark()),
+            startMargin: SettingsStyle.PAGE_PAD_X * 2,
+            endMargin: SettingsStyle.PAGE_PAD_X * 2
+          })
         }
 
         ListItemGroup({ header: this.header('') }) {
@@ -750,7 +835,15 @@ export struct SettingsView {
       }
       .width('100%')
       .layoutWeight(1)
-      .divider({ strokeWidth: 0.5, color: SettingsStyle.border(this.dark()) })
+      .scrollBar(BarState.Off)
+      // ListItem backgrounds are inset by one page gutter. Inset the rule by
+      // the same gutter again so separators stay inside the white cards.
+      .divider({
+        strokeWidth: 0.5,
+        color: SettingsStyle.border(this.dark()),
+        startMargin: SettingsStyle.PAGE_PAD_X * 2,
+        endMargin: SettingsStyle.PAGE_PAD_X * 2
+      })
     }
     .width('100%')
     .height('100%')
@@ -771,7 +864,26 @@ export struct SettingsView {
   }
 
   @Builder
-  private labelled(title: string, value: string) {
+  private forgetSwipeAction(pairing: Pairing) {
+    Row() {
+      Text('Forget')
+        .fontSize(SettingsStyle.text(Tokens.textBody))
+        .fontWeight(FontWeight.Medium)
+        .fontColor('#ffffff')
+    }
+    .width(84)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor('#d64545')
+    .onClick(() => this.confirmForget(pairing))
+  }
+
+  private isFirstPairing(pairing: Pairing): boolean {
+    return this.pairings.length > 0 && this.pairings[0].id === pairing.id;
+  }
+
+  @Builder
+  private labelled(title: string, value: string, secondaryValue: boolean = false) {
     Row({ space: 8 }) {
       Text(title)
         .fontSize(SettingsStyle.text(Tokens.textBody))
@@ -779,12 +891,13 @@ export struct SettingsView {
         .layoutWeight(1)
       Text(value)
         .fontSize(SettingsStyle.text(Tokens.textBody))
-        .fontColor(SettingsStyle.secondary(this.dark()))
+        .fontColor(secondaryValue ? SettingsStyle.secondary(this.dark()) : SettingsStyle.fg(this.dark()))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
     }
     .width('100%')
-    .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+    .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+    .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X })
   }
 
   // ------------------------------------------------------------ actions
@@ -892,7 +1005,7 @@ export struct SettingsView {
     if (pairing.id === this.activeId) {
       return this.connLabel();
     }
-    return `Paired ${this.pairedDate()}`;
+    return this.zh ? `已配对 ${this.pairedDateOnly(pairing.pairedAt)}` : `Paired ${this.pairedDateOnly(pairing.pairedAt)}`;
   }
 
   private pairedDate(): string {
@@ -900,12 +1013,16 @@ export struct SettingsView {
     if (active === undefined) {
       return '';
     }
-    const d = new Date(active.pairedAt);
-    return `${d.getFullYear()}-${SettingsView.pad(d.getMonth() + 1)}-${SettingsView.pad(d.getDate())}`;
+    const date = new Date(active.pairedAt);
+    return date.toLocaleString(this.zh ? 'zh-CN' : undefined, {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
   }
 
-  private static pad(value: number): string {
-    return value < 10 ? `0${value}` : `${value}`;
+  private pairedDateOnly(timestamp: number): string {
+    return new Date(timestamp).toLocaleDateString(this.zh ? 'zh-CN' : undefined, {
+      year: 'numeric', month: 'short', day: 'numeric'
+    });
   }
 
   /** The header line for the copied connection log: device · status · now. */
@@ -916,30 +1033,40 @@ export struct SettingsView {
 
   private connLabel(): string {
     if (this.connState === 'online') {
-      return 'Connected';
+      return this.zh ? '已连接' : 'Connected';
     }
     if (this.connState === 'connecting') {
-      return 'Connecting…';
+      return this.zh ? '连接中…' : 'Connecting…';
     }
     if (this.connState === 'offline') {
-      return 'Offline';
+      return this.zh ? '离线' : 'Offline';
     }
-    return 'Not connected';
+    return this.zh ? '未连接' : 'Not connected';
+  }
+
+  private connColor(): string {
+    if (this.connState === 'online') {
+      return this.dark() ? StatusColors.doneDark : StatusColors.done;
+    }
+    if (this.connState === 'connecting') {
+      return this.dark() ? StatusColors.waitingDark : StatusColors.waiting;
+    }
+    return SettingsStyle.secondary(this.dark());
   }
 
   /** The confirmation both clients show before forgetting a device. */
   private confirmForget(pairing: Pairing): void {
     this.getUIContext().showAlertDialog({
-      title: `Forget ${pairing.title()}?`,
-      message: "You'll need to scan the QR code again to reconnect.",
+      title: this.zh ? `忘记“${pairing.title()}”？` : `Forget ${pairing.title()}?`,
+      message: this.zh ? '你需要重新扫描二维码才能连接。' : "You'll need to scan the QR code again to reconnect.",
       autoCancel: true,
       primaryButton: {
-        value: 'Cancel',
+        value: this.zh ? '取消' : 'Cancel',
         action: () => {
         }
       },
       secondaryButton: {
-        value: 'Forget',
+        value: this.zh ? '忘记' : 'Forget',
         action: () => {
           this.onForget?.(pairing.id);
         }
