@@ -442,8 +442,9 @@ export struct AppShell {
         })
       } else if (this.showPersonal) {
         PersonalHomeView({
-          client: this.botsClient,
+          getClient: () => this.botsClient,
           themeMode: this.themeMode,
+          connected: this.connState === 'online',
           models: this.models,
           onOpenThreadId: (id: string) => this.openThreadId(id),
           onClose: () => { this.showPersonal = false; }

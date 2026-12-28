@@ -4,6 +4,7 @@ import { HostTransport, SocketLike } from '../../main/ets/core/networking/HostTr
 import { TunnelHttpResponse } from '../../main/ets/core/relay/RelayClient';
 import { Wire } from '../../main/ets/core/herdr/HerdrModels';
 import { Utf8 } from '../../main/ets/core/markdown/Utf8';
+import { BotRoutineDraft, BotRoutineMode, BotRoutineProblem } from '../../main/ets/core/personal/BotRoutineDraft';
 import {
   AvatarStyle,
   BotAvatarColors,
@@ -23,6 +24,7 @@ import {
   PersonalOverview,
   PersonalRules,
   PersonalRuleMode,
+  PersonalRoutine,
   PersonalRun,
   PersonalTodayRow,
   RunLookup
@@ -70,6 +72,105 @@ class ScriptedTransport implements HostTransport {
 }
 
 export default function personalParityTest() {
+  describe('Bot routines', () => {
+    it('creates a daily routine in the selected bot chat and local time zone', 0, () => {
+      const draft = BotRoutineDraft.from(undefined, 'Asia/Shanghai', 0);
+      draft.prompt = '  Write a summary\nInclude the links. ';
+      const body = draft.body('writer', undefined, undefined);
+      const payload = Wire.obj(body, 'payload');
+      expect(draft.problem()).assertUndefined();
+      expect(body['name']).assertEqual('Write a summary');
+      expect(body['schedule']).assertEqual('0 9 * * *');
+      expect(body['enabled']).assertTrue();
+      expect(body['executionMode']).assertEqual('main');
+      expect(payload?.['botId']).assertEqual('writer');
+      expect(payload?.['timezone']).assertEqual('Asia/Shanghai');
+      expect(payload?.['deliverTo']).assertUndefined();
+    });
+
+    it('validates intervals, cron fields and future timestamps', 0, () => {
+      const draft = BotRoutineDraft.from(undefined, 'UTC', 0);
+      draft.prompt = 'Send an update';
+      draft.mode = BotRoutineMode.Every;
+      draft.unit = 'd';
+      draft.count = '25';
+      expect(draft.problem()).assertEqual(BotRoutineProblem.Interval);
+      draft.count = '24';
+      expect(draft.problem()).assertUndefined();
+      draft.mode = BotRoutineMode.Cron;
+      draft.cron = '  */15  9-18 * * 1,3,5 ';
+      expect(draft.problem()).assertUndefined();
+      expect(draft.schedule).assertEqual('*/15 9-18 * * 1,3,5');
+      draft.cron = '61 9 * * *';
+      expect(draft.problem()).assertEqual(BotRoutineProblem.Cron);
+      draft.cron = '*/0 9 * * *';
+      expect(draft.problem()).assertEqual(BotRoutineProblem.Cron);
+      draft.mode = BotRoutineMode.Once;
+      expect(draft.problem(undefined, 3600000)).assertEqual(BotRoutineProblem.FutureTime);
+      expect(draft.problem(undefined, 0)).assertUndefined();
+      expect(draft.schedule).assertEqual('1970-01-01T01:00:00.000Z');
+    });
+
+    it('retains the timezone and paused state and clears merged overrides safely', 0, () => {
+      const original = PersonalRoutine.from(obj('{"id":"job","schedule":"30 7 * * *","enabled":false,"payload":{"agentTurn":"Summarize","timezone":"Asia/Tokyo","model":"p:m","reasoningEffort":"high","deliverTo":"team:42","deliveryPlatform":"discord"}}'));
+      const draft = BotRoutineDraft.from(original, 'UTC');
+      expect(draft.mode).assertEqual(BotRoutineMode.Daily);
+      expect(draft.schedule).assertEqual('30 7 * * *');
+      expect(draft.channelId).assertEqual('discord:team:42');
+      draft.model = '';
+      draft.effort = '';
+      const body = draft.body('writer', original, undefined);
+      const payload = Wire.obj(body, 'payload');
+      expect(payload?.['timezone']).assertEqual('Asia/Tokyo');
+      expect(payload?.['deliverTo']).assertEqual('');
+      expect(payload?.['deliveryPlatform']).assertUndefined();
+      expect(payload?.['model']).assertEqual('');
+      expect(payload?.['reasoningEffort']).assertEqual('');
+      expect(body['enabled']).assertUndefined();
+      expect(body['executionMode']).assertEqual('main');
+    });
+
+    it('preserves a server-managed check-in prompt and an existing cron extension', 0, () => {
+      const original = PersonalRoutine.from(obj('{"id":"check","schedule":"0 9 * * MON-FRI","payload":{"botCheckIn":true,"systemEvent":"Check for news"}}'));
+      const draft = BotRoutineDraft.from(original, 'UTC');
+      expect(draft.problem(original)).assertUndefined();
+      expect(Wire.obj(draft.body('writer', original, undefined), 'payload')?.['agentTurn']).assertUndefined();
+      expect(draft.schedule).assertEqual('0 9 * * MON-FRI');
+    });
+
+    it('reads the scoped list, creates and updates jobs, and hides the feature on a legacy host', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      transport.queue(200, '{"routines":[{"id":"job/1"}]}');
+      const existing = await client.botRoutines('bot/1');
+      expect(transport.calls[0]).assertEqual('GET /api/bots/bot%2F1/routines');
+      expect(existing?.[0].id).assertEqual('job/1');
+      const bot = PersonalBot.from(obj('{"id":"bot/1","channels":[{"platform":"discord","chatId":"space:42","name":"Design"}]}'));
+      const draft = BotRoutineDraft.from(undefined, 'UTC');
+      draft.prompt = 'Report';
+      const body = draft.body('bot/1', undefined, bot?.channels[0]);
+      transport.queue(200, '{"id":"job/1"}');
+      const created = await client.saveBotRoutine(body);
+      expect(transport.calls[1]).assertEqual('POST /api/cron/jobs');
+      expect(Wire.obj(obj(transport.bodies[1]), 'payload')?.['deliverTo']).assertEqual('space:42');
+      expect(obj(transport.bodies[1])['executionMode']).assertEqual('isolated');
+      transport.queue(200, '{"id":"job/1","name":"Updated"}');
+      const updated = await client.saveBotRoutine(draft.body('bot/1', created, undefined), created.id);
+      expect(transport.calls[2]).assertEqual('PUT /api/cron/jobs/job%2F1');
+      expect(updated.name).assertEqual('Updated');
+      transport.queue(404, '{"error":"not found"}');
+      expect(await client.botRoutines('bot/1')).assertUndefined();
+      transport.queue(503, '{"error":"Try again"}');
+      let failed = '';
+      try {
+        await client.botRoutines('bot/1');
+      } catch (error) {
+        failed = (error as Error).message;
+      }
+      expect(failed).assertEqual('Try again');
+    });
+  });
+
   describe('Bot avatars and profiles', () => {
     it('resolves the face+picture token f:<shape>:<expr>:<id>', 0, () => {
       const id = '0123456789abcdef0123456789abcdef';

@@ -26,8 +26,10 @@ import { RoutineDetailView } from './RoutineDetailView';
 /** Alma's personal home, with the companion chat, Today and Bots & Rooms. */
 @Component
 export struct PersonalHomeView {
-  client: BotsClient | undefined = undefined;
+  // The transport owns live promises; keep it outside ArkUI's observed props.
+  getClient: () => BotsClient | undefined = () => undefined;
   themeMode: string = 'system';
+  @Prop @Watch('connectionChanged') connected: boolean = false;
   models: ModelInfo[] = [];
   onOpenThreadId: ((id: string) => void) | undefined = undefined;
   onClose: (() => void) | undefined = undefined;
@@ -50,6 +52,13 @@ export struct PersonalHomeView {
   @State private error: string = '';
   private zh: boolean = false;
 
+  private connectionChanged(): void {
+    if (this.connected) {
+      this.reload();
+      if (this.page === 'routines') { this.loadRoutines(); }
+    }
+  }
+
   aboutToAppear(): void {
     this.zh = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
     this.reload();
@@ -60,7 +69,7 @@ export struct PersonalHomeView {
       if (this.page === 'bot' && this.openBot !== undefined) {
         BotDetailView({
           bot: this.openBot,
-          client: this.client,
+          client: this.getClient(),
           models: this.models,
           dark: this.dark(),
           onBack: () => { this.closeBot(); },
@@ -69,13 +78,13 @@ export struct PersonalHomeView {
         })
       } else if (this.page === 'memory') {
         MemoryView({
-          client: this.client,
+          client: this.getClient(),
           dark: this.dark(),
           onClose: () => { this.page = this.returnPage; }
         })
       } else if (this.page === 'runs') {
         PersonalRunsView({
-          client: this.client,
+          client: this.getClient(),
           overview: this.overview,
           dark: this.dark(),
           onOpenThread: (id: string) => { this.openThread(id); },
@@ -402,7 +411,7 @@ export struct PersonalHomeView {
       Column() {
         RoutineDetailView({
           routine: this.openRoutine,
-          client: this.client,
+          client: this.getClient(),
           models: this.models,
           dark: this.dark(),
           onUpdate: (routine: PersonalRoutine) => {
@@ -555,14 +564,14 @@ export struct PersonalHomeView {
       color: bot.color,
       diameter: size,
       dark: this.dark(),
-      client: this.client,
+      client: this.getClient(),
       fallbackBg: this.avatarColor(),
       ink: this.fg()
     })
   }
 
   private reload(): void {
-    const client = this.client;
+    const client = this.getClient();
     if (client === undefined) {
       this.loading = false;
       this.error = 'The personal service is not connected.';
@@ -587,14 +596,14 @@ export struct PersonalHomeView {
 
   private loadRoutines(): void {
     this.routineError = '';
-    this.client?.routines().then((routines: PersonalRoutine[]) => {
+    this.getClient()?.routines().then((routines: PersonalRoutine[]) => {
       this.routines = routines.sort((first: PersonalRoutine, next: PersonalRoutine) =>
         Number(next.enabled) - Number(first.enabled) || first.name.localeCompare(next.name));
     }).catch((error: Error) => { this.routineError = error.message; });
   }
 
   private toggleRoutine(routine: PersonalRoutine): void {
-    const client = this.client;
+    const client = this.getClient();
     if (client === undefined) {
       return;
     }
@@ -617,10 +626,13 @@ export struct PersonalHomeView {
       this.openThread(id);
       return;
     }
+    const client = this.getClient();
+    if (client === undefined) { return; }
     this.working = 'alma';
-    this.client?.openBotChat(alma.id).then((threadId: string) => {
-      this.client?.setMainThread(threadId).catch(() => {});
+    client.openBotChat(alma.id).then((threadId: string) => {
       this.working = '';
+      if (this.getClient() !== client) { return; }
+      client.setMainThread(threadId).catch(() => {});
       this.openThread(threadId);
     }).catch((e: Error) => {
       this.working = '';
@@ -634,7 +646,7 @@ export struct PersonalHomeView {
       return;
     }
     this.working = bot.id;
-    this.client?.openBotChat(bot.id).then((threadId: string) => {
+    this.getClient()?.openBotChat(bot.id).then((threadId: string) => {
       this.working = '';
       this.openThread(threadId);
     }).catch((e: Error) => {
@@ -653,7 +665,7 @@ export struct PersonalHomeView {
     this.page = 'bots';
     this.openBot = undefined;
     if (id !== undefined) {
-      this.client?.bots().then((bots: PersonalBot[]) => {
+      this.getClient()?.bots().then((bots: PersonalBot[]) => {
         const fresh = bots.find((row: PersonalBot) => row.id === id);
         if (fresh !== undefined) {
           this.bots = bots;
@@ -676,7 +688,7 @@ export struct PersonalHomeView {
   }
 
   private addTemplate(template: BotTemplate): void {
-    const client = this.client;
+    const client = this.getClient();
     if (client === undefined) {
       return;
     }
@@ -697,7 +709,7 @@ export struct PersonalHomeView {
    * the app cache and opens it with the system viewer.
    */
   private async openHostFile(path: string): Promise<void> {
-    const client = this.client;
+    const client = this.getClient();
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (client === undefined || context === undefined) {
       return;

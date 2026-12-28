@@ -1067,8 +1067,16 @@ entry point, automated cases, and on-device evidence.
       /api/personal/settings` permissions, toggles and notification status).
       Today rows carry their `files` and open them through
       `/api/files-abs-binary` when tapped.
-- [~] Still to port from the plan: bot-specific routine creation and full
-      schedule editing, Rules page daily-budget editing, Today date ranges and
+- [x] Bot details follow the iOS and Android Routines section. Each bot loads
+      its own jobs, with daily, interval, cron and one-time schedules.
+      The editor can target the bot's 1:1 chat or a bound channel, override the
+      model and reasoning effort, and run or delete a saved job. Routine rows
+      support pause/resume. A 404 hides this section on older hosts. Five
+      Hypium cases cover schedule validation, create/update payloads, and
+      legacy host handling. The emulator opened the editor against a paired
+      host and switched between all four schedule modes.
+- [~] Still to port from the plan: the bot check-in switch, Rules page
+      daily-budget editing, Today date ranges and
       message-level result routing (the Today row opens its thread, not the
       message anchor), past-chat / session pages, room creation/member/goal
       management, and bot/group bindings (and the bot page has no SOUL.md /

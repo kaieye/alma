@@ -15,6 +15,7 @@ export class PersonalBot {
   color: string = '';
   description: string = '';
   model: string = '';
+  channels: BotChannelBinding[] = [];
   dailyBudgetUsd: number | undefined = undefined;
   threadId: string = '';
   isDefault: boolean = false;
@@ -33,6 +34,7 @@ export class PersonalBot {
     bot.color = AvatarStyle.color(nonempty(raw, 'color'));
     bot.description = nonempty(raw, 'description');
     bot.model = nonempty(raw, 'model');
+    bot.channels = BotChannelBinding.list(raw);
     const budget = Wire.num(raw, 'dailyBudgetUsd');
     bot.dailyBudgetUsd = budget !== undefined && budget >= 0 ? budget : undefined;
     bot.threadId = nonempty(raw, 'dmThreadId');
@@ -60,6 +62,38 @@ export class PersonalBot {
     fallback.isDefault = true;
     fallback.avatar = 'f:pebble:calm';
     return bots.find((bot: PersonalBot) => bot.isDefault) ?? fallback;
+  }
+}
+
+export class BotChannelBinding {
+  readonly platform: string;
+  readonly chatId: string;
+  readonly name: string;
+
+  constructor(platform: string, chatId: string, name: string = '') {
+    this.platform = platform;
+    this.chatId = chatId;
+    this.name = name;
+  }
+
+  get id(): string {
+    return `${this.platform}:${this.chatId}`;
+  }
+
+  get label(): string {
+    return `${this.name || this.chatId} · ${this.platform}`;
+  }
+
+  static list(raw: Record<string, Object>): BotChannelBinding[] {
+    const channels: BotChannelBinding[] = [];
+    for (const entry of Wire.list(raw, 'channels')) {
+      const platform = nonempty(entry, 'platform');
+      const chatId = nonempty(entry, 'chatId');
+      if (platform.length > 0 && chatId.length > 0) {
+        channels.push(new BotChannelBinding(platform, chatId, nonempty(entry, 'name')));
+      }
+    }
+    return channels;
   }
 }
 
@@ -611,6 +645,10 @@ export class PersonalRoutine {
   scheduleType: string = 'cron';
   model: string = '';
   reasoningEffort: string = '';
+  timezone: string = '';
+  deliverTo: string = '';
+  deliveryPlatform: string = '';
+  botCheckIn: boolean = false;
 
   static from(raw: Record<string, Object>): PersonalRoutine | undefined {
     const id = nonempty(raw, 'id');
@@ -628,6 +666,10 @@ export class PersonalRoutine {
     if (payload !== undefined) {
       routine.model = nonempty(payload, 'model');
       routine.reasoningEffort = nonempty(payload, 'reasoningEffort');
+      routine.timezone = nonempty(payload, 'timezone');
+      routine.deliverTo = nonempty(payload, 'deliverTo');
+      routine.deliveryPlatform = nonempty(payload, 'deliveryPlatform');
+      routine.botCheckIn = Wire.bool(payload, 'botCheckIn') ?? false;
     }
     routine.lastRunAt = nonempty(raw, 'lastRunAt');
     return routine;
@@ -655,6 +697,10 @@ export class PersonalRoutine {
     copy.scheduleType = this.scheduleType;
     copy.model = this.model;
     copy.reasoningEffort = this.reasoningEffort;
+    copy.timezone = this.timezone;
+    copy.deliverTo = this.deliverTo;
+    copy.deliveryPlatform = this.deliveryPlatform;
+    copy.botCheckIn = this.botCheckIn;
     return copy;
   }
 }

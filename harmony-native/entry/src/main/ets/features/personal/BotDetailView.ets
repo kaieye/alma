@@ -13,6 +13,7 @@ import {
 import { LengthMetrics } from '@kit.ArkUI';
 import { Palette, Tokens } from '../../design/Tokens';
 import { BotAvatarView } from './BotAvatarView';
+import { BotRoutinesSection } from './BotRoutinesSection';
 
 /**
  * One bot's page: avatar (geometric face, custom emoji, or picture),
@@ -115,6 +116,7 @@ export struct BotDetailView {
               .onClick(() => { this.openChat(true); })
           }.width('100%')
 
+          BotRoutinesSection({ bot: this.current, client: this.client, models: this.models, dark: this.dark, zh: this.zh })
           this.avatarSection()
           this.profileSection()
 

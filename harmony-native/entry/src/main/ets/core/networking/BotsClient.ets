@@ -108,6 +108,28 @@ export class BotsClient {
     return PersonalRoutine.list(WireObjects.rows(await this.requestAny('GET', '/api/cron/jobs')));
   }
 
+  async botRoutines(botId: string): Promise<PersonalRoutine[] | undefined> {
+    try {
+      const raw = await this.request('GET', '/api/bots/' + encodeURIComponent(botId) + '/routines');
+      return PersonalRoutine.list(Wire.list(raw, 'routines'));
+    } catch (error) {
+      if (error instanceof BotsError && error.status === 404) {
+        return undefined;
+      }
+      throw error as Error;
+    }
+  }
+
+  async saveBotRoutine(body: Record<string, Object>, id?: string): Promise<PersonalRoutine> {
+    const path = id === undefined ? '/api/cron/jobs' : '/api/cron/jobs/' + encodeURIComponent(id);
+    const raw = await this.request(id === undefined ? 'POST' : 'PUT', path, body);
+    const routine = PersonalRoutine.from(raw);
+    if (routine === undefined) {
+      throw new Error('The computer returned no saved routine.');
+    }
+    return routine;
+  }
+
   async toggleRoutine(id: string, enabled: boolean): Promise<void> {
     const body: Record<string, Object> = {};
     body['enabled'] = enabled;
