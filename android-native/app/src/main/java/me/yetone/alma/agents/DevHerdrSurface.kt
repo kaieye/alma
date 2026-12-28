@@ -16,6 +16,8 @@
 // computer's first n steps told (all six: 6), still at it.
 // ALMA_DEV_HERDR_PICK=menu|sheet: an open Claude chat's brain menu (model
 // and level) or model sheet, open.
+// ALMA_DEV_HERDR_DONE=<tab>[,…]: those chats are marked Done, the first one
+// last; =none: the computer is too old to keep any (404).
 // ALMA_DEV_HERDR_LAUNCH=<agent>[:menu|:sheet]: a new chat's page for that
 // agent with its brain menu by + (a fixture's models), the menu or the
 // model sheet open.
@@ -55,6 +57,7 @@ fun DevHerdrSurface(app: AppModel) {
         val scope = CoroutineScope(Dispatchers.Main)
         val here = AgentsModel(DevHerdrFixture.Offline("Mac mini"), scope)
         here.devShow(DevHerdrFixture.here())
+        if (DevHerdrEcho.on) DevHerdrEcho.onStatus = { here.devShow(DevHerdrFixture.here()) }
         // Each chat's work against origin/main: uncommitted, 3 commits
         // ahead, merged, 1 ahead. ALMA_DEV_HERDR_LANDED=none: no marks.
         if (DevFlags.env("ALMA_DEV_HERDR_LANDED") != "none") {
@@ -77,6 +80,7 @@ fun DevHerdrSurface(app: AppModel) {
             val loop = JsonValue.of("prompt" to "Summarize yesterday's commits", "every" to null, "cron" to "0 10 * * *", "next" to next.toDouble(), "runs" to 3, "since" to (System.currentTimeMillis() - 3 * 86_400_000L).toDouble(), "last" to null)
             here.devGoalLoops(JsonValue.of("ongoing" to JsonValue.of("p5" to JsonValue.of("goal" to null, "loop" to loop))))
         }
+        DevHerdrFixture.doneTabs?.let(here::devDone)
         app.devUseAgents(here, asBackend = DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1")
         for ((i, raw) in (DevFlags.env("ALMA_DEV_HERDR_PEERS") ?: "").split(',').filter { it.isNotBlank() }.withIndex()) {
             val offline = raw.endsWith("!")
@@ -195,13 +199,27 @@ internal object DevHerdrFixture {
     }
 
     /** A computer that never answers: the list shows what it was given. */
+    /** The chats marked Done on the stand-in computer; null: too old. */
+    var doneTabs: Map<String, Instant>? = DevFlags.env("ALMA_DEV_HERDR_DONE").orEmpty().let { set ->
+        if (set == "none") null else set.split(',').filter { it.isNotBlank() }.withIndex().associate { (i, t) -> t to Instant.now().minusSeconds(60L * i) }
+    }
+
     class Offline(override val displayName: String) : Backend {
         override val isEncrypted = false
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            if (path == "/api/herdr/done" && doneTabs != null) {
+                body?.takeIf { method == "PUT" }?.let { JsonValue.parse(it) }?.let { b ->
+                    val tab = b["tab"]?.string.orEmpty()
+                    val at = b["done"]?.double?.let { Instant.ofEpochMilli(it.toLong()) } ?: Instant.now().takeIf { b["done"]?.bool == true }
+                    doneTabs = doneTabs.orEmpty() - tab + listOfNotNull(at?.let { tab to it })
+                }
+                val tabs = JsonValue.Obj(LinkedHashMap(doneTabs.orEmpty().mapValues { JsonValue.Num(it.value.toEpochMilli().toDouble()) }))
+                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("tabs" to tabs).encoded())
+            }
             if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
                 // A Claude session the computer reads as Opus 5.5 at high.
                 val settings = JsonValue.of("model" to "claude-opus-5-5", "effort" to "high", "contextTokens" to 48200)
-                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to railChat(), "session_id" to "dev-rail", "settings" to settings).encoded())
+                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("page" to (if (DevHerdrEcho.on) DevHerdrEcho.page(railChat()["items"]?.array.orEmpty()) else railChat()), "session_id" to "dev-rail", "settings" to settings).encoded())
             }
             // The running chat's brain menu: Claude's list, as the computer answers it.
             if (path.startsWith("/api/herdr/models") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
@@ -211,6 +229,24 @@ internal object DevHerdrFixture {
             // of it, after its last answer.
             if (path.startsWith("/api/herdr/recap") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1" && DevFlags.env("ALMA_DEV_HERDR_RECAP") == "1") {
                 return HttpResponse(200, mapOf("content-type" to "application/json"), recapAnswer().encoded())
+            }
+            if (path == "/api/herdr/rpc" && DevHerdrEcho.on) {
+                val call = body?.let { JsonValue.parse(it) }
+                val params = call?.get("params")
+                if (call?.get("method")?.string == "agent.prompt" && params?.get("target")?.string == DevHerdrEcho.PANE) {
+                    val text = params["text"]?.string.orEmpty()
+                    DevHerdrEcho.fails(text)?.let { after ->
+                        kotlinx.coroutines.delay(after)
+                        return HttpResponse(200, mapOf("content-type" to "application/json"),
+                            JsonValue.of("error" to JsonValue.of("message" to "No such pane", "code" to "gone")).encoded())
+                    }
+                    kotlinx.coroutines.delay(120)
+                    DevHerdrEcho.sent(text)
+                    return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("result" to JsonValue.of("ok" to true)).encoded())
+                }
+            }
+            if (path == "/api/herdr/queue/take" && DevHerdrEcho.on) {
+                return HttpResponse(200, mapOf("content-type" to "application/json"), DevHerdrEcho.take().encoded())
             }
             // A pane's terminal, in the colours a program prints.
             if (path == "/api/herdr/rpc" && body?.decodeToString()?.contains("pane.read") == true) {
@@ -224,7 +260,9 @@ internal object DevHerdrFixture {
         }
         override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> =
             throw RelayError.NotConnected()
-        override suspend fun socket(path: String): BackendSocket = throw RelayError.NotConnected()
+        override suspend fun socket(path: String): BackendSocket =
+            if (DevHerdrEcho.on && path.startsWith("/ws/herdr/chat") && path.contains("pane=${DevHerdrEcho.PANE}")) DevHerdrEcho.open()
+            else throw RelayError.NotConnected()
         override suspend fun shutdown() {}
     }
 
@@ -301,7 +339,7 @@ internal object DevHerdrFixture {
             tabs += JsonValue.of("tab_id" to "t$id", "workspace_id" to c.ws, "number" to n + 1, "label" to c.title, "agent_status" to c.status)
             val pane = mutableListOf<Pair<String, Any?>>(
                 "pane_id" to "p$id", "tab_id" to "t$id", "workspace_id" to c.ws, "agent" to c.agent,
-                "agent_status" to c.status, "cwd" to "/Users/me/$folder", "turn_title" to c.title,
+                "agent_status" to (DevHerdrEcho.status?.takeIf { DevHerdrEcho.on && session == "here" && "p$id" == DevHerdrEcho.PANE } ?: c.status), "cwd" to "/Users/me/$folder", "turn_title" to c.title,
                 "agent_session" to JsonValue.of("agent" to c.agent, "kind" to "id", "value" to "$session-p$id"),
                 "last_active" to (now - (n * 7 + 3 + minutesFrom) * 60_000L).toDouble(),
             )

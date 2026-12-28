@@ -21,13 +21,13 @@ import (
 
 var (
 	roles        = []string{"cmd", "eng", "rev", "sco"}
-	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy"}
-	codingAgents = []string{"claude", "codex", "pi", "omp", "agy"}
+	agents       = []string{"alma", "claude", "codex", "pi", "omp", "agy", "opencode"}
+	codingAgents = []string{"claude", "codex", "pi", "omp", "agy", "opencode"}
 	formations   = []string{"relay", "pincer", "race", "cover"}
 	templates    = []string{"standard", "light", "assault"}
 )
 
-var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "agy": "agy"}
+var agentLabels = map[string]string{"alma": "Alma", "claude": "Claude Code", "codex": "Codex", "pi": "pi", "omp": "omp", "agy": "agy", "opencode": "OpenCode"}
 
 func isLocalBase(s string) bool {
 	t := jsonx.TrimJS(s)
@@ -297,9 +297,12 @@ type Op struct {
 	SignedOff   bool        `json:"signedOff,omitempty"`
 	BudgetAsked bool        `json:"budgetAsked,omitempty"`
 	LeadCost    float64     `json:"leadCost,omitempty"`
-	// PausedWhy is what paused it: budget, halt, or the user ("").
+	// PausedWhy is what paused it: budget, halt, the user's stop (whyStop),
+	// or the user ("").
 	PausedWhy string `json:"pausedWhy,omitempty"`
-	Stall     *Stall `json:"stall,omitempty"`
+	// Halted are those stopped in the middle of their work (stop.go).
+	Halted []*Halt `json:"halted,omitempty"`
+	Stall  *Stall  `json:"stall,omitempty"`
 }
 
 // Ask is a question for the user.
@@ -927,7 +930,7 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit, almaLed bool) s
 	}
 	plan := "Plan. File the rounds as JSON: `alma legion plan --file - <<'EOF'` {\"rounds\":[{\"title\":\"Define the interfaces\",\"tasks\":[{\"callsign\":\"<callsign>\",\"what\":\"<its piece>\",\"area\":\"<folder>\",\"est\":<minutes>}]}, …], \"conflicts\":[{\"path\":\"<file or glob>\",\"callsigns\":[\"<a>\",\"<b>\"]}]} `EOF`. Name every file that several members will touch as a conflict."
 	if o.ConfirmBrief {
-		plan += " The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict)."
+		plan += " The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict). That go is asked for once: when the plan changes later, file it again and carry on without waiting."
 	}
 	if op.ScoutOnly {
 		plan += " This operation is scouting only: once the plan is filed, stop; nobody else starts."

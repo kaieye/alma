@@ -74,6 +74,11 @@ func TestCvInlineVideo(t *testing.T) {
 	if d := cvVidDoc("http://h/x.mp4"); !strings.Contains(d, `x.mp4#t=0.001`) || !strings.Contains(d, `id="p"`) {
 		t.Error("the player shows no first frame or play button before it plays")
 	}
+	// The play triangle is already optically centered in its 24x24 viewBox;
+	// an extra margin-left on #p svg double-shifts it noticeably to the right.
+	if strings.Contains(cvVidPlayCSS, "margin-left:") {
+		t.Error("cvVidPlayCSS double-shifts the play icon with margin-left")
+	}
 	// The side panel's video too: it was black until played (Discord: NIZIX).
 	if d := apVideoDoc("http://h/x.mp4"); !strings.Contains(d, `x.mp4#t=0.001`) || !strings.Contains(d, `id="p"`) || !strings.Contains(d, "window.apCmd") {
 		t.Error("the side panel's video shows no first frame or play button, or lost its commands")

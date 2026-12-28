@@ -40,10 +40,15 @@ type botsState struct {
 	// room_state_changed said (thinkingAt: when), so they light up at
 	// once and a reread that started before it cannot put back an older
 	// set.
-	thinking          map[string][]string
-	thinkingAt        map[string]time.Time
-	goalCollapsed     map[string]bool
+	thinking      map[string][]string
+	thinkingAt    map[string]time.Time
+	goalCollapsed map[string]bool
+	// roomMemberAddOpen is the room whose members popover is open, and
+	// roomMembersFor the one it was last opened for, which plays its exit
+	// (bots_room_header.go).
 	roomMemberAddOpen string
+	roomMembersFor    string
+	roomMembersPres   presence
 
 	// imLists and imW are the bot rooms' and bot DMs' IM stream
 	// (bots_im.go): each thread's list, and its width as last laid out.
@@ -54,6 +59,9 @@ type botsState struct {
 	del botDeleteConfirm
 	// newRoom is the sidebar's "New room" popover (bots_newroom.go).
 	newRoom botsNewRoom
+	// roomCreate is a room's "Create Bot…" dialog (bots_room_create.go).
+	roomCreate botRoomCreate
+	order      botsOrder // bots_order.go
 }
 
 func (a *App) botsEnsureMaps() {
@@ -103,7 +111,10 @@ func (a *App) botsRefresh() {
 				}
 			}
 			if botsErr == nil && botsRes != nil {
-				a.bots.bots = botsRes.Bots
+				a.bots.bots = botsInOrder(botsRes.Bots, a.bots.order.saving)
+				if a.bots.order.saving == nil {
+					a.bots.order.arranged = botsRes.Arranged
+				}
 				a.botPicNeedAll(a.bots.bots)
 				a.bots.proposals = botsRes.Proposals
 				a.sbTouch()

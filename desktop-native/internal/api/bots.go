@@ -16,6 +16,12 @@ type BotAuthorMeta struct {
 	Name   string  `json:"name"`
 	Avatar *string `json:"avatar,omitempty"`
 	Color  *string `json:"color,omitempty"`
+
+	// What the reply was written with, on a message whose turn is known:
+	// "provider:model", that model's name, and the harness it ran in.
+	Model     string `json:"model,omitempty"`
+	ModelName string `json:"modelName,omitempty"`
+	Harness   string `json:"harness,omitempty"`
 }
 
 // BotGroupMembership binds a persistent bot to a Team channel or external group.
@@ -181,6 +187,9 @@ type BotRoom struct {
 type BotsListResponse struct {
 	Bots      []BotProfile  `json:"bots"`
 	Proposals []BotProposal `json:"proposals"`
+	// Arranged reports whether a person put the bots in an order of their
+	// own; nil from a server that keeps none (older than 0.4.3101).
+	Arranged *bool `json:"arranged"`
 }
 
 type GroupTargetsResponse struct {
@@ -233,6 +242,15 @@ func (c *Client) UpdateBot(ctx context.Context, id string, patch map[string]any)
 		return nil, err
 	}
 	return &out, nil
+}
+
+// OrderBots has the server list the bots in this order; no ids puts back
+// the order they were made in.
+func (c *Client) OrderBots(ctx context.Context, ids []string) error {
+	if ids == nil {
+		ids = []string{}
+	}
+	return c.do(ctx, "PUT", "/api/bots/order", map[string]any{"ids": ids}, nil)
 }
 
 // SaveBotPicture keeps a bot's picture on the server and returns its id.

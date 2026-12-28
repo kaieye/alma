@@ -47,10 +47,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import me.yetone.alma.design.*
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.LiveThinking
+import me.yetone.alma.chat.LocalSideChatDoor
 import me.yetone.alma.chat.MacVoice
 import me.yetone.alma.chat.MessageContextMenu
 import me.yetone.alma.chat.MessageMenu
 import me.yetone.alma.chat.MessagePreview
+import me.yetone.alma.chat.MessageRole
 import me.yetone.alma.chat.SelectTextSheet
 import me.yetone.alma.chat.SpeechText
 import kotlinx.coroutines.launch
@@ -318,6 +321,7 @@ private fun AgentStepsGroup(
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, isLiveThought),
+                                live = isLiveThought,
                                 open = thinkOpen,
                                 onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
@@ -346,6 +350,7 @@ private fun AgentStepsGroup(
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, true),
+                                live = true,
                                 open = thinkOpen,
                                 onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
@@ -368,6 +373,7 @@ private fun AgentStepsGroup(
 private fun InlineStepThinkingView(
     text: String,
     label: String,
+    live: Boolean,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -387,7 +393,7 @@ private fun InlineStepThinkingView(
             }
             AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 SelectionContainer {
-                    T(trimmed, IosFont.footnote.italic, Theme.Text.secondary)
+                    LiveThinking(trimmed, live, IosFont.footnote.italic, Theme.Text.secondary)
                 }
             }
         }
@@ -613,12 +619,13 @@ private fun AssistantText(text: String, id: String = "") {
                 }
             }
         },
+        onAskSide = if (id.isEmpty()) null else LocalSideChatDoor.current?.asks(id, paneID ?: "", MessageRole.Assistant),
     ) { selecting = false }
 }
 
 @Composable
 private fun UserBubble(item: HerdrChatItem) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    Row(Modifier.fillMaxWidth().goesOut(LocalAgentRowKey.current ?: item.id, on = item.id.startsWith("sending-")), horizontalArrangement = Arrangement.End) {
         // At most the width left after 48pt (a weighted Spacer is measured
         // last and would get nothing).
         Spacer(Modifier.width(48.dp))
@@ -649,7 +656,10 @@ private fun UserBubble(item: HerdrChatItem) {
                 val bodyText = rest.ifEmpty { text }
                 // Measured before its fill and padding: the flight lands on
                 // the whole pill (design/SendFlight.kt).
-                val bubble = Modifier.sendFlightTarget(item.id).contextMenuAnchor(anchor).longPressMenu { menu = true }
+                val row = LocalAgentRowKey.current ?: item.id
+                val bubble = Modifier.sendFlightTarget(row)
+                    .bubbleSpot(BubbleHandover.Place.Chat, row, leaves = item.id.startsWith("sending-"))
+                    .contextMenuAnchor(anchor).longPressMenu { menu = true }
                     .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                 if (cites.isEmpty()) {
@@ -722,6 +732,7 @@ private fun UserBubble(item: HerdrChatItem) {
                             }
                         }
                     },
+                    onAskSide = if (item.id.startsWith("sending-")) null else LocalSideChatDoor.current?.asks(item.id, paneID ?: "", MessageRole.User),
                 ) { selecting = false }
             }
             if (boardContext != null) BoardContextFold(boardContext)
@@ -781,83 +792,6 @@ internal fun BoardContextFold(context: String, initiallyOpen: Boolean = false) {
     }
 }
 
-/** Messages waiting for the agent to finish its turn, stacked above the
- *  composer the way Claude Code shows them under its prompt. */
-@Composable
-fun AgentQueuedStack(
-    queued: List<HerdrQueuedMessage>,
-    /** The agent's send-now key: what waits goes in at its next step rather
-     *  than after its turn (Discord: xy). null for an agent without one. */
-    sendNow: (suspend () -> Unit)? = null,
-) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var sending by remember { mutableStateOf(false) }
-    // A removed message stays on screen while it scales away.
-    var shown by remember { mutableStateOf(queued) }
-    val live = queued.map { it.id }.toSet()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(queued) {
-        val gone = shown.filter { it.id !in live }
-        val merged = ArrayList(queued)
-        gone.forEach { g -> merged.add(minOf(shown.indexOf(g), merged.size), g) }
-        shown = merged
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(start = 48.dp).animateContentSize(Motion.settleSize),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Sym("clock", IosFont.caption.medium, Theme.Text.secondary)
-            T(if (queued.size == 1) "Queued" else "${queued.size} queued", IosFont.caption.medium, Theme.Text.secondary)
-            if (sendNow != null) {
-                androidx.compose.material3.Text("·", style = IosFont.caption.medium, color = Theme.Text.tertiary)
-                T(
-                    "Send now",
-                    IosFont.caption.medium,
-                    if (sending) Theme.Text.tertiary else Theme.Text.primary,
-                    Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = !sending) {
-                        sending = true
-                        Haptics.selection()
-                        scope.launch {
-                            sendNow()
-                            // A second press doesn't go out while the first is
-                            // on its way; the stack goes once taken in.
-                            kotlinx.coroutines.delay(3000)
-                            sending = false
-                        }
-                    }.padding(vertical = 6.dp),
-                )
-            }
-        }
-        shown.forEach { q ->
-            key(q.id) {
-                val state = remember { MutableTransitionState(false) }
-                state.targetState = q.id in live
-                if (state.currentState || state.targetState || !state.isIdle) {
-                    AnimatedVisibility(
-                        state,
-                        enter = slideInVertically(Motion.snappyOffset) { with(density) { 10.dp.roundToPx() } } + fadeIn(Motion.snappy()),
-                        exit = scaleOut(Motion.snappy(), 0.9f, TransformOrigin(1f, 1f)) + fadeOut(Motion.snappy()),
-                    ) {
-                        T(
-                            AgentQueued.display(q.text),
-                            IosFont.subheadline,
-                            Theme.Text.secondary,
-                            Modifier.floatingChrome(RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (state.isIdle && !state.currentState && q.id !in live) {
-                    LaunchedEffect(Unit) { shown = shown.filter { it.id != q.id } }
-                }
-            }
-        }
-    }
-}
-
 object AgentQueued {
     /** Claude Code's send-now key (ctrl+x ctrl+s): the queued messages go in
      *  at the agent's next step instead of after its turn. Not a stop. */
@@ -891,14 +825,11 @@ private fun ThinkingView(text: String) {
         if (open) {
             val bar = Theme.Surface.separator
             SelectionContainer {
-                T(
-                    text,
-                    IosFont.footnote.italic,
-                    Theme.Text.secondary,
+                Box(
                     Modifier.drawBehind { drawRect(bar, Offset.Zero, androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
                         .padding(start = 10.dp)
                         .onShortTap { open = false },
-                )
+                ) { LiveThinking(text, live = false, IosFont.footnote.italic, Theme.Text.secondary) }
             }
         }
     }
@@ -925,6 +856,9 @@ private fun Modifier.onShortTap(action: () -> Unit): Modifier = pointerInput(Uni
 @Composable
 private fun NoticeView(item: HerdrChatItem, run: Int) {
     val text = (item.text ?: "").trim()
+    // Codex wrote pages for itself when it compacted the context
+    // (X: elespitter): shown when asked for, as in Alma's own chats.
+    item.summary?.trim()?.takeIf { it.isNotEmpty() }?.let { me.yetone.alma.chat.CompactionMark(it); return }
     val command = SlashCommand.parse(text)
     if (command != null) {
         if (run > 1) CommandRerunLine(command, run, item.time) else CommandCard(command, item.time)

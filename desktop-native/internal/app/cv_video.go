@@ -93,12 +93,14 @@ func cvVidFrameSrc(src string) string {
 const cvVidPlayCSS = `#p{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;padding:0;border:0;border-radius:50%;
 background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 0 0 1px rgba(255,255,255,.14);
 display:flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .16s cubic-bezier(.23,1,.32,1),transform .12s cubic-bezier(.23,1,.32,1)}
-#p svg{width:22px;height:22px;margin-left:3px;fill:#fff}
+#p svg{width:22px;height:22px;fill:#fff}
 #p:active{transform:scale(.97)}
 body.on #p{opacity:0;pointer-events:none}
 `
 
-const cvVidPlayBtn = `<button id="p" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.6-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg></button>`
+// The triangle sits optically centered in the 24x24 box (x≈5.9…20.5, matching
+// SF Symbols play.circle.fill), so #p svg needs no extra margin-left.
+const cvVidPlayBtn = `<button id="p" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M5.9 4.5v15a1 1 0 0 0 1.5.86l12.6-7.5a1 1 0 0 0 0-1.72L7.4 3.64A1 1 0 0 0 5.9 4.5z"/></svg></button>`
 
 const cvVidPlayJS = `
 document.getElementById('p').addEventListener('click', () => { m.play(); });

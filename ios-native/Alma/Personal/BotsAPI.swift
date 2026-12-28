@@ -9,6 +9,14 @@ struct BotAuthorMeta: Equatable, Hashable, Sendable {
     var name: String
     var avatar: String?
     var color: String?
+    /// What this message was written with, as the computer recorded it: the
+    /// harness that ran the bot ("Claude Code", or "Alma" for its own loop)
+    /// and the model. Nil on a message from before it did.
+    var harness: String?
+    var modelName: String?
+
+    /// "Claude Code · Opus 5.6", beside the name.
+    var ran: String? { BotRoomModels.ran(bot: name, harness: harness, model: modelName) }
 
     init?(_ j: JSONValue?) {
         guard let j else { return nil }
@@ -20,6 +28,8 @@ struct BotAuthorMeta: Equatable, Hashable, Sendable {
         self.name = name.isEmpty ? self.slug : name
         self.avatar = j["avatar"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         self.color = j["color"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        self.harness = j["harness"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        self.modelName = j["modelName"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// A bot that came from a room member, a queued speaker or a bot profile
@@ -361,7 +371,7 @@ func botGroupRoomTitle(_ names: [String]) -> String {
 extension AlmaAPI {
     /// nil when the Mac's Alma predates multi-bot support (404).
     /// `raw` is the bots as the Mac sent them, for the phone's copy.
-    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal], raw: JSONValue)? {
+    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal], arranged: Bool?, raw: JSONValue)? {
         let r = try await backend.get("/api/bots?all=1")
         if r.status == 404 { return nil }
         let j = try check(r).json
@@ -375,7 +385,7 @@ extension AlmaAPI {
                 templates = (tr.json?["templates"]?.array ?? []).compactMap(BotTemplate.init)
             }
         }
-        return (bots, templates, proposals, .array(list))
+        return (bots, templates, proposals, j?["arranged"]?.bool, .array(list))
     }
 
     /// An answer without the list it was asked for is no empty list.
@@ -415,6 +425,12 @@ extension AlmaAPI {
         let j = try check(await backend.put("/api/bots/\(id)", json: body)).json
         guard let bot = j.flatMap(BotProfile.init) else { throw APIError(status: 500, message: "Bad bot payload") }
         return bot
+    }
+
+    /// The order a person gave the bots, the main one aside; empty puts
+    /// back the order they were made in.
+    func orderBots(_ ids: [String]) async throws {
+        _ = try check(await backend.put("/api/bots/order", json: ["ids": .array(ids.map { .string($0) })]))
     }
 
     func deleteBot(_ id: String) async throws {

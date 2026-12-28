@@ -378,7 +378,8 @@ private struct AgentStepsGroup: View {
                 if item.kind == .thinking, latest == nil || thinking {
                     StepThought(
                         text: item.text ?? "",
-                        label: AgentStepsSummary.thoughtLabel(item: item, previousTime: index > 0 ? items[index - 1].time : prevTime, live: thinking)
+                        label: AgentStepsSummary.thoughtLabel(item: item, previousTime: index > 0 ? items[index - 1].time : prevTime, live: thinking),
+                        live: thinking
                     )
                     .environment(\.rowFoldKey, item.id)
                 } else {
@@ -403,6 +404,8 @@ private struct AgentStepsGroup: View {
 private struct StepThought: View {
     let text: String
     let label: String
+    /// The agent is still thinking it.
+    let live: Bool
     @KeptChoice("thought") private var choice
     @Environment(\.activityFolding) private var folding
 
@@ -432,11 +435,7 @@ private struct StepThought: View {
                 // sibling intercepts taps aimed at a compact button directly above it.
                 .zIndex(1)
                 if open {
-                    Text(trimmed)
-                        .font(.footnote)
-                        .italic()
-                        .foregroundStyle(Theme.Text.secondary)
-                        .textSelection(.enabled)
+                    LiveThinking(text: trimmed, live: live, look: .init(font: .footnote, italic: true))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -478,6 +477,7 @@ private struct AssistantText: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrQuote) private var quote
     @Environment(\.herdrPaneID) private var paneID
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @Environment(\.herdrArrivals) private var arrivals
     @Environment(\.herdrTurnUsers) private var turnUsers
     @Environment(\.herdrRetry) private var retry
@@ -562,22 +562,25 @@ private struct AssistantText: View {
         } } preview: {
             MessagePreview(text: text, user: false)
         }
-        .sheet(isPresented: $selecting) { SelectTextSheet(text: text, onQuote: (id.isEmpty ? nil : quote).map { quote in { s in
+        .apartSheet(isPresented: $selecting, size: .tall, inRow: true) { SelectTextSheet(text: text, onQuote: (id.isEmpty ? nil : quote).map { quote in { s in
             // The context from the occurrence selected, in the text as the sheet showed it.
             let shown = SelectableText.styled(text).string
             if let cite = Cite(quoting: s.text, in: shown, selected: s.range, messageId: id, threadId: paneID ?? "") {
                 quote(AgentQuote(cite: cite, text: s.text.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
-        } }) }
+        } }, onAskSide: id.isEmpty ? nil : sideChatDoor?.asks(about: id, in: paneID ?? "", role: .assistant, shown: text)) }
     }
 }
 
 private struct UserBubble: View {
     let item: HerdrChatItem
     @State private var selecting = false
+    /// What this message has been called since it was sent.
+    @Environment(\.agentRowID) private var rowID
     @Environment(\.herdrCites) private var cites
     @Environment(\.herdrQuote) private var quote
     @Environment(\.herdrPaneID) private var paneID
+    @Environment(\.sideChatDoor) private var sideChatDoor
     /// Rewind to before this message (AgentRewind.swift), where the chat can be.
     @Environment(\.herdrRewind) private var rewind
     /// Edit and Retry (AgentResend.swift): the message again, changed or not.
@@ -616,9 +619,11 @@ private struct UserBubble: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.Bubble.user, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                        // Hidden while the composer's words fly into it.
-                        .sendFlightTarget(item.id)
                         .sendRippleLeaf()
+                        // Hidden while the composer's words fly into it, or
+                        // its bubble comes from the queue.
+                        .sendFlightTarget(rowID ?? item.id)
+                        .bubbleSpot(.chat, rowID ?? item.id, leaves: item.id.hasPrefix("sending-"))
                         .contextMenu { Deferred {
                             let plain = HerdrQuote.plainText(text)
                             if let quote, !item.id.hasPrefix("sending-") {
@@ -676,13 +681,13 @@ private struct UserBubble: View {
                         } } preview: {
                             MessagePreview(text: text, user: true)
                         }
-                        .sheet(isPresented: $selecting) {
+                        .apartSheet(isPresented: $selecting, size: .tall, inRow: true) {
                             SelectTextSheet(text: bodyText, onQuote: (item.id.hasPrefix("sending-") ? nil : quote).map { quote in { s in
                                 let shown = SelectableText.styled(bodyText).string
                                 if let c = Cite(quoting: s.text, in: shown, selected: s.range, messageId: item.id, threadId: paneID ?? "") {
                                     quote(AgentQuote(cite: c, text: s.text.trimmingCharacters(in: .whitespacesAndNewlines)))
                                 }
-                            } })
+                            } }, onAskSide: item.id.hasPrefix("sending-") ? nil : sideChatDoor?.asks(about: item.id, in: paneID ?? "", role: .user, shown: bodyText))
                         }
                 }
                 if let boardContext { BoardContextFold(context: boardContext) }
@@ -740,23 +745,34 @@ private struct BoardContextFold: View {
 /// Messages waiting for the agent to finish its turn, stacked above the
 /// composer the way Claude Code shows them under its prompt.
 struct AgentQueuedStack: View {
-    let queued: [HerdrQueuedMessage]
+    /// By value, each with what it is known as from the press of Send on
+    /// (AgentChatModel.chips): the stack on its way out still draws, and
+    /// asking then gave the last one another name, so a second one came up
+    /// where it had been.
+    let queued: [Chip]
     /// The agent's send-now key: what waits goes in at its next step rather
     /// than after its turn (Discord: xy). nil for an agent without one.
     var sendNow: (() async -> Void)? = nil
+    /// Everything that waits, back in the field to be changed; nil for an
+    /// agent that doesn't give it back.
+    var edit: (() async -> Void)? = nil
     @State private var sending = false
+    @State private var taking = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // What waits stays put as the stack grows and shrinks over it.
+        FootAnchored { stack }
+    }
+
+    private var stack: some View {
         VStack(alignment: .trailing, spacing: 6) {
             HStack(spacing: 6) {
                 Label(queued.count == 1 ? "Queued" : "\(queued.count) queued", systemImage: "clock")
                     .contentTransition(.numericText())
                 if let sendNow {
-                    Text(verbatim: "·").foregroundStyle(Theme.Text.tertiary)
-                    Button {
-                        guard !sending else { return }
+                    action("Send now", id: "agent.queued.sendNow") {
                         sending = true
-                        Haptics.selection()
                         Task {
                             await sendNow()
                             // A second press doesn't go out while the first
@@ -764,15 +780,16 @@ struct AgentQueuedStack: View {
                             try? await Task.sleep(for: .seconds(3))
                             sending = false
                         }
-                    } label: {
-                        Text("Send now")
-                            .foregroundStyle(sending ? Theme.Text.tertiary : Theme.Text.primary)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(sending)
-                    .accessibilityIdentifier("agent.queued.sendNow")
+                }
+                if let edit {
+                    action("Edit", id: "agent.queued.edit") {
+                        taking = true
+                        Task {
+                            await edit()
+                            taking = false
+                        }
+                    }
                 }
             }
             .font(.caption.weight(.medium))
@@ -785,13 +802,40 @@ struct AgentQueuedStack: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .floatingChrome(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: false)
-                    .transition(.asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity)))
+                    .sendFlightTarget(q.id)
+                    .bubbleSpot(.queue, q.id, leaves: true)
+                    .transition(reduceMotion ? .asymmetric(insertion: .opacity.animation(Motion.snappy), removal: .identity)
+                        : .asymmetric(insertion: .offset(y: 10).combined(with: .opacity), removal: .scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity)))
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 48)
         .padding(.horizontal, Theme.Spacing.gutter)
-        .animation(Motion.snappy, value: queued)
+        .animation(reduceMotion ? nil : Motion.snappy, value: queued)
+    }
+
+    /// One at a time: the agent's box holds the words on their way back.
+    @ViewBuilder private func action(_ label: LocalizedStringKey, id: String, _ run: @escaping () -> Void) -> some View {
+        let busy = sending || taking
+        Text(verbatim: "·").foregroundStyle(Theme.Text.tertiary)
+        Button {
+            guard !busy else { return }
+            Haptics.selection()
+            run()
+        } label: {
+            Text(label)
+                .foregroundStyle(busy ? Theme.Text.tertiary : Theme.Text.primary)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(busy)
+        .accessibilityIdentifier(id)
+    }
+
+    struct Chip: Identifiable, Equatable {
+        let id: String
+        let text: String
     }
 
     /// Bracketed-paste prompts come back from Claude Code wrapped in
@@ -825,11 +869,7 @@ private struct ThinkingView: View {
             .buttonStyle(.plain)
             .zIndex(1)
             if open {
-                Text(text)
-                    .font(.footnote)
-                    .italic()
-                    .foregroundStyle(Theme.Text.secondary)
-                    .textSelection(.enabled)
+                LiveThinking(text: text, look: .init(font: .footnote, italic: true))
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
                     .contentShape(Rectangle())
@@ -847,7 +887,11 @@ private struct NoticeView: View {
 
     var body: some View {
         let text = (item.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if let command = SlashCommand(text) {
+        if let summary = item.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+            // Codex wrote pages for itself when it compacted the context
+            // (X: elespitter): shown when asked for, as in Alma's own chats.
+            CompactionSeam(summary: summary)
+        } else if let command = SlashCommand(text) {
             let run = runs.run[item.id] ?? 1
             if run > 1 {
                 CommandRerunLine(command: command, run: run, time: item.time)
@@ -1790,7 +1834,7 @@ struct AgentTurnFooter: View {
         .font(.caption)
         .foregroundStyle(Theme.Text.tertiary)
         .padding(.top, -6)
-        .sheet(isPresented: $showingChanges) { AgentTurnChangesSheet(changes: AgentTurnChanges.of(end.edits)) }
+        .apartSheet(isPresented: $showingChanges, size: .half, inRow: true) { AgentTurnChangesSheet(changes: AgentTurnChanges.of(end.edits)) }
     }
 
     static func duration(_ t: TimeInterval) -> String {

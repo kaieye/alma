@@ -22,6 +22,8 @@ var btnGuardFill = regexp.MustCompile(`p\.(Primary|Destructive)(\.Alpha\(|\.Mix\
 // btnGuardAllow are ButtonBases that paint with those colours and are not
 // text buttons (rows, segmented controls, chips, tabs) — "file.go:func".
 var btnGuardAllow = map[string]bool{
+	"hdc_swarm.go:hdcSwarmHead":                       true, // the panel's tabs
+	"hds_by_computer.go:hdsComputerHead":              true,
 	"lg_barracks.go:lgUnitRow":                        true,
 	"lg_battle.go:lgMemberCard":                       true,
 	"lg_battle.go:lgPerkDialog":                       true,
@@ -117,6 +119,7 @@ var btnGuardAllow = map[string]bool{
 	"settings_themeconfig_editor.go:tcSelect":         true,
 	"settings_themeconfig_editor.go:tcSimpleMode":     true,
 	"settings_ui_font.go:uiSFontCombo":                true,
+	"sidebar.go:sbArmedDelete":                        true, // sized to a 28px row
 	"sidebar_gtd.go:sbGtdHeader":                      true,
 	"sidebar_gtd.go:sbGtdSelectHeader":                true,
 	"sidebar_personal.go:sbPersonalCard":              true,

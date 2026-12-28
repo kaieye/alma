@@ -63,10 +63,11 @@ type legionHost struct {
 
 func (h *legionHost) host() legion.Host {
 	return legion.Host{
-		Project:         func(id string) *legion.Project { return h.project(`"id" = ?`, id) },
-		ProjectAt:       func(cwd string) *legion.Project { return h.project(`"path" = ? AND "remote_host_id" IS NULL`, cwd) },
-		InstalledAgents: h.lh.InstalledAgents,
-		Computers:       h.computers,
+		Project:          func(id string) *legion.Project { return h.project(`"id" = ?`, id) },
+		ProjectAt:        func(cwd string) *legion.Project { return h.project(`"path" = ? AND "remote_host_id" IS NULL`, cwd) },
+		ProjectForFolder: h.lh.ProjectForFolder,
+		InstalledAgents:  h.lh.InstalledAgents,
+		Computers:        h.computers,
 		CreateThread: func(ctx context.Context, title, projectID, model, effort string) (string, error) {
 			return h.lh.CreateThread(ctx, title, projectID, model, effort)
 		},
@@ -90,6 +91,9 @@ func (h *legionHost) host() legion.Host {
 			return h.s.leads.TellRef(ctx, ref, text), nil
 		},
 		LeadState:  h.s.leads.StateOf,
+		StopTurn:   h.stopTurn,
+		HoldLead:   h.s.leads.Hold,
+		LetLeadGo:  h.s.leads.LetGo,
 		Notify:     h.notify,
 		CostOf:     h.costOf,
 		LocalBase:  h.localBase,
@@ -376,7 +380,7 @@ func almaCost(ctx context.Context, db *sql.DB, threadID string, since int64, pri
 	}
 	total := 0.0
 	for _, r := range list {
-		total += legion.Cost(r.u, price(r.model))
+		total += legion.CostOfTotals(r.u, price(r.model))
 	}
 	return total, nil
 }
