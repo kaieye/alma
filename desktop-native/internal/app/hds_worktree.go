@@ -776,6 +776,7 @@ func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, cr *hdsCreating, pa
 				ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
 				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 			}
+			hdcHeaderAgentMark(c, p, pane)
 			ui.Text(c, pane.ConversationTitle()).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
 				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		})
