@@ -22,6 +22,7 @@ import notificationsTest from './platform/NotificationsTest';
 import markdownExtrasTest from './markdown/MarkdownExtrasTest';
 import messagePartsTest from './markdown/MessagePartsTest';
 import herdrModelTest from './herdr/HerdrModelTest';
+import agentDockChangesTest from './herdr/AgentDockChangesTest';
 import terminalScreenTest from './herdr/TerminalScreenTest';
 import handoffTest from './handoff/HandoffTest';
 import appearanceTest from './design/AppearanceTest';
@@ -75,6 +76,7 @@ export default function testsuite() {
   markdownExtrasTest();
   messagePartsTest();
   herdrModelTest();
+  agentDockChangesTest();
   terminalScreenTest();
   handoffTest();
   appearanceTest();

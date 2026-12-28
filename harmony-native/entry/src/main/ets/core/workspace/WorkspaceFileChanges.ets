@@ -144,6 +144,7 @@ export class WorkspaceFileWrite {
   path: string = '';
   timestamp: number = 0;
   edit: boolean = false;
+  action: string = '';
   before: string = '';
   after: string = '';
 
@@ -175,6 +176,13 @@ export class WorkspaceChangeGroup {
     this.path = path;
   }
 
+  append(write: WorkspaceFileWrite): void {
+    const counts = FileLineDiff.compare(write.before, write.after);
+    this.writes.push(write);
+    this.added += counts.added;
+    this.removed += counts.removed;
+  }
+
   relativePath(workspacePath: string): string {
     if (workspacePath.length === 0) {
       return '';
@@ -192,10 +200,7 @@ export class WorkspaceChangeGroup {
       const write = WorkspaceFileWrite.from(record, index);
       if (write !== undefined) {
         const group = byFile.get(write.path) ?? new WorkspaceChangeGroup(write.path);
-        const counts = FileLineDiff.compare(write.before, write.after);
-        group.writes.push(write);
-        group.added += counts.added;
-        group.removed += counts.removed;
+        group.append(write);
         byFile.set(write.path, group);
       }
     });

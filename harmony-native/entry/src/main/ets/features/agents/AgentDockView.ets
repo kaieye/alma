@@ -3,23 +3,30 @@ import { Workspace } from '../../core/networking/AlmaApi';
 import { WorkspaceClient } from '../../core/networking/WorkspaceClient';
 import { HerdrClient } from '../../core/networking/HerdrClient';
 import { HostTransport } from '../../core/networking/HostTransport';
+import { AgentDockChanges, AgentDockLiveTools } from '../../core/herdr/AgentDockChanges';
+import { AgentChatItem, AgentChatKind } from '../../core/herdr/HerdrModels';
+import { ChatPageMerge } from '../../core/herdr/HerdrModel';
+import { WorkspaceChangeGroup } from '../../core/workspace/WorkspaceFileChanges';
 import { WorkspaceFileNode, WorkspaceFilePath } from '../../core/workspace/WorkspaceFiles';
 import { TerminalNotice } from '../../core/workspace/TerminalClient';
 import { ThreadHomeBack } from '../../core/threads/ThreadHome';
 import { Palette, Tokens } from '../../design/Tokens';
 import { Logger } from '../../platform/Logger';
 import { WorkspaceFilePreview } from '../workspace/WorkspaceFilePreview';
+import { WorkspaceChangeDetail } from '../workspace/WorkspaceChangeDetail';
 import { WorkspaceTerminalView } from '../workspace/WorkspaceTerminalView';
 import { AgentGitView } from './AgentGitView';
 
 const SHOW_HIDDEN = 'agentFiles.showHidden';
 
-/** The pane's Files, Git and Terminal surfaces, with separate file and repository roots. */
+/** The pane's Files, Changes, Git and Terminal surfaces. */
 @Component
 export struct AgentDockView {
   paneId: string = '';
   cwd: string = '';
   initialTab: string = 'files';
+  liveTools: AgentDockLiveTools | undefined = undefined;
+  sessionID: string = '';
   herdr: HerdrClient | undefined = undefined;
   client: WorkspaceClient | undefined = undefined;
   transport: HostTransport | undefined = undefined;
@@ -43,6 +50,13 @@ export struct AgentDockView {
   @State private showHidden: boolean = false;
   @State private fileError: string = '';
   @State private filesLoading: boolean = false;
+  @State private changes: WorkspaceChangeGroup[] = [];
+  @State private activeChange: WorkspaceChangeGroup | undefined = undefined;
+  @State private historyLoading: boolean = false;
+  @State private historyError: string = '';
+  private history: AgentChatItem[] = [];
+  private historyLoaded: boolean = false;
+  private historyRequest: number = 0;
   private gitBack: ThreadHomeBack = new ThreadHomeBack();
   private folders: Map<string, WorkspaceFileNode[]> = new Map<string, WorkspaceFileNode[]>();
   private store: preferences.Preferences | undefined = undefined;
@@ -52,6 +66,13 @@ export struct AgentDockView {
   aboutToAppear(): void {
     if (this.back !== undefined) {
       this.back.handle = () => this.goBack();
+    }
+    if (this.liveTools !== undefined) {
+      this.liveTools.onChange = () => {
+        if (this.tab === 'changes') {
+          this.updateChanges();
+        }
+      };
     }
     const context = this.getUIContext().getHostContext();
     if (context !== undefined) {
@@ -68,6 +89,10 @@ export struct AgentDockView {
   aboutToDisappear(): void {
     this.fileRequest++;
     this.resolveRequest++;
+    this.historyRequest++;
+    if (this.liveTools !== undefined) {
+      this.liveTools.onChange = undefined;
+    }
     if (this.back !== undefined) {
       this.back.handle = undefined;
     }
@@ -79,6 +104,10 @@ export struct AgentDockView {
     }
     if (this.file.length > 0) {
       this.file = '';
+      return true;
+    }
+    if (this.activeChange !== undefined) {
+      this.activeChange = undefined;
       return true;
     }
     if (this.tab === 'files' && this.folder.length > 0) {
@@ -97,11 +126,81 @@ export struct AgentDockView {
       this.openFolder(this.folder);
       return;
     }
+    if (tab === 'changes') {
+      this.updateChanges();
+      if (!this.historyLoaded && !this.historyLoading) {
+        this.loadHistory();
+      }
+      return;
+    }
     if (tab === 'git') {
       this.gitOpened = true;
     }
     if (this.workspace === undefined && !this.resolving) {
       this.resolveWorkspace();
+    }
+  }
+
+  private updateChanges(): void {
+    const items = ChatPageMerge.upsert(this.history, this.liveTools?.items ?? []);
+    this.changes = AgentDockChanges.collect(items, this.cwd);
+    const prior = this.activeChange?.path;
+    if (prior !== undefined) {
+      this.activeChange = this.changes.find((change: WorkspaceChangeGroup) => change.path === prior);
+    }
+  }
+
+  private async loadHistory(): Promise<void> {
+    const client = this.herdr;
+    if (client === undefined) {
+      this.historyError = 'Not connected to your computer.';
+      return;
+    }
+    const request = ++this.historyRequest;
+    this.historyLoading = true;
+    this.historyError = '';
+    const pages: AgentChatItem[][] = [];
+    let before: number | undefined = undefined;
+    let sessionID = this.sessionID;
+    try {
+      for (let i = 0; i < 20; i++) {
+        const answer = await client.chat(this.paneId, 400, before);
+        if (request !== this.historyRequest || this.liveTools?.onChange === undefined) {
+          return;
+        }
+        if (sessionID.length > 0 && answer.sessionID.length > 0 && answer.sessionID !== sessionID) {
+          return;
+        }
+        sessionID = answer.sessionID || sessionID;
+        const page = answer.page;
+        if (page === undefined) {
+          if (before === undefined && answer.errorCode === 'no_agent_session') {
+            break;
+          }
+          throw new Error(answer.errorMessage || 'Could not load the agent’s history.');
+        }
+        pages.unshift(page.items.filter((item: AgentChatItem) => item.kind === AgentChatKind.Tool && item.tool !== undefined));
+        if (page.start <= 0 || page.items.length === 0 || (before !== undefined && page.start >= before)) {
+          break;
+        }
+        before = page.start;
+      }
+      this.historyLoaded = true;
+    } catch (error) {
+      if (request !== this.historyRequest || this.liveTools?.onChange === undefined) {
+        return;
+      }
+      this.historyError = (error as Error).message || 'Could not load the agent’s history.';
+    } finally {
+      if (request === this.historyRequest && this.liveTools?.onChange !== undefined) {
+        this.historyLoading = false;
+      }
+    }
+    if (this.historyLoaded || (pages.length > 0 && this.history.length === 0)) {
+      this.history = ChatPageMerge.replace(pages.flat());
+      if (this.tab === 'changes') {
+        this.updateChanges();
+      }
     }
   }
 
@@ -178,11 +277,12 @@ export struct AgentDockView {
 
   build() {
     Column() {
-      if (this.file.length === 0) {
+      if (this.file.length === 0 && this.activeChange === undefined) {
         this.header()
         if (this.folder.length === 0 || this.tab !== 'files') {
           Row({ space: Tokens.spaceSm }) {
             this.tabButton('files', 'Files')
+            this.tabButton('changes', 'Changes')
             if (this.showGit || this.tab === 'git') {
               this.tabButton('git', 'Git')
             }
@@ -193,17 +293,32 @@ export struct AgentDockView {
         }
       }
       Stack() {
-        if (this.tab === 'files') {
+        if (this.file.length > 0) {
           Column() {
-            if (this.file.length > 0) {
-              WorkspaceFilePreview({
-                path: this.file,
-                readText: this.herdr === undefined ? undefined : (path: string) => this.herdr!.fileContent(this.paneId, path),
-                readBytes: this.herdr === undefined ? undefined : (path: string) => this.herdr!.fileBytes(this.paneId, path),
-                onBack: () => { this.file = ''; }
+            WorkspaceFilePreview({
+              path: this.file,
+              readText: this.herdr === undefined ? undefined : (path: string) => this.herdr!.fileContent(this.paneId, path),
+              readBytes: this.herdr === undefined ? undefined : (path: string) => this.herdr!.fileBytes(this.paneId, path),
+              onBack: () => { this.file = ''; }
+            })
+          }.width('100%').height('100%')
+        } else if (this.tab === 'files') {
+          Column() {
+            this.fileList()
+          }.width('100%').height('100%')
+        } else if (this.tab === 'changes') {
+          Column() {
+            if (this.activeChange !== undefined) {
+              WorkspaceChangeDetail({
+                path: this.activeChange.path,
+                dark: this.dark,
+                writes: this.activeChange.writes,
+                relativePath: this.activeChange.relativePath(this.cwd),
+                onBack: () => { this.activeChange = undefined; },
+                onOpenFile: (path: string) => { this.file = path; }
               })
             } else {
-              this.fileList()
+              this.changeList()
             }
           }.width('100%').height('100%')
         }
@@ -231,7 +346,7 @@ export struct AgentDockView {
             })
           }.width('100%').height('100%')
         }
-        if (this.tab !== 'files' && this.workspace === undefined) {
+        if ((this.tab === 'git' || this.tab === 'terminal') && this.workspace === undefined) {
           Column({ space: Tokens.spaceSm }) {
             if (this.resolving) {
               LoadingProgress().width(28).height(28)
@@ -274,12 +389,53 @@ export struct AgentDockView {
       MenuItem({ content: 'Refresh' }).onClick(() => {
         if (this.tab === 'files') {
           this.openFolder(this.folder, true);
+        } else if (this.tab === 'changes') {
+          this.loadHistory();
         } else if (this.workspace === undefined) {
           this.resolveWorkspace();
         } else {
           this.gitRevision++;
         }
       })
+    }
+  }
+
+  @Builder
+  private changeList() {
+    if (this.changes.length === 0 && this.historyError.length === 0) {
+      Column() {
+        if (this.historyLoading) {
+          LoadingProgress().width(28).height(28)
+        } else {
+          Text('No changes').fontSize(Tokens.textBody).fontColor(this.secondary())
+        }
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+    } else {
+      List() {
+        if (this.historyError.length > 0) {
+          ListItem() {
+            Column({ space: Tokens.spaceXs }) {
+              Text(this.historyError).fontSize(Tokens.textCaption).fontColor(this.secondary())
+              Button('Try Again').onClick(() => { this.loadHistory(); })
+            }.width('100%').padding(Tokens.spaceMd)
+          }
+        }
+        ForEach(this.changes, (change: WorkspaceChangeGroup) => {
+          ListItem() {
+            Row({ space: Tokens.spaceSm }) {
+              Column({ space: Tokens.spaceXs }) {
+                Text(WorkspaceFilePath.basename(change.path)).fontSize(Tokens.textBody).fontColor(this.ink())
+                  .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text(WorkspaceFilePath.parent(change.relativePath(this.cwd) || change.path)).fontSize(Tokens.textCaption)
+                  .fontColor(this.secondary()).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+              Text('+' + change.added).fontSize(Tokens.textCaption).fontColor(this.dark ? '#81c995' : '#217a3c')
+              Text('−' + change.removed).fontSize(Tokens.textCaption).fontColor(this.dark ? '#f28b82' : '#b23a3a')
+              Text('›').fontSize(18).fontColor(this.secondary())
+            }.width('100%').padding(Tokens.spaceMd).onClick(() => { this.activeChange = change; })
+          }
+        }, (change: WorkspaceChangeGroup) => change.path)
+      }.width('100%').layoutWeight(1)
     }
   }
 

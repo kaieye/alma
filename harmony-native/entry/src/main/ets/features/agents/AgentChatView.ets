@@ -14,6 +14,7 @@ import {
 } from '../../core/herdr/HerdrModels';
 import { BoardContextFold } from '../../core/herdr/HerdrModel';
 import { ChatFollow, ChatLoad, PaneChatFeed } from '../../core/herdr/PaneFeeds';
+import { AgentDockLiveTools } from '../../core/herdr/AgentDockChanges';
 import { TerminalPaneView } from './TerminalPaneView';
 import { AgentDockView } from './AgentDockView';
 import { Palette, Tokens } from '../../design/Tokens';
@@ -60,6 +61,7 @@ export struct AgentChatView {
   @State private cwd: string = '';
   @State private dockTab: string = '';
   private dockBack: ThreadHomeBack = new ThreadHomeBack();
+  private dockTools: AgentDockLiveTools = new AgentDockLiveTools();
   private feed: PaneChatFeed = new PaneChatFeed();
   private renderedItems: AgentChatItem[] | undefined = undefined;
   private rowByID: Map<string, AgentChatRow> = new Map<string, AgentChatRow>();
@@ -107,13 +109,14 @@ export struct AgentChatView {
       return false;
     }
     if (this.dockBack.handle?.() !== true) {
-      this.dockTab = '';
+      this.closeDock();
     }
     return true;
   }
 
   private detach(): void {
     this.active = false;
+    this.closeDock();
     this.epoch += 1;
     this.unsubscribeSnapshot?.();
     this.unsubscribeSnapshot = undefined;
@@ -128,7 +131,7 @@ export struct AgentChatView {
     }
     this.epoch += 1;
     this.pauseChat();
-    this.dockTab = '';
+    this.closeDock();
     this.cwd = '';
     this.feed = new PaneChatFeed();
     this.publishChat();
@@ -173,12 +176,12 @@ export struct AgentChatView {
   private onSnapshot(snap: HerdrSnapshot): void {
     const pane = snap.pane(this.paneID);
     if (pane === undefined) {
-      this.dockTab = '';
+      this.closeDock();
       this.cwd = '';
       return;
     }
     if (pane.cwd !== this.cwd) {
-      this.dockTab = '';
+      this.closeDock();
       this.cwd = pane.cwd;
     }
     this.title = snap.name(pane);
@@ -199,6 +202,7 @@ export struct AgentChatView {
   }
 
   private restartHistory(delay: number = 0): void {
+    this.closeDock();
     this.stopFollowing();
     this.feed.restart();
     this.loadingLatest = false;
@@ -252,10 +256,15 @@ export struct AgentChatView {
       return;
     }
     this.loadingLatest = false;
+    const oldSession = this.feed.sessionID;
     const result = this.feed.take(answer, since, Date.now());
     if (result === ChatLoad.Replace) {
+      this.closeDock();
       this.loadLatest();
       return;
+    }
+    if (oldSession.length > 0 && oldSession !== this.feed.sessionID) {
+      this.closeDock();
     }
     this.loading = false;
     this.publishChat();
@@ -333,6 +342,9 @@ export struct AgentChatView {
       return;
     }
     this.renderedItems = this.feed.items;
+    if (this.dockTools.onChange !== undefined) {
+      this.dockTools.update(this.feed.items);
+    }
     const byID = new Map<string, AgentChatRow>();
     const rows: AgentChatRow[] = [];
     for (const item of this.feed.items) {
@@ -345,6 +357,17 @@ export struct AgentChatView {
     }
     this.rowByID = byID;
     this.rows = rows;
+  }
+
+  private openDock(tab: string): void {
+    this.dockTools = new AgentDockLiveTools();
+    this.dockTools.update(this.feed.items);
+    this.dockTab = tab;
+  }
+
+  private closeDock(): void {
+    this.dockTools.onChange = undefined;
+    this.dockTab = '';
   }
 
   /** Loads the page before the first held row without replacing live rows. */
@@ -383,6 +406,8 @@ export struct AgentChatView {
           paneId: this.paneID,
           cwd: this.cwd,
           initialTab: this.dockTab,
+          liveTools: this.dockTools,
+          sessionID: this.feed.sessionID,
           herdr: this.herdr,
           client: this.workspaceClient,
           transport: this.transport,
@@ -392,7 +417,7 @@ export struct AgentChatView {
           notice: this.terminalNotice,
           dark: this.dark(),
           back: this.dockBack,
-          onClose: () => { this.dockTab = ''; }
+          onClose: () => { this.closeDock(); }
         })
       } else {
         this.chatPage()
@@ -539,12 +564,13 @@ export struct AgentChatView {
   @Builder
   private dockApps() {
     Menu() {
-      MenuItem({ content: 'Files' }).onClick(() => { this.dockTab = 'files'; })
+      MenuItem({ content: 'Files' }).onClick(() => { this.openDock('files'); })
+      MenuItem({ content: 'Changes' }).onClick(() => { this.openDock('changes'); })
       if (this.showDockGit && this.workspaceClient !== undefined) {
-        MenuItem({ content: 'Git' }).onClick(() => { this.dockTab = 'git'; })
+        MenuItem({ content: 'Git' }).onClick(() => { this.openDock('git'); })
       }
       if (this.showDockTerminal && this.transport !== undefined && this.workspaceClient !== undefined) {
-        MenuItem({ content: 'Terminal' }).onClick(() => { this.dockTab = 'terminal'; })
+        MenuItem({ content: 'Terminal' }).onClick(() => { this.openDock('terminal'); })
       }
     }
   }

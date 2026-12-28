@@ -900,6 +900,7 @@ export class HerdrToolCall {
   done: boolean = false;
   isError: boolean = false;
   result: string = '';
+  input: Record<string, Object> = {};
 
   static from(raw: Record<string, Object>): HerdrToolCall | undefined {
     const id = Wire.str(raw, 'id');
@@ -914,6 +915,7 @@ export class HerdrToolCall {
     tool.done = Wire.bool(raw, 'done') === true;
     tool.isError = Wire.bool(raw, 'is_error') === true;
     tool.result = Wire.str(raw, 'result') ?? '';
+    tool.input = Wire.obj(raw, 'input') ?? {};
     return tool;
   }
 }

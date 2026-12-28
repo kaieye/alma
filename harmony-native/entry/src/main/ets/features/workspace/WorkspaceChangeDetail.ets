@@ -26,7 +26,7 @@ class ChangeDetailRows implements IDataSource {
       const write = writes[index];
       const heading = new ChangeDetailRow();
       heading.id = write.id;
-      heading.title = write.edit ? 'Edited' : 'Wrote';
+      heading.title = write.action || (write.edit ? 'Edited' : 'Wrote');
       if (writes.length > 1) {
         heading.title += ` · ${index + 1} of ${writes.length}`;
       }
