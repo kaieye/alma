@@ -1078,14 +1078,44 @@ References: `docs/lead.md`, `docs/legion.md`; Android
       (`core/legion/LegionModels.ets`, `core/networking/LegionClient.ets`).
 - [x] The Agents header opens Legion, shows the host's squads and member roster,
       and states plainly when no squads exist (`features/legion/LegionView.ets`).
-- [x] 14 local model/derivation cases cover both contracts
+- [x] Lead goal editing, thread archive/unarchive (with the archived fold),
+      thread sorting (Running First / Newest / Oldest / Recently Active), and
+      thread cards showing agent · computer · state · age (`POST
+      /api/lead/goal`, `POST /api/lead/archive`; `features/lead/LeadView.ets`,
+      `core/lead/LeadModels.ets`).
+- [x] Hand off… sheet: `GET /api/lead/targets` (agent list, per-computer agent
+      probing with `?computer=`, reconciled agent, folder/Advanced, note) then
+      `POST /api/lead/handoff`; opens the local Alma target thread or reports
+      where the conversation went (`features/lead/LeadHandoffSheet.ets`,
+      `core/networking/LeadClient.ets`).
+- [x] Lead links parse `ledBy`, `handoffFrom`, `handoffTo`, `pr` and
+      `updatedAt` from `GET /api/lead/links`; `LeadDetail`, `LeadTargets`,
+      `LeadHandoffTarget`/`Result` and the 404/409 error messages port the
+      Android models (`core/lead/LeadModels.ets`, `core/networking/LeadClient.ets`).
+- [x] Legion operation view: `GET /api/legion/op` (by `ref` or `op`),
+      `GET /api/legion/active`, `POST /api/legion/confirm` (Go/Confirm on the
+      briefing), `POST /api/legion/answer` (answer and `dismiss: true` close),
+      and `POST /api/legion/pause`; the Legion home lists active operations,
+      each operation shows phase/round/cost/budget, the plan's rounds and
+      tasks, the board regions, open asks, and members with progress
+      (`core/legion/LegionModels.ets`, `core/networking/LegionClient.ets`,
+      `features/legion/LegionView.ets`).
+- [x] Legion deploy: a squad without an operation opens a task sheet and
+      calls `POST /api/legion/deploy` (the new operation and commander ref
+      then load from `/api/legion/active`); squads show last task and
+      in-operation state (`features/legion/LegionView.ets`).
+- [x] 34 local model/derivation/routing cases cover both contracts
       (`entry/src/test/lead/LeadTest.ets`,
       `entry/src/test/legion/LegionTest.ets`, registered in
       `entry/src/test/List.test.ets`).
-- [~] Lead strip, handoff target selection, spawning/follow-up, archive and goal
-      editing, and paired-computer thread navigation remain to port.
-- [~] Legion scaffold/roster editing, deploy/debrief, operation map and round
-      controls, and standalone operation history remain to port.
+- [~] Lead strip on a chat header, spawning/follow-up (`POST /api/lead/spawn`,
+      `/api/lead/send`), banners (`Led by`, `Continued from/in`), and
+      paired-computer thread navigation (the shell's `onOpenThread` opens Alma
+      threads only; herdr panes and remote computers would need a shell hook)
+      remain to port.
+- [~] Legion scaffold/roster editing, debrief (`POST /api/legion/debrief`),
+      the hex operation map, round controls and standalone operation history
+      remain to port; they have no iOS/Android phone UI to port from.
 - [x] On the emulator (2026-12-27): the Agents header shows `Boards`, `Lead`
       and `Legion` (wrapped onto a second line with `Spaces` / `Needs You
       First` so nothing clips); the Lead and Legion screens open from there.
