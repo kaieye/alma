@@ -32,6 +32,9 @@ func TestG386FakeSSH(t *testing.T) {
 		fmt.Fprint(os.Stderr, "error: failed to push some refs\n")
 		os.Exit(1)
 	}
+	if strings.Contains(script, "ls-files --others") && strings.HasSuffix(script, "-- scratch[1].txt") {
+		fmt.Fprint(os.Stdout, "scratch[1].txt\x00")
+	}
 	os.Exit(0)
 }
 
@@ -62,6 +65,7 @@ func TestG386RemoteGitWrites(t *testing.T) {
 		{"/api/workspaces/r/git/stage", `{"paths":["a.go","b c.go"]}`},
 		{"/api/workspaces/r/git/stage-all", ``},
 		{"/api/workspaces/r/git/discard", `{"paths":["a.go"]}`},
+		{"/api/workspaces/r/git/discard", `{"paths":["scratch[1].txt"]}`},
 		{"/api/workspaces/r/git/checkout", `{"branch":"dev"}`},
 		{"/api/workspaces/r/git/stash/drop", `{"index":0}`},
 	} {
@@ -73,7 +77,15 @@ func TestG386RemoteGitWrites(t *testing.T) {
 		t.Errorf("push %s", got)
 	}
 	b, _ := os.ReadFile(logPath)
-	for _, want := range []string{"cd /srv/proj && git add -- a.go b c.go\n", "cd /srv/proj && git add -A\n", "cd /srv/proj && git checkout -- a.go\n", "cd /srv/proj && git checkout dev\n", "stash drop"} {
+	for _, want := range []string{
+		"cd /srv/proj && git add -- a.go b c.go\n",
+		"cd /srv/proj && git add -A\n",
+		"cd /srv/proj && git --literal-pathspecs ls-files --others --exclude-standard -z -- a.go\n",
+		"cd /srv/proj && git --literal-pathspecs checkout -- a.go\n",
+		"cd /srv/proj && git clean -f -- :(literal)scratch[1].txt :(literal,exclude)scratch[1].txt/\n",
+		"cd /srv/proj && git checkout dev\n",
+		"stash drop",
+	} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("ssh log %q lacks %q", b, want)
 		}

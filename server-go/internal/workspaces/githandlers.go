@@ -237,7 +237,35 @@ func gitDiscard(g *git, paths []string) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	_, err := g.run(append([]string{"checkout", "--"}, paths...)...)
+	list, err := g.run(append([]string{"--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"}, paths...)...)
+	if err != nil {
+		return err
+	}
+	untracked := make(map[string]bool)
+	for _, path := range strings.Split(list, "\x00") {
+		untracked[path] = path != ""
+	}
+	var checkout, clean []string
+	for _, path := range paths {
+		if untracked[path] {
+			clean = append(clean, path)
+		} else {
+			checkout = append(checkout, path)
+		}
+	}
+	if len(checkout) != 0 {
+		if _, err := g.run(append([]string{"--literal-pathspecs", "checkout", "--"}, checkout...)...); err != nil {
+			return err
+		}
+	}
+	if len(clean) != 0 {
+		args := []string{"clean", "-f", "--"}
+		for _, path := range clean {
+			// Match the selected file, excluding a directory now at that path.
+			args = append(args, ":(literal)"+path, ":(literal,exclude)"+path+"/")
+		}
+		_, err = g.run(args...)
+	}
 	return err
 }
 

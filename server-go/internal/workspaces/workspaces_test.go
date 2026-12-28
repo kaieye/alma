@@ -191,6 +191,48 @@ func TestOptionLike(t *testing.T) {
 	}
 }
 
+func TestGitDiscardOnlySelectedUntrackedFiles(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	g := &git{cwd: dir}
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "Test"},
+		{"config", "user.email", "test@example.invalid"}, {"config", "commit.gpgsign", "false"}} {
+		if _, err := g.run(args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, contents string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tracked.txt", "original")
+	if _, err := g.run("add", "--", "tracked.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.run("commit", "-qm", "initial"); err != nil {
+		t.Fatal(err)
+	}
+	write("tracked.txt", "modified")
+	write("scratch[1].txt", "selected untracked")
+	write("scratch1.txt", "keep")
+	if err := gitDiscard(g, []string{"tracked.txt", "scratch[1].txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(filepath.Join(dir, "tracked.txt")); err != nil || string(content) != "original" {
+		t.Fatalf("tracked file was not restored: %q, %v", content, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "scratch[1].txt")); !os.IsNotExist(err) {
+		t.Fatalf("selected untracked file remains: %v", err)
+	}
+	if content, err := os.ReadFile(filepath.Join(dir, "scratch1.txt")); err != nil || string(content) != "keep" {
+		t.Fatalf("an unselected path was changed: %q, %v", content, err)
+	}
+}
+
 // TestGitRunner drives the real git binary through the runner and parsers.
 func TestGitRunner(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
