@@ -259,12 +259,13 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   connection status, devices, Use and Open at Launch preferences, and auto-approve
 - voice (dictation + read aloud) and local notifications
 - the workspace panel's Files / Changes / Browser / Terminal / Screen tabs.
-  Files watches the tree and updates open previews. Browser streams live JPEGs
+  Files watches the tree and updates open previews. Changes shows this chat's
+  writes and edits in order, with a line diff for each. Browser streams live JPEGs
   and accepts HTML previews from Files. Terminal mirrors a chat's PTYs over
   `/ws/terminal/<id>` with a VT emulator, line input and a key bar. Screen
   shows the paired computer and forwards touch and keyboard input over
   `/ws/screen`
-- 418 local cases green on the host previewer (`hvigorw test`), plus the
+- 420 local cases green on the host previewer (`hvigorw test`), plus the
   `RelayCrypto` cases that need a device
 
 What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):

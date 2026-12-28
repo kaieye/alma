@@ -5,6 +5,7 @@ import { TunnelHttpResponse } from '../../main/ets/core/relay/RelayClient';
 import { Wire } from '../../main/ets/core/herdr/HerdrModels';
 import { Utf8 } from '../../main/ets/core/markdown/Utf8';
 import { WorkspaceFileContent, WorkspaceFilePath, WorkspaceFileTree } from '../../main/ets/core/workspace/WorkspaceFiles';
+import { FileLineDiff } from '../../main/ets/core/workspace/WorkspaceFileChanges';
 
 class WorkspaceTestTransport implements HostTransport {
   path: string = '';
@@ -26,6 +27,38 @@ class WorkspaceTestTransport implements HostTransport {
 }
 
 export default function workspaceModelsTest() {
+  describe('Thread file changes', () => {
+    it('keeps edits and rewrites of one path in order and groups only this thread', 0, async () => {
+      const transport = new WorkspaceTestTransport();
+      transport.response.status = 200;
+      transport.response.body = Utf8.encode('{"fileWrites":[' +
+        '{"type":"write","filePath":"C:\\\\Project\\\\a.txt","content":"first\\n","timestamp":"2026-01-01T01:00:00Z"},' +
+        '{"type":"edit","filePath":"C:\\\\Project\\\\a.txt","oldString":"first","newString":"second","timestamp":"2026-01-01T02:00:00Z"},' +
+        '{"type":"write","filePath":"C:\\\\Project\\\\a.txt","previousContent":"second","content":"third","timestamp":"2026-01-01T03:00:00Z"},' +
+        '{"type":"write","filePath":"C:\\\\Project-other\\\\b.txt","content":"later","timestamp":"2026-01-01T04:00:00Z"}]}');
+      const groups = await new WorkspaceClient(transport).threadChanges('a/b');
+      expect(transport.path).assertEqual('/api/threads/a%2Fb/file-writes');
+      expect(groups.length).assertEqual(2);
+      expect(groups[0].relativePath('C:/Project')).assertEqual('');
+      expect(groups[1].relativePath('c:/project')).assertEqual('a.txt');
+      expect(groups[1].writes.length).assertEqual(3);
+      expect(groups[1].writes[1].edit).assertTrue();
+      expect(groups[1].writes[2].before).assertEqual('second');
+      expect(groups[1].added).assertEqual(3);
+      expect(groups[1].removed).assertEqual(2);
+    });
+
+    it('renders additions and deletions around shared lines with stable line numbers', 0, () => {
+      const diff = FileLineDiff.compare('keep\r\nremoved\r\nanchor\r\nend\r\n', 'keep\nanchor\ninserted\nend', true);
+      expect(diff.added).assertEqual(1);
+      expect(diff.removed).assertEqual(1);
+      expect(diff.lines.map(item => item.mark).join('')).assertEqual(' - + ');
+      expect(diff.lines[2].oldNumber).assertEqual(3);
+      expect(diff.lines[2].newNumber).assertEqual(2);
+      expect(FileLineDiff.compare('', 'new\n', true).lines[0].newNumber).assertEqual(1);
+    });
+  });
+
   describe('Workspace files', () => {
     it('sorts folders first and resolves nested Windows project paths', 0, () => {
       const json = '{"workspacePath":"C:\\\\code\\\\alma","files":['

@@ -3,6 +3,7 @@ import { TunnelHttpResponse } from '../relay/RelayClient';
 import { Wire } from '../herdr/HerdrModels';
 import { Utf8 } from '../markdown/Utf8';
 import { WorkspaceFileTree, WorkspaceFileContent, WorkspaceFilePath } from '../workspace/WorkspaceFiles';
+import { WorkspaceChangeGroup } from '../workspace/WorkspaceFileChanges';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
 
 export class WorkspaceRequestError extends Error {
@@ -164,6 +165,15 @@ export class WorkspaceClient {
 
   fileBytes(workspaceId: string, path: string): Promise<Uint8Array> {
     return this.getFileResource(this.fileRoute(workspaceId, path, 'files-binary'), 'application/octet-stream');
+  }
+
+  async threadChanges(threadId: string): Promise<WorkspaceChangeGroup[]> {
+    const bytes = await this.getFileResource(`/api/threads/${encodeURIComponent(threadId)}/file-writes`, 'application/json');
+    const payload = Wire.parseObject(Utf8.decode(bytes));
+    if (payload === undefined || !Array.isArray(payload['fileWrites'])) {
+      throw new Error('The computer returned an invalid file change history.');
+    }
+    return WorkspaceChangeGroup.group(Wire.list(payload, 'fileWrites'));
   }
 
   async startStaticPreview(workspaceId: string, path: string): Promise<string> {

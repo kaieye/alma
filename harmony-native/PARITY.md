@@ -696,12 +696,21 @@ healthy ≥5s session.
       panel uses the project file tree and relative file routes through the
       active `HostTransport`, as in iOS and Android. It supports folder
       drill-down, refreshing, a persisted hidden-files preference, copying
-      plain text, and image previews. Git Changes still uses workspace status
-      and diff. The earlier diff view was verified on the emulator
+      plain text, and image previews. The workspace menu's Git Changes
+      entry uses workspace status and diff. The earlier Git diff view was verified on the emulator
       (`docs/snapshots/08-workspace-diff.png`). The new Files panel still
       needs verification against a paired host over direct and relay paths.
-- [x] Eight cases in `test/workspace/WorkspaceModelsTest.ets` cover file
-      tree, preview routes, and Git models.
+- [x] The chat's Changes tab reads its file operation history through
+      `/api/threads/:id/file-writes`. It groups writes and edits by path and
+      shows each operation in order with line counts and numbered diffs.
+      The emulator verified that the open diff refreshes on turn completion,
+      that Open file goes to the project preview and Back returns to the
+      same history, and that paths outside the project have no Open file
+      action. On the real Mac over the encrypted relay, a temporary chat
+      rendered an initial write, an edit, and a rewrite using the edited
+      content as its baseline.
+- [x] Workspace model tests cover file trees, preview routes, Git models,
+      per-thread write grouping, path boundaries, and line-level diffs.
 - [~] Terminal tab (`features/workspace/WorkspaceTerminalView.ets`,
       `core/workspace/TerminalClient.ets`, `TerminalEmulator.ets`,
       `TerminalKeys.ets`), the same port iOS and Android put in
@@ -766,8 +775,8 @@ healthy ≥5s session.
 - [x] The workspace watcher refreshes the file tree and open previews.
       The emulator verified a live text update, an added file appearing,
       and System Back from a file to its directory and then to the root.
-- [ ] Remaining: rendered document previews, file actions, and Git stage,
-      commit, and push.
+- [ ] Remaining: rendered document previews, file export actions, and Git
+      operations in the Agent Dock.
 
 ### System entries (plan §13) — partial
 

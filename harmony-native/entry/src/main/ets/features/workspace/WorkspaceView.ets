@@ -5,6 +5,7 @@ import { Wire } from '../../core/herdr/HerdrModels';
 import { LiveWorkspaceConnection } from '../../core/workspace/LiveWorkspaceConnection';
 import { TerminalNotice } from '../../core/workspace/TerminalClient';
 import { WorkspaceFileNode, WorkspaceFilePath, WorkspaceFileTree } from '../../core/workspace/WorkspaceFiles';
+import { WorkspaceChangeGroup } from '../../core/workspace/WorkspaceFileChanges';
 import { AppSettings, Feature } from '../../core/settings/AppSettings';
 import { ThreadHomeBack } from '../../core/threads/ThreadHome';
 import { Palette, Tokens } from '../../design/Tokens';
@@ -13,6 +14,7 @@ import { WorkspaceFilePreview } from './WorkspaceFilePreview';
 import { WorkspaceTerminalView } from './WorkspaceTerminalView';
 import { WorkspaceBrowserView } from './WorkspaceBrowserView';
 import { WorkspaceScreenView } from './WorkspaceScreenView';
+import { WorkspaceChangeDetail } from './WorkspaceChangeDetail';
 
 const SHOW_HIDDEN_KEY = 'workspace.showHidden';
 
@@ -44,6 +46,7 @@ export struct WorkspaceView {
   terminalNotice: TerminalNotice = TerminalNotice.none();
   @Prop canShowScreen: boolean = false;
   @Prop screenOpen: boolean = false;
+  @Prop @Watch('turnChanged') turnRevision: number = 0;
   encrypted: boolean = false;
   back: ThreadHomeBack | undefined = undefined;
   onScreen: ((open: boolean) => void) | undefined = undefined;
@@ -59,6 +62,10 @@ export struct WorkspaceView {
   @State private workspaceMissing: boolean = false;
   @State private showHidden: boolean = false;
   @State private status: GitStatus = new GitStatus();
+  @State private changeGroups: WorkspaceChangeGroup[] = [];
+  @State private changePath: string = '';
+  @State private changesLoading: boolean = false;
+  @State private changesError: string = '';
   @State private diffText: string = '';
   @State private diffPath: string = '';
   @State private error: string = '';
@@ -66,6 +73,7 @@ export struct WorkspaceView {
   private settings: preferences.Preferences | undefined = undefined;
   private filesRequest: number = 0;
   private statusRequest: number = 0;
+  private changesRequest: number = 0;
   private diffRequest: number = 0;
   private fileWatch: LiveWorkspaceConnection | undefined = undefined;
   private fileRefresh: number = -1;
@@ -85,7 +93,9 @@ export struct WorkspaceView {
       }
     }
     this.loadFiles();
-    this.loadStatus();
+    if (this.featureShown(Feature.Git.id)) {
+      this.loadChanges();
+    }
     this.watchFiles();
   }
 
@@ -95,6 +105,7 @@ export struct WorkspaceView {
     }
     this.filesRequest += 1;
     this.statusRequest += 1;
+    this.changesRequest += 1;
     this.diffRequest += 1;
     this.fileWatch?.stop();
     this.fileWatch = undefined;
@@ -168,16 +179,51 @@ export struct WorkspaceView {
   }
 
   private goBack(): boolean {
-    if (this.tab === 'files' && this.filePath.length > 0) {
+    if (this.filePath.length > 0) {
       this.filePath = '';
     } else if (this.tab === 'files' && this.folderPath.length > 0) {
       this.folderPath = WorkspaceFilePath.parent(this.folderPath);
-    } else if (this.tab === 'changes' && this.diffPath.length > 0) {
+    } else if (this.tab === 'changes' && this.changePath.length > 0) {
+      this.changePath = '';
+    } else if (this.tab === 'git' && this.diffPath.length > 0) {
       this.closeDiff();
+    } else if (this.tab === 'git') {
+      this.tab = 'changes';
+      this.error = '';
     } else {
       return false;
     }
     return true;
+  }
+
+  turnChanged(): void {
+    if (this.featureShown(Feature.Git.id)) {
+      this.loadChanges();
+    }
+  }
+
+  private async loadChanges(): Promise<void> {
+    const client = this.client;
+    if (client === undefined || this.threadId.length === 0) {
+      return;
+    }
+    const request = ++this.changesRequest;
+    this.changesLoading = true;
+    this.changesError = '';
+    try {
+      const groups = await client.threadChanges(this.threadId);
+      if (request === this.changesRequest) {
+        this.changeGroups = groups;
+      }
+    } catch (error) {
+      if (request === this.changesRequest) {
+        this.changesError = (error as Error).message || 'Could not load the changes.';
+      }
+    } finally {
+      if (request === this.changesRequest) {
+        this.changesLoading = false;
+      }
+    }
   }
 
   private closeDiff(): void {
@@ -287,7 +333,7 @@ export struct WorkspaceView {
   @Builder
   private workspaceContent() {
     Column({ space: 6 }) {
-      if (this.tab === 'files' && this.filePath.length > 0) {
+      if (this.filePath.length > 0) {
         WorkspaceFilePreview({
           workspaceId: this.workspaceId,
           path: this.filePath,
@@ -299,6 +345,15 @@ export struct WorkspaceView {
             this.tab = 'browser';
           } : undefined,
           onBack: () => { this.goBack(); }
+        })
+      } else if (this.tab === 'changes' && this.changePath.length > 0) {
+        WorkspaceChangeDetail({
+          path: this.changePath,
+          dark: this.dark(),
+          writes: this.changeGroups.find((group: WorkspaceChangeGroup) => group.path === this.changePath)?.writes ?? [],
+          relativePath: this.selectedChangeFile(),
+          onBack: () => { this.goBack(); },
+          onOpenFile: (path: string) => { this.filePath = path; }
         })
       } else if (this.tab === 'files' && this.folderPath.length > 0) {
         Row({ space: 8 }) {
@@ -334,15 +389,30 @@ export struct WorkspaceView {
   @Builder
   private workspaceMenu() {
     Menu() {
-      MenuItem({ content: 'Show Hidden Files' })
-        .selectIcon(true)
-        .selected(this.showHidden)
-        .onClick(() => this.toggleHidden())
+      if (this.workspaceId.length > 0) {
+        MenuItem({ content: 'Show Hidden Files' })
+          .selectIcon(true)
+          .selected(this.showHidden)
+          .onClick(() => this.toggleHidden())
+      }
       MenuItem({ content: 'Refresh' })
         .onClick(() => {
           this.loadFiles(true);
+          if (this.featureShown(Feature.Git.id)) {
+            this.loadChanges();
+          }
+          if (this.tab === 'git') {
+            this.loadStatus();
+          }
+        })
+      if (this.workspaceId.length > 0 && this.featureShown(Feature.Git.id)) {
+        MenuItem({ content: 'Git Changes' }).onClick(() => {
+          this.tab = 'git';
+          this.closeDiff();
+          this.error = '';
           this.loadStatus();
         })
+      }
     }
   }
 
@@ -350,7 +420,7 @@ export struct WorkspaceView {
   private workspaceRoot() {
     Column({ space: 6 }) {
       Row({ space: 8 }) {
-        if (this.workspaceId.length > 0) {
+        if (this.workspaceId.length > 0 || this.featureShown(Feature.Git.id)) {
           Button('⋯')
             .accessibilityText('More')
             .fontSize(22)
@@ -384,7 +454,10 @@ export struct WorkspaceView {
         Row({ space: 6 }) {
           this.workspaceTab('files', 'Files')
           if (this.tab === 'changes' || this.featureShown(Feature.Git.id)) {
-            this.workspaceTab('changes', `Changes ${this.status.changes().length}`)
+            this.workspaceTab('changes', 'Changes')
+          }
+          if (this.tab === 'git') {
+            this.workspaceTab('git', 'Git Changes')
           }
           if (this.tab === 'browser' || this.featureShown(Feature.Browser.id)) {
             this.workspaceTab('browser', 'Browser')
@@ -400,7 +473,7 @@ export struct WorkspaceView {
         }.padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
       }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).align(Alignment.Start)
 
-      if (this.tab === 'changes' && this.error.length > 0) {
+      if (this.tab === 'git' && this.error.length > 0) {
         Text(this.error)
           .fontSize(Tokens.textCaption)
           .fontColor(this.danger())
@@ -425,8 +498,10 @@ export struct WorkspaceView {
           themeMode: this.themeMode,
           notice: this.terminalNotice
         })
+      } else if (this.tab === 'git') {
+        this.gitChangesPanel()
       } else {
-        this.changesPanel()
+        this.threadChangesPanel()
       }
     }
     .width('100%')
@@ -435,7 +510,7 @@ export struct WorkspaceView {
 
   @Builder
   private workspaceTab(tab: string, label: string) {
-    Button(label)
+    Button(tab === 'changes' && this.changeGroups.length > 0 ? `Changes ${this.changeGroups.length}` : label)
       .fontSize(Tokens.textCaption).height(32).borderRadius(9)
       .fontColor(this.tab === tab
         ? (this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground) : this.secondary())
@@ -445,10 +520,8 @@ export struct WorkspaceView {
           this.browserAddress = '';
           this.tab = tab;
           this.closeDiff();
+          this.changePath = '';
           this.error = '';
-          if (tab === 'changes') {
-            this.loadStatus();
-          }
         }
       })
   }
@@ -569,7 +642,82 @@ export struct WorkspaceView {
   }
 
   @Builder
-  private changesPanel() {
+  private threadChangesPanel() {
+    if (this.changeGroups.length === 0) {
+      Column({ space: Tokens.spaceSm }) {
+        if (this.changesLoading) {
+          LoadingProgress().width(28).height(28)
+        } else if (this.changesError.length > 0) {
+          Text(this.changesError).fontSize(Tokens.textBody).fontColor(this.secondary()).textAlign(TextAlign.Center)
+          Button('Try Again').onClick(() => { this.loadChanges(); })
+        } else {
+          Text('No changes yet').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
+          Text('Files the agent writes or edits in this chat will show up here.')
+            .fontSize(Tokens.textCaption).fontColor(this.secondary()).textAlign(TextAlign.Center)
+        }
+      }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(Tokens.spaceLg)
+    } else {
+      Refresh({ refreshing: this.changesLoading }) {
+        List() {
+          if (this.changesError.length > 0) {
+            ListItem() {
+              Text(this.changesError).fontSize(Tokens.textCaption).fontColor(this.danger()).padding(Tokens.spaceMd)
+            }
+          }
+          ListItem() {
+            Row({ space: Tokens.spaceXs }) {
+              this.changeCounts(this.totalChanges(true), this.totalChanges(false))
+              Text(`in ${this.changeGroups.length} ${this.changeGroups.length === 1 ? 'file' : 'files'}`)
+                .fontSize(Tokens.textCaption).fontColor(this.secondary())
+            }.width('100%').padding(Tokens.spaceMd)
+          }
+          ForEach(this.changeGroups, (group: WorkspaceChangeGroup) => {
+            ListItem() {
+              Row({ space: Tokens.spaceSm }) {
+                Column({ space: 3 }) {
+                  Text(WorkspaceFilePath.basename(group.path)).fontSize(Tokens.textBody).fontColor(this.fg())
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(this.changeSubtitle(group)).fontSize(Tokens.textCaption).fontColor(this.secondary())
+                    .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+                }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                this.changeCounts(group.added, group.removed)
+                Text('›').fontSize(18).fontColor(this.secondary())
+              }.width('100%').padding(Tokens.spaceMd).onClick(() => { this.changePath = group.path; })
+            }
+          }, (group: WorkspaceChangeGroup) => group.path + ':' + group.writes.length + ':' + group.added + ':' + group.removed)
+        }.width('100%').height('100%')
+      }.width('100%').layoutWeight(1).onRefreshing(() => { this.loadChanges(); })
+    }
+  }
+
+  @Builder
+  private changeCounts(added: number, removed: number) {
+    Text('+' + added).fontSize(Tokens.textCaption).fontColor(this.dark() ? '#79d599' : '#207843')
+    Text('−' + removed).fontSize(Tokens.textCaption).fontColor(this.danger())
+  }
+
+  private totalChanges(added: boolean): number {
+    return this.changeGroups.reduce((total: number, group: WorkspaceChangeGroup) => total + (added ? group.added : group.removed), 0);
+  }
+
+  private changeSubtitle(group: WorkspaceChangeGroup): string {
+    const folder = WorkspaceFilePath.parent(group.relativePath(this.tree?.workspacePath || this.startPath) || group.path);
+    if (group.writes.length < 2) {
+      return folder;
+    }
+    return (folder.length > 0 ? folder + ' · ' : '') + group.writes.length + ' changes';
+  }
+
+  private selectedChangeFile(): string {
+    if (this.workspaceId.length === 0) {
+      return '';
+    }
+    const group = this.changeGroups.find((item: WorkspaceChangeGroup) => item.path === this.changePath);
+    return group?.relativePath(this.tree?.workspacePath || this.startPath) ?? '';
+  }
+
+  @Builder
+  private gitChangesPanel() {
     if (this.diffPath.length > 0) {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
@@ -669,6 +817,9 @@ export struct WorkspaceView {
   }
 
   private dark(): boolean {
+    if (this.themeMode === 'dark' || this.themeMode === 'light') {
+      return this.themeMode === 'dark';
+    }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return false;

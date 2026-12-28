@@ -147,6 +147,7 @@ export struct AppShell {
   /** The latest terminal_created / terminal_closed for the open chat, handed
    *  to the workspace panel's Terminal tab (the shell owns the socket). */
   @State private terminalNotice: TerminalNotice = TerminalNotice.none();
+  @State private workspaceTurnRevision: number = 0;
   @State private workspaceId: string = '';
   @State private workspacePath: string = '';
   @State private leadClient: LeadClient | undefined = undefined;
@@ -386,6 +387,7 @@ export struct AppShell {
           hostSettings: this.settings,
           themeMode: this.themeMode,
           terminalNotice: this.terminalNotice,
+          turnRevision: this.workspaceTurnRevision,
           canShowScreen: this.hostHasDisplay,
           screenOpen: this.showWorkspaceScreen,
           encrypted: this.pairing?.link.e2e === true,
@@ -1397,6 +1399,9 @@ export struct AppShell {
           const reason = event.raw['reason'];
           if (typeof reason === 'string' && reason as string === 'reset') {
             return;
+          }
+          if (this.showWorkspace && this.openThread?.id === threadId) {
+            this.workspaceTurnRevision += 1;
           }
           this.notifyReply(threadId);
         }
