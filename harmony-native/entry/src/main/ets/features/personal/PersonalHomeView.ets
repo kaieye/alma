@@ -4,6 +4,7 @@ import { i18n } from '@kit.LocalizationKit';
 import { BotsClient } from '../../core/networking/BotsClient';
 import { ModelInfo } from '../../core/networking/AlmaApi';
 import {
+  BotPastChat,
   BotRoom,
   BotTemplate,
   PersonalBot,
@@ -23,6 +24,7 @@ import { MemoryView } from './MemoryView';
 import { PersonalRunsView } from './PersonalRunsView';
 import { RoutineDetailView } from './RoutineDetailView';
 import { PastChatsView } from './PastChatsView';
+import { CreateBotRoomView } from './CreateBotRoomView';
 
 /** Alma's personal home, with the companion chat, Today and Bots & Rooms. */
 @Component
@@ -32,7 +34,7 @@ export struct PersonalHomeView {
   themeMode: string = 'system';
   @Prop @Watch('connectionChanged') connected: boolean = false;
   models: ModelInfo[] = [];
-  onOpenThreadId: ((id: string) => void) | undefined = undefined;
+  onOpenThreadId: ((id: string, title?: string) => void) | undefined = undefined;
   onClose: (() => void) | undefined = undefined;
 
   @State private page: string = 'home';
@@ -44,6 +46,9 @@ export struct PersonalHomeView {
   @State private routines: PersonalRoutine[] = [];
   @State private openRoutine: PersonalRoutine | undefined = undefined;
   @State private showDetailSheet: boolean = false;
+  @State private creatingRoom: boolean = false;
+  @State private roomWrite: boolean = false;
+  @State private roomPreselected: string = '';
   @State private routineError: string = '';
   @State private overview: PersonalOverview = new PersonalOverview();
   @State private today: PersonalToday = new PersonalToday();
@@ -75,7 +80,8 @@ export struct PersonalHomeView {
           dark: this.dark(),
           onBack: () => { this.closeBot(); },
           onUpdated: (bot: PersonalBot) => { this.onBotUpdated(bot); },
-          onOpenThread: (id: string) => { this.openThread(id); }
+          onNewRoom: (id: string) => { this.openRoomCreator(id); },
+          onOpenThread: (id: string, title?: string) => { this.openThread(id, title); }
         })
       } else if (this.page === 'memory') {
         MemoryView({
@@ -115,20 +121,45 @@ export struct PersonalHomeView {
     .height('100%')
     .backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
     .bindSheet($$this.showDetailSheet, this.personalDetail(), {
-      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
-      showClose: true,
+      detents: this.creatingRoom ? [SheetSize.LARGE] : [SheetSize.MEDIUM, SheetSize.LARGE],
+      showClose: !this.creatingRoom,
       backgroundColor: this.dark() ? Palette.backgroundDark : Palette.background,
-      onDisappear: () => { this.openRoutine = undefined; }
+      onDisappear: () => { this.openRoutine = undefined; this.creatingRoom = false; },
+      onWillDismiss: (action: DismissSheetAction) => {
+        if (!this.roomWrite) { action.dismiss(); }
+      }
     })
   }
 
   @Builder
   private personalDetail() {
-    if (this.openRoutine !== undefined) {
+    if (this.creatingRoom) {
+      CreateBotRoomView({
+        client: this.getClient(),
+        bots: this.bots,
+        preselected: this.roomPreselected,
+        dark: this.dark(),
+        zh: this.zh,
+        busy: $roomWrite,
+        onCancel: () => { this.showDetailSheet = false; },
+        onCreated: (room: BotRoom) => {
+          this.rooms = this.rooms.filter((entry: BotRoom) => entry.threadId !== room.threadId).concat(room);
+          this.showDetailSheet = false;
+          this.openThread(room.threadId, room.title);
+        }
+      })
+    } else if (this.openRoutine !== undefined) {
       this.routineDetail()
     } else {
       this.pastChats()
     }
+  }
+
+  private openRoomCreator(preselected: string = ''): void {
+    if (!this.connected || !this.bots.some((bot: PersonalBot) => bot.enabled)) { return; }
+    this.roomPreselected = preselected;
+    this.creatingRoom = true;
+    this.showDetailSheet = true;
   }
 
   @Builder
@@ -139,9 +170,9 @@ export struct PersonalHomeView {
       client: this.getClient(),
       dark: this.dark(),
       zh: this.zh,
-      onOpen: (id: string) => {
+      onOpen: (chat: BotPastChat) => {
         this.showDetailSheet = false;
-        this.openThread(id);
+        this.openThread(chat.id, chat.title);
       }
     })
   }
@@ -341,7 +372,14 @@ export struct PersonalHomeView {
           }
         }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.cardColor()).borderRadius(Tokens.radiusCard)
         Column({ space: Tokens.spaceSm }) {
-          Text('Rooms').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
+          Row({ space: Tokens.spaceSm }) {
+            Text('Rooms').layoutWeight(1).fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
+            if (this.bots.some((bot: PersonalBot) => bot.enabled)) {
+              Button(this.zh ? '新建房间' : 'New Room')
+                .height(32).fontSize(Tokens.textCaption).fontColor(this.secondary()).backgroundColor(Color.Transparent)
+                .enabled(this.connected).onClick(() => { this.openRoomCreator(); })
+            }
+          }.width('100%')
           ForEach(this.rooms, (room: BotRoom) => {
             this.roomRow(room)
           }, (room: BotRoom) => room.threadId)
@@ -714,9 +752,9 @@ export struct PersonalHomeView {
     }
   }
 
-  private openThread(threadId: string): void {
+  private openThread(threadId: string, title?: string): void {
     if (threadId.length > 0) {
-      this.onOpenThreadId?.(threadId);
+      this.onOpenThreadId?.(threadId, title);
     }
   }
 

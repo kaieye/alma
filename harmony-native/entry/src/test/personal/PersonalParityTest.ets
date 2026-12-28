@@ -13,6 +13,7 @@ import {
   BotAvatarSpec,
   BotPastChat,
   BotProfileDraft,
+  BotRoomSelection,
   FollowedHerdrChat,
   MemoryLook,
   MemorySleep,
@@ -74,6 +75,30 @@ class ScriptedTransport implements HostTransport {
 }
 
 export default function personalParityTest() {
+  describe('New bot rooms', () => {
+    it('keeps selection order, ignores disabled and duplicate bots, and localizes suggested names', 0, () => {
+      const bots = PersonalBot.list(obj('{"bots":[{"id":"ada","name":"Ada"},{"id":"bo","name":"Bo"},{"id":"cy","name":"Cy"},{"id":"dd","name":"D"},{"id":"off","enabled":false}]}'));
+      const members = BotRoomSelection.members(bots, ['cy', 'off', 'ada', 'cy', 'bo', 'dd', 'missing']);
+      expect(members.map((bot: PersonalBot) => bot.id).join(',')).assertEqual('cy,ada,bo,dd');
+      expect(BotRoomSelection.title([], false)).assertEqual('');
+      expect(BotRoomSelection.title(members.slice(0, 1), false)).assertEqual('Cy');
+      expect(BotRoomSelection.title(members.slice(0, 2), false)).assertEqual('Cy & Ada');
+      expect(BotRoomSelection.title(members.slice(0, 3), true)).assertEqual('Cy、Ada 和 Bo');
+      expect(BotRoomSelection.title(members, false)).assertEqual('Cy, Ada & 2 more');
+    });
+
+    it('posts the room name and member ids and uses the host-provided thread', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      transport.queue(200, '{"threadId":"room/1","title":"Design review","members":[{"name":"Designer"}]}');
+      const room = await client.createRoom('Design review', ['designer']);
+      expect(transport.calls[0]).assertEqual('POST /api/rooms');
+      expect(transport.bodies[0]).assertEqual('{"title":"Design review","memberBotIds":["designer"]}');
+      expect(room.threadId).assertEqual('room/1');
+      expect(room.memberNames[0]).assertEqual('Designer');
+    });
+  });
+
   describe('Past bot chats', () => {
     it('uses the personal and custom history routes without changing the current chat', 0, async () => {
       const transport = new ScriptedTransport();

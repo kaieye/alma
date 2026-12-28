@@ -328,6 +328,13 @@ export class BotsClient {
     return BotRoom.list(await this.request('GET', '/api/rooms'));
   }
 
+  async createRoom(title: string, memberBotIds: string[]): Promise<BotRoom> {
+    const body: Record<string, Object> = { 'title': title, 'memberBotIds': memberBotIds };
+    const room = BotRoom.from(await this.request('POST', '/api/rooms', body));
+    if (room === undefined) { throw new Error('The computer returned no chat for the new room.'); }
+    return room;
+  }
+
   async personal(): Promise<PersonalOverview> {
     return PersonalOverview.from(await this.request('GET', '/api/personal'));
   }

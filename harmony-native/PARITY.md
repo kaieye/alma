@@ -1087,10 +1087,17 @@ entry point, automated cases, and on-device evidence.
       personal or bot conversation history. Selecting an old conversation
       opens the ordinary chat route without changing the active bot DM or
       Alma's main thread. Three local cases cover route selection, the older
-      host fallback, filtering, titles and the 20-item limit.
+      host fallback, filtering, titles and the 20-item limit. The emulator
+      opened both an Alma and a custom bot history item from an isolated host.
+- [x] Create a room from Bots & Rooms or from an enabled bot's detail page.
+      The latter preselects that bot. The form uses the selection order for
+      the suggested room name, submits enabled member IDs, and opens the
+      returned room conversation through the shared chat route. The emulator
+      verified the preselection, a second member, and the resulting chat
+      against an isolated host. Two local cases cover routing and selection.
 - [~] Still to port from the plan: Today date ranges and
       message-level result routing (the Today row opens its thread, not the
-      message anchor), session pages, room creation/member/goal
+      message anchor), session pages, room member/goal
       management, and bot/group bindings (and the bot page has no SOUL.md /
       USER.md editor).
 - [x] On the emulator (2026-12-27): `Personal` in the thread-list header opens

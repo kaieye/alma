@@ -7,6 +7,7 @@ import {
   BotAvatarExprs,
   BotAvatarShapes,
   BotAvatarSpec,
+  BotPastChat,
   BotProfileDraft,
   PersonalBot
 } from '../../core/personal/PersonalModels';
@@ -31,7 +32,8 @@ export struct BotDetailView {
   dark: boolean = false;
   onBack: (() => void) | undefined = undefined;
   onUpdated: ((bot: PersonalBot) => void) | undefined = undefined;
-  onOpenThread: ((threadId: string) => void) | undefined = undefined;
+  onOpenThread: ((threadId: string, title?: string) => void) | undefined = undefined;
+  onNewRoom: ((botId: string) => void) | undefined = undefined;
 
   @State private current: PersonalBot = new PersonalBot();
   @State private name: string = '';
@@ -118,9 +120,16 @@ export struct BotDetailView {
               .onClick(() => { this.openChat(true); })
           }.width('100%')
 
-          Button(this.zh ? '过往对话' : 'Past Chats')
-            .height(38).fontSize(Tokens.textCaption).fontColor(this.color_()).backgroundColor(this.surface())
-            .enabled(!this.busy && this.client !== undefined).onClick(() => { this.showPastChats = true; })
+          Row({ space: Tokens.spaceSm }) {
+            Button(this.zh ? '过往对话' : 'Past Chats')
+              .height(38).fontSize(Tokens.textCaption).fontColor(this.color_()).backgroundColor(this.surface())
+              .enabled(!this.busy && this.client !== undefined).onClick(() => { this.showPastChats = true; })
+            if (this.onNewRoom !== undefined && this.current.enabled) {
+              Button(this.zh ? '新建房间' : 'New Room')
+                .height(38).fontSize(Tokens.textCaption).fontColor(this.color_()).backgroundColor(this.surface())
+                .enabled(!this.busy && this.client !== undefined).onClick(() => { this.onNewRoom?.(this.current.id); })
+            }
+          }.width('100%')
           BotRoutinesSection({ bot: this.current, client: this.client, models: this.models, dark: this.dark, zh: this.zh })
           this.avatarSection()
           this.profileSection()
@@ -158,9 +167,9 @@ export struct BotDetailView {
       client: this.client,
       dark: this.dark,
       zh: this.zh,
-      onOpen: (id: string) => {
+      onOpen: (chat: BotPastChat) => {
         this.showPastChats = false;
-        this.onOpenThread?.(id);
+        this.onOpenThread?.(chat.id, chat.title);
       }
     })
   }

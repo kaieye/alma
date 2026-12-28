@@ -220,22 +220,53 @@ export class BotRoom {
   static list(raw: Record<string, Object>): BotRoom[] {
     const rooms: BotRoom[] = [];
     for (const entry of Wire.list(raw, 'rooms')) {
-      const id = nonempty(entry, 'threadId');
-      if (id.length === 0) {
-        continue;
-      }
-      const room = new BotRoom();
-      room.threadId = id;
-      room.title = nonempty(entry, 'title') || 'Room';
-      for (const member of Wire.list(entry, 'members')) {
-        const name = nonempty(member, 'name') || nonempty(member, 'slug');
-        if (name.length > 0) {
-          room.memberNames.push(name);
-        }
-      }
-      rooms.push(room);
+      const room = BotRoom.from(entry);
+      if (room !== undefined) { rooms.push(room); }
     }
     return rooms;
+  }
+
+  static from(raw: Record<string, Object>): BotRoom | undefined {
+    const id = nonempty(raw, 'threadId');
+    if (id.length === 0) { return undefined; }
+    const room = new BotRoom();
+    room.threadId = id;
+    room.title = nonempty(raw, 'title') || 'Room';
+    for (const member of Wire.list(raw, 'members')) {
+      const name = nonempty(member, 'name') || nonempty(member, 'slug');
+      if (name.length > 0) { room.memberNames.push(name); }
+    }
+    return room;
+  }
+}
+
+export class BotRoomSelection {
+  static members(bots: PersonalBot[], selected: string[]): PersonalBot[] {
+    const enabled = new Map<string, PersonalBot>();
+    for (const bot of bots) {
+      if (bot.enabled) { enabled.set(bot.id, bot); }
+    }
+    const members: PersonalBot[] = [];
+    for (const id of selected) {
+      const bot = enabled.get(id);
+      if (bot !== undefined) {
+        members.push(bot);
+        enabled.delete(id);
+      }
+    }
+    return members;
+  }
+
+  static title(members: PersonalBot[], zh: boolean): string {
+    const names = members.map((bot: PersonalBot) => bot.name);
+    switch (names.length) {
+      case 0: return '';
+      case 1: return names[0];
+      case 2: return names[0] + (zh ? ' 和 ' : ' & ') + names[1];
+      case 3: return zh ? names[0] + '、' + names[1] + ' 和 ' + names[2] : names[0] + ', ' + names[1] + ' & ' + names[2];
+      default: return zh ? names[0] + '、' + names[1] + ' 和另外 ' + (names.length - 2) + ' 位'
+        : names[0] + ', ' + names[1] + ' & ' + (names.length - 2) + ' more';
+    }
   }
 }
 

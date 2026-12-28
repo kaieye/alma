@@ -10,7 +10,7 @@ export struct PastChatsView {
   currentId: string = '';
   dark: boolean = false;
   zh: boolean = false;
-  onOpen: (id: string) => void = () => {};
+  onOpen: (chat: BotPastChat) => void = () => {};
 
   @State private chats: BotPastChat[] = [];
   @State private loading: boolean = true;
@@ -45,7 +45,7 @@ export struct PastChatsView {
               Button(chat.displayTitle(this.bot, this.zh ? '新对话' : 'New Chat'))
                 .width('100%').height(48).fontSize(Tokens.textBody).fontColor(this.ink())
                 .backgroundColor(Color.Transparent).align(Alignment.Start)
-                .onClick(() => { this.onOpen(chat.id); })
+                .onClick(() => { this.onOpen(chat); })
             }
           }, (chat: BotPastChat) => chat.id)
         }.width('100%').layoutWeight(1)

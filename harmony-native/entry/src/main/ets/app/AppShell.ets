@@ -446,7 +446,7 @@ export struct AppShell {
           themeMode: this.themeMode,
           connected: this.connState === 'online',
           models: this.models,
-          onOpenThreadId: (id: string) => this.openThreadId(id),
+          onOpenThreadId: (id: string, title?: string) => this.openThreadId(id, title),
           onClose: () => { this.showPersonal = false; }
         })
       } else if (this.showAgents) {
@@ -2396,13 +2396,16 @@ export struct AppShell {
   }
 
   /** Opens a host thread from the Personal page through the existing ChatView. */
-  private openThreadId(id: string): void {
+  private openThreadId(id: string, title?: string): void {
     if (id.length === 0) {
       return;
     }
-    const thread = new ThreadSummary();
-    thread.id = id;
-    thread.title = 'Chat';
+    const found = this.findThread(id);
+    const thread = found ?? new ThreadSummary();
+    if (found === undefined) {
+      thread.id = id;
+      thread.title = title?.trim() || 'Chat';
+    }
     this.returnToPersonal = true;
     this.openThread = thread;
     this.showPersonal = false;
