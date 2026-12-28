@@ -50,6 +50,7 @@ export struct WorkspaceTerminalView {
   workspaceId: string = '';
   /** The chat these PTYs belong to (`GET /api/terminal/sessions?threadId=`). */
   threadId: string = '';
+  cwd: string = '';
   /** The paired transport, supplied by the shell (a plain property: `@Prop`
    *  deep-copies class instances and loses their methods). */
   transport: HostTransport | undefined = undefined;
@@ -245,7 +246,7 @@ export struct WorkspaceTerminalView {
     }
     const request = ++this.openRequest;
     const name = `Terminal ${this.sessions.length + 1}`;
-    const id = await client.create(this.workspaceId, this.threadId, name);
+    const id = await client.create(this.workspaceId, this.threadId, name, this.cwd);
     if (request !== this.openRequest) {
       return;
     }
@@ -292,7 +293,7 @@ export struct WorkspaceTerminalView {
    */
   onTerminalNotice(): void {
     const notice = this.notice;
-    if (notice.seq === 0) {
+    if (notice.seq === 0 || notice.threadId !== this.threadId) {
       return;
     }
     if (notice.type === 'terminal_created') {

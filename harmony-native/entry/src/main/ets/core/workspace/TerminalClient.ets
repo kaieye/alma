@@ -118,11 +118,14 @@ export class TerminalClient {
 
   /** `POST /api/terminal/create` — returns the new session's id, or
    *  undefined when the computer refused. */
-  async create(workspaceId: string, threadId: string, name: string): Promise<string | undefined> {
+  async create(workspaceId: string, threadId: string, name: string, cwd: string = ''): Promise<string | undefined> {
     const fields: Record<string, Object> = {};
     fields['workspaceId'] = workspaceId;
     fields['threadId'] = threadId;
     fields['name'] = name;
+    if (cwd.length > 0) {
+      fields['cwd'] = cwd;
+    }
     const raw = await this.request('POST', '/api/terminal/create', fields);
     const id = raw !== undefined ? Wire.str(raw, 'sessionId') : undefined;
     return id !== undefined && id.length > 0 ? id : undefined;
@@ -473,26 +476,28 @@ export class TerminalNotice {
   /** 'terminal_created' or 'terminal_closed'. */
   readonly type: string;
   readonly sessionId: string;
+  readonly threadId: string;
   /** Rising so a second notice of the same kind still reaches the tab. */
   readonly seq: number;
 
-  constructor(type: string, sessionId: string, seq: number) {
+  constructor(type: string, sessionId: string, seq: number, threadId: string = '') {
     this.type = type;
     this.sessionId = sessionId;
     this.seq = seq;
+    this.threadId = threadId;
   }
 
   static none(): TerminalNotice {
     return new TerminalNotice('', '', 0);
   }
 
-  static fromEvent(event: Record<string, Object>, seq: number): TerminalNotice | undefined {
-    const type = Wire.str(event, 'type');
+  static fromEvent(event: Record<string, Object>, seq: number, eventType?: string): TerminalNotice | undefined {
+    const type = eventType ?? Wire.str(event, 'type');
     if (type !== 'terminal_created' && type !== 'terminal_closed') {
       return undefined;
     }
     const sessionId = Wire.str(event, 'sessionId') ?? '';
-    return new TerminalNotice(type, sessionId, seq);
+    return new TerminalNotice(type, sessionId, seq, Wire.str(event, 'threadId') ?? '');
   }
 }
 

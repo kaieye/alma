@@ -520,6 +520,22 @@ healthy ≥5s session.
         11 local cases (`entry/src/test/herdr/TerminalScreenTest.ets`); the
         Terminal button is in the agent chat header (shown on the emulator
         with the live pane)
+  - [~] Agent Dock (`Apps` in an agent chat) has Files, Git, and Terminal.
+        Files reads one directory at a time from the pane's own folder and
+        uses the shared file preview. Git resolves the repository from the
+        pane's working directory, shows status, diffs and recent commits,
+        and supports stage, unstage, their all-file operations, discard with
+        confirmation, commit, commit message generation, fetch, pull and
+        push. Terminal uses the pane's own session key and starts in its
+        working directory. The emulator verified file navigation and preview,
+        Git diff, stage/unstage, tracked discard, commit, upstream setup,
+        remote selection, fetch/pull, and Terminal open/close against a real
+        Mac over its encrypted relay. The Git verification used temporary
+        local checkouts and bare remotes. The installed Mac backend could not
+        discard untracked files. The Go and Node handlers in this checkout
+        now cover that operation with exact-path regression tests.
+        Dock Changes and Outputs, file quoting, and real-host commit-message
+        generation still need implementation or verification.
   - [ ] Remaining: terminal colours, tabs/workspace management
         (new/close/rename), later/archive/groups/mutes, search,
         the rail, recaps, PRs/landed and attachments (the subagent-task list
@@ -775,8 +791,7 @@ healthy ≥5s session.
 - [x] The workspace watcher refreshes the file tree and open previews.
       The emulator verified a live text update, an added file appearing,
       and System Back from a file to its directory and then to the root.
-- [ ] Remaining: rendered document previews, file export actions, and Git
-      operations in the Agent Dock.
+- [ ] Remaining: rendered document previews and file export actions.
 
 ### System entries (plan §13) — partial
 

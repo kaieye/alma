@@ -6,6 +6,10 @@ import {
   DiscoveredAgent
 } from '../../core/networking/AlmaApi';
 import { HerdrClient, HerdrEvent } from '../../core/networking/HerdrClient';
+import { HostTransport } from '../../core/networking/HostTransport';
+import { WorkspaceClient } from '../../core/networking/WorkspaceClient';
+import { ThreadHomeBack } from '../../core/threads/ThreadHome';
+import { TerminalNotice } from '../../core/workspace/TerminalClient';
 import { Dependencies } from '../../app/Dependencies';
 import {
   AgentSort,
@@ -58,6 +62,12 @@ export struct AgentsView {
   onResumeTask: ((id: string) => Promise<boolean>) | undefined = undefined;
   /** The herdr client, supplied by the shell once the host is connected. */
   herdr: HerdrClient | undefined = undefined;
+  workspaceClient: WorkspaceClient | undefined = undefined;
+  transport: HostTransport | undefined = undefined;
+  agentBack: ThreadHomeBack | undefined = undefined;
+  @Prop terminalNotice: TerminalNotice = TerminalNotice.none();
+  @Prop showGit: boolean = true;
+  @Prop showTerminal: boolean = true;
   /** Boards REST client for the connected host. */
   boardsClient: BoardsClient | undefined = undefined;
   leadClient: LeadClient | undefined = undefined;
@@ -155,7 +165,8 @@ export struct AgentsView {
 
   build() {
     Column() {
-      if (!this.showBoards && !this.showLead && !this.showLegion) {
+      if (!this.showBoards && !this.showLead && !this.showLegion &&
+        (this.openPane.length === 0 || this.herdrClient() === undefined)) {
         this.header()
       }
       if (this.showLead) {
@@ -181,6 +192,13 @@ export struct AgentsView {
         AgentChatView({
           paneID: this.openPane,
           herdr: this.herdrClient(),
+          workspaceClient: this.workspaceClient,
+          transport: this.transport,
+          terminalNotice: this.terminalNotice,
+          agentBack: this.agentBack,
+          showDockGit: this.showGit,
+          showDockTerminal: this.showTerminal,
+          themeMode: this.themeMode,
           onBack: () => {
             this.openPane = '';
           }

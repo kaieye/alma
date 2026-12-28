@@ -250,7 +250,8 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   Recently Deleted, and the host switcher
 - herdr: the Agents home (Needs You / Pinned / Working / Settled, By
   Workspace), live pane chat and terminal (plain-text screen, send text/keys),
-  and Boards (kanban with lanes, cards, auto-run)
+  the agent Dock's Files, Git and Terminal, and Boards (kanban with lanes,
+  cards, auto-run)
 - Personal (companion, Today, routine history, reasoning effort and run-now
   controls, Bots & Rooms), Lead and Legion
 - Settings: the categorized root and its sub-pages (Providers, Skills,
@@ -265,7 +266,7 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   `/ws/terminal/<id>` with a VT emulator, line input and a key bar. Screen
   shows the paired computer and forwards touch and keyboard input over
   `/ws/screen`
-- 420 local cases green on the host previewer (`hvigorw test`), plus the
+- 422 local cases green on the host previewer (`hvigorw test`), plus the
   `RelayCrypto` cases that need a device
 
 What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):

@@ -5,6 +5,7 @@ import { Utf8 } from '../markdown/Utf8';
 import { WorkspaceFileTree, WorkspaceFileContent, WorkspaceFilePath } from '../workspace/WorkspaceFiles';
 import { WorkspaceChangeGroup } from '../workspace/WorkspaceFileChanges';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
+import { Workspace } from './AlmaApi';
 
 export class WorkspaceRequestError extends Error {
   readonly status: number;
@@ -18,9 +19,26 @@ export class WorkspaceRequestError extends Error {
 /** One changed path in a workspace (`GET /api/workspaces/:id/git/status`). */
 export class GitChange {
   path: string = '';
-  /** `status` on the wire: M, A, D, R, ? … */
+  /** New hosts send descriptive status names. Older hosts send porcelain letters. */
   status: string = '';
   staged: boolean = false;
+
+  letter(): string {
+    switch (this.status) {
+      case 'modified': return 'M';
+      case 'added': return 'A';
+      case 'deleted': return 'D';
+      case 'renamed': return 'R';
+      case 'copied': return 'C';
+      case 'untracked': return '?';
+      case 'conflicted': return 'U';
+      default: return this.status || '?';
+    }
+  }
+
+  isUntracked(): boolean {
+    return this.status === 'untracked' || this.status === '?' || this.status === '??';
+  }
 
   static from(raw: Record<string, Object> | undefined, staged: boolean): GitChange | undefined {
     if (raw === undefined) {
@@ -36,6 +54,39 @@ export class GitChange {
     change.staged = staged;
     return change;
   }
+}
+
+export class WorkspaceCommit {
+  hash: string = '';
+  shortHash: string = '';
+  subject: string = '';
+  date: string = '';
+
+  static from(raw: Record<string, Object>): WorkspaceCommit | undefined {
+    const hash = Wire.str(raw, 'hash');
+    if (!hash) {
+      return undefined;
+    }
+    const commit = new WorkspaceCommit();
+    commit.hash = hash;
+    commit.shortHash = Wire.str(raw, 'shortHash') || hash.substring(0, 7);
+    commit.subject = (Wire.str(raw, 'message') ?? '').split('\n')[0];
+    commit.date = Wire.str(raw, 'date') ?? '';
+    return commit;
+  }
+}
+
+export enum WorkspaceGitAction {
+  Stage = 'stage',
+  Unstage = 'unstage',
+  StageAll = 'stage-all',
+  UnstageAll = 'unstage-all',
+  Discard = 'discard',
+  Commit = 'commit',
+  GenerateMessage = 'generate-commit-message',
+  Push = 'push',
+  Pull = 'pull',
+  Fetch = 'fetch'
 }
 
 /** A workspace's git state, as Android's `GitStatus`. */
@@ -109,20 +160,19 @@ export class WorkspaceClient {
     return headers;
   }
 
-  private async getText(path: string): Promise<string | undefined> {
-    const response: TunnelHttpResponse = await this.transport.fetch('GET', path, this.headers());
-    if (response.status < 200 || response.status > 299) {
-      return undefined;
-    }
-    return Utf8.decode(response.body);
-  }
-
   private static query(params: string[]): string {
     return params.length > 0 ? `?${params.join('&')}` : '';
   }
 
-  private async getFileResource(path: string, accept: string): Promise<Uint8Array> {
-    const response = await this.transport.fetch('GET', path, this.headers(accept));
+  private async request(path: string, accept: string = 'application/json',
+    payload?: Record<string, Object>): Promise<Uint8Array> {
+    const headers = this.headers(accept);
+    if (payload !== undefined) {
+      headers.set('content-type', 'application/json');
+    }
+    const response: TunnelHttpResponse = payload === undefined
+      ? await this.transport.fetch('GET', path, headers)
+      : await this.transport.fetch('POST', path, headers, Utf8.encode(JSON.stringify(payload)));
     if (response.status < 200 || response.status > 299) {
       if (response.status === 0) {
         throw new WorkspaceRequestError(0, 'Could not reach your computer.');
@@ -136,8 +186,7 @@ export class WorkspaceClient {
 
   async files(workspaceId: string, showHidden: boolean, refresh: boolean = false): Promise<WorkspaceFileTree> {
     const query = `?showHiddenFiles=${showHidden}${refresh ? '&refresh=true' : ''}`;
-    const bytes = await this.getFileResource(`/api/workspaces/${encodeURIComponent(workspaceId)}/files${query}`,
-      'application/json');
+    const bytes = await this.request(`/api/workspaces/${encodeURIComponent(workspaceId)}/files${query}`);
     const tree = WorkspaceFileTree.from(Wire.parseObject(Utf8.decode(bytes)));
     if (tree === undefined) {
       throw new Error('The computer returned an invalid file list.');
@@ -154,8 +203,7 @@ export class WorkspaceClient {
   }
 
   async fileContent(workspaceId: string, path: string): Promise<WorkspaceFileContent> {
-    const bytes = await this.getFileResource(`${this.fileRoute(workspaceId, path, 'files')}?maxBytes=400000`,
-      'application/json');
+    const bytes = await this.request(`${this.fileRoute(workspaceId, path, 'files')}?maxBytes=400000`);
     const preview = WorkspaceFileContent.from(Wire.parseObject(Utf8.decode(bytes)));
     if (preview === undefined) {
       throw new Error('The computer returned an invalid file preview.');
@@ -164,11 +212,11 @@ export class WorkspaceClient {
   }
 
   fileBytes(workspaceId: string, path: string): Promise<Uint8Array> {
-    return this.getFileResource(this.fileRoute(workspaceId, path, 'files-binary'), 'application/octet-stream');
+    return this.request(this.fileRoute(workspaceId, path, 'files-binary'), 'application/octet-stream');
   }
 
   async threadChanges(threadId: string): Promise<WorkspaceChangeGroup[]> {
-    const bytes = await this.getFileResource(`/api/threads/${encodeURIComponent(threadId)}/file-writes`, 'application/json');
+    const bytes = await this.request(`/api/threads/${encodeURIComponent(threadId)}/file-writes`);
     const payload = Wire.parseObject(Utf8.decode(bytes));
     if (payload === undefined || !Array.isArray(payload['fileWrites'])) {
       throw new Error('The computer returned an invalid file change history.');
@@ -198,11 +246,11 @@ export class WorkspaceClient {
 
   /** `GET /api/workspaces/:id/git/status` — the project's git state. */
   async gitStatus(workspaceId: string): Promise<GitStatus> {
-    const text = await this.getText(`/api/workspaces/${encodeURIComponent(workspaceId)}/git/status`);
-    if (text === undefined) {
-      return new GitStatus();
+    const raw = Wire.parseObject(Utf8.decode(await this.request(this.gitRoute(workspaceId, 'status'))));
+    if (raw === undefined || Wire.bool(raw, 'isGitRepo') === undefined) {
+      throw new Error('The computer returned invalid Git status.');
     }
-    return GitStatus.from(Wire.parseObject(text));
+    return GitStatus.from(raw);
   }
 
   /** `GET /api/workspaces/:id/git/diff` — one path's diff (unified text). */
@@ -211,14 +259,66 @@ export class WorkspaceClient {
       `path=${encodeURIComponent(path)}`,
       `staged=${staged ? 'true' : 'false'}`
     ]);
-    const text = await this.getText(`/api/workspaces/${encodeURIComponent(workspaceId)}/git/diff${query}`);
-    if (text === undefined) {
-      return '';
-    }
+    const text = Utf8.decode(await this.request(this.gitRoute(workspaceId, 'diff') + query));
     const parsed = Wire.parseObject(text);
     if (parsed === undefined) {
       return text;
     }
     return Wire.str(parsed, 'diff') ?? '';
+  }
+
+  async resolveWorkspace(folder: string): Promise<Workspace> {
+    const body: Record<string, Object> = {};
+    body['path'] = folder;
+    const raw = Wire.parseObject(Utf8.decode(await this.request('/api/workspaces/resolve-path', 'application/json', body)));
+    if (raw === undefined || !Wire.str(raw, 'id')) {
+      throw new Error('The computer returned an invalid workspace.');
+    }
+    const workspace = new Workspace();
+    workspace.id = Wire.str(raw, 'id') ?? '';
+    workspace.path = Wire.str(raw, 'path') ?? folder;
+    workspace.name = Wire.str(raw, 'name') ?? '';
+    return workspace;
+  }
+
+  async gitLog(workspaceId: string): Promise<WorkspaceCommit[]> {
+    const raw = Wire.parseObject(Utf8.decode(await this.request(this.gitRoute(workspaceId, 'log') + '?limit=10')));
+    if (raw === undefined || !Array.isArray(raw['commits'])) {
+      throw new Error('The computer returned an invalid commit log.');
+    }
+    const commits: WorkspaceCommit[] = [];
+    for (const row of Wire.list(raw, 'commits')) {
+      const commit = WorkspaceCommit.from(row);
+      if (commit !== undefined) {
+        commits.push(commit);
+      }
+    }
+    return commits;
+  }
+
+  async gitRemotes(workspaceId: string): Promise<string[]> {
+    const raw = Wire.parseObject(Utf8.decode(await this.request(this.gitRoute(workspaceId, 'remotes'))));
+    if (raw === undefined || !Array.isArray(raw['remotes'])) {
+      throw new Error('The computer returned an invalid Git remote list.');
+    }
+    return Wire.list(raw, 'remotes').map((row: Record<string, Object>) => Wire.str(row, 'name') ?? '')
+      .filter((name: string) => name.length > 0);
+  }
+
+  async gitAction(workspaceId: string, action: WorkspaceGitAction,
+    body: Record<string, Object> = {}): Promise<string> {
+    const bytes = await this.request(this.gitRoute(workspaceId, action), 'application/json', body);
+    const result = Wire.parseObject(Utf8.decode(bytes));
+    if (result === undefined) {
+      throw new Error('The computer returned an invalid Git response. Refresh and check the result.');
+    }
+    if (Wire.bool(result, 'success') === false) {
+      throw new Error(Wire.str(result, 'error') || 'Git could not complete the operation.');
+    }
+    return Wire.str(result, 'message') ?? '';
+  }
+
+  private gitRoute(workspaceId: string, route: string): string {
+    return `/api/workspaces/${encodeURIComponent(workspaceId)}/git/${route}`;
   }
 }

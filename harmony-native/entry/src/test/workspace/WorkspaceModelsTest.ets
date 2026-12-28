@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { GitStatus, WorkspaceClient, WorkspaceRequestError } from '../../main/ets/core/networking/WorkspaceClient';
+import { GitStatus, WorkspaceClient, WorkspaceGitAction, WorkspaceRequestError } from '../../main/ets/core/networking/WorkspaceClient';
 import { HostTransport, SocketLike } from '../../main/ets/core/networking/HostTransport';
 import { TunnelHttpResponse } from '../../main/ets/core/relay/RelayClient';
 import { Wire } from '../../main/ets/core/herdr/HerdrModels';
@@ -9,6 +9,8 @@ import { FileLineDiff } from '../../main/ets/core/workspace/WorkspaceFileChanges
 
 class WorkspaceTestTransport implements HostTransport {
   path: string = '';
+  method: string = '';
+  body: string = '';
   response: TunnelHttpResponse = new TunnelHttpResponse();
 
   getState(): string { return 'ready'; }
@@ -18,6 +20,8 @@ class WorkspaceTestTransport implements HostTransport {
 
   fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse> {
     this.path = path;
+    this.method = method;
+    this.body = body === undefined ? '' : Utf8.decode(body);
     return Promise.resolve(this.response);
   }
 
@@ -27,6 +31,46 @@ class WorkspaceTestTransport implements HostTransport {
 }
 
 export default function workspaceModelsTest() {
+  describe('Agent Dock Git', () => {
+    it('resolves the pane folder and preserves file and upstream arguments', 0, async () => {
+      const transport = new WorkspaceTestTransport();
+      const client = new WorkspaceClient(transport);
+      transport.response.status = 200;
+      transport.response.body = Utf8.encode('{"id":"repo #1","path":"/test/repo"}');
+      const workspace = await client.resolveWorkspace('/test/repo/pane');
+      expect(workspace.path).assertEqual('/test/repo');
+      expect(transport.path).assertEqual('/api/workspaces/resolve-path');
+      expect(transport.body).assertEqual('{"path":"/test/repo/pane"}');
+      transport.response.body = Utf8.encode('{"success":true}');
+      const stage: Record<string, Object> = {};
+      stage['paths'] = ['docs/a #.txt'];
+      await client.gitAction(workspace.id, WorkspaceGitAction.Stage, stage);
+      expect(transport.path).assertEqual('/api/workspaces/repo%20%231/git/stage');
+      expect(transport.method).assertEqual('POST');
+      expect(transport.body).assertEqual('{"paths":["docs/a #.txt"]}');
+      const push: Record<string, Object> = {};
+      push['branch'] = 'feature/a';
+      push['remote'] = 'origin';
+      push['setUpstream'] = true;
+      await client.gitAction(workspace.id, WorkspaceGitAction.Push, push);
+      expect(transport.body).assertEqual('{"branch":"feature/a","remote":"origin","setUpstream":true}');
+    });
+
+    it('does not treat host operation failures as success', 0, async () => {
+      const transport = new WorkspaceTestTransport();
+      const client = new WorkspaceClient(transport);
+      transport.response.status = 200;
+      transport.response.body = Utf8.encode('{"success":false,"error":"Nothing is staged"}');
+      let message = '';
+      try {
+        await client.gitAction('repo', WorkspaceGitAction.Commit);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).assertEqual('Nothing is staged');
+    });
+  });
+
   describe('Thread file changes', () => {
     it('keeps edits and rewrites of one path in order and groups only this thread', 0, async () => {
       const transport = new WorkspaceTestTransport();

@@ -1,4 +1,8 @@
 import { HerdrClient, HerdrEvent } from '../../core/networking/HerdrClient';
+import { HostTransport } from '../../core/networking/HostTransport';
+import { WorkspaceClient } from '../../core/networking/WorkspaceClient';
+import { ThreadHomeBack } from '../../core/threads/ThreadHome';
+import { TerminalNotice } from '../../core/workspace/TerminalClient';
 import {
   AgentChatItem,
   AgentChatKind,
@@ -11,6 +15,7 @@ import {
 import { BoardContextFold } from '../../core/herdr/HerdrModel';
 import { ChatFollow, ChatLoad, PaneChatFeed } from '../../core/herdr/PaneFeeds';
 import { TerminalPaneView } from './TerminalPaneView';
+import { AgentDockView } from './AgentDockView';
 import { Palette, Tokens } from '../../design/Tokens';
 
 const CHAT_READ_ERROR = 'Could not load the chat.';
@@ -30,6 +35,13 @@ export struct AgentChatView {
   /** The pane being shown; a change reloads the messages. */
   @Prop @Watch('onPaneChanged') paneID: string = '';
   herdr: HerdrClient | undefined = undefined;
+  workspaceClient: WorkspaceClient | undefined = undefined;
+  transport: HostTransport | undefined = undefined;
+  agentBack: ThreadHomeBack | undefined = undefined;
+  @Prop terminalNotice: TerminalNotice = TerminalNotice.none();
+  @Prop showDockGit: boolean = true;
+  @Prop showDockTerminal: boolean = true;
+  @Prop themeMode: string = 'system';
   onBack: (() => void) | undefined = undefined;
 
   @State private rows: AgentChatRow[] = [];
@@ -45,6 +57,9 @@ export struct AgentChatView {
   @State private unavailable: string = '';
   /** Whether the pane's terminal screen is shown instead of its chat. */
   @State private showTerminal: boolean = false;
+  @State private cwd: string = '';
+  @State private dockTab: string = '';
+  private dockBack: ThreadHomeBack = new ThreadHomeBack();
   private feed: PaneChatFeed = new PaneChatFeed();
   private renderedItems: AgentChatItem[] | undefined = undefined;
   private rowByID: Map<string, AgentChatRow> = new Map<string, AgentChatRow>();
@@ -65,6 +80,9 @@ export struct AgentChatView {
 
   aboutToAppear(): void {
     this.active = true;
+    if (this.agentBack !== undefined) {
+      this.agentBack.handle = () => this.agentGoBack();
+    }
     const client = this.herdr;
     if (client !== undefined && !client.isClosed()) {
       this.unsubscribeSnapshot = client.onSnapshot((snap: HerdrSnapshot) => this.onSnapshot(snap));
@@ -78,7 +96,20 @@ export struct AgentChatView {
   }
 
   aboutToDisappear(): void {
+    if (this.agentBack !== undefined) {
+      this.agentBack.handle = undefined;
+    }
     this.detach();
+  }
+
+  private agentGoBack(): boolean {
+    if (this.dockTab.length === 0) {
+      return false;
+    }
+    if (this.dockBack.handle?.() !== true) {
+      this.dockTab = '';
+    }
+    return true;
   }
 
   private detach(): void {
@@ -97,6 +128,8 @@ export struct AgentChatView {
     }
     this.epoch += 1;
     this.pauseChat();
+    this.dockTab = '';
+    this.cwd = '';
     this.feed = new PaneChatFeed();
     this.publishChat();
     this.observedSession = '';
@@ -140,7 +173,13 @@ export struct AgentChatView {
   private onSnapshot(snap: HerdrSnapshot): void {
     const pane = snap.pane(this.paneID);
     if (pane === undefined) {
+      this.dockTab = '';
+      this.cwd = '';
       return;
+    }
+    if (pane.cwd !== this.cwd) {
+      this.dockTab = '';
+      this.cwd = pane.cwd;
     }
     this.title = snap.name(pane);
     const changed = this.status !== pane.agentStatus;
@@ -339,6 +378,31 @@ export struct AgentChatView {
 
   build() {
     Column() {
+      if (this.dockTab.length > 0) {
+        AgentDockView({
+          paneId: this.paneID,
+          cwd: this.cwd,
+          initialTab: this.dockTab,
+          herdr: this.herdr,
+          client: this.workspaceClient,
+          transport: this.transport,
+          showGit: this.showDockGit,
+          showTerminal: this.showDockTerminal,
+          themeMode: this.themeMode,
+          notice: this.terminalNotice,
+          dark: this.dark(),
+          back: this.dockBack,
+          onClose: () => { this.dockTab = ''; }
+        })
+      } else {
+        this.chatPage()
+      }
+    }.width('100%').height('100%')
+  }
+
+  @Builder
+  private chatPage() {
+    Column() {
       this.header()
       if (this.showTerminal) {
         TerminalPaneView({ paneID: this.paneID, herdr: this.herdr })
@@ -437,6 +501,10 @@ export struct AgentChatView {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
+      if (this.cwd.length > 0) {
+        Button('Apps').fontSize(Tokens.textCaption).height(30).fontColor(this.secondary())
+          .backgroundColor(Color.Transparent).bindMenu(this.dockApps)
+      }
       Button(this.showTerminal ? 'Chat' : 'Terminal')
         .fontSize(Tokens.textCaption)
         .height(30)
@@ -466,6 +534,19 @@ export struct AgentChatView {
     }
     .width('100%')
     .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+  }
+
+  @Builder
+  private dockApps() {
+    Menu() {
+      MenuItem({ content: 'Files' }).onClick(() => { this.dockTab = 'files'; })
+      if (this.showDockGit && this.workspaceClient !== undefined) {
+        MenuItem({ content: 'Git' }).onClick(() => { this.dockTab = 'git'; })
+      }
+      if (this.showDockTerminal && this.transport !== undefined && this.workspaceClient !== undefined) {
+        MenuItem({ content: 'Terminal' }).onClick(() => { this.dockTab = 'terminal'; })
+      }
+    }
   }
 
   private statusLabel(): string {
@@ -593,6 +674,9 @@ export struct AgentChatView {
   }
 
   private dark(): boolean {
+    if (this.themeMode === 'dark' || this.themeMode === 'light') {
+      return this.themeMode === 'dark';
+    }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       return false;

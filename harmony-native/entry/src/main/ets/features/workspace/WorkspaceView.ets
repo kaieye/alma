@@ -290,8 +290,10 @@ export struct WorkspaceView {
           this.status = status;
         }
       })
-      .catch(() => {
-        Logger.warn('could not read the git status');
+      .catch((error: Error) => {
+        if (request === this.statusRequest) {
+          this.error = error.message || 'Could not read Git status.';
+        }
       });
   }
 
@@ -335,10 +337,11 @@ export struct WorkspaceView {
     Column({ space: 6 }) {
       if (this.filePath.length > 0) {
         WorkspaceFilePreview({
-          workspaceId: this.workspaceId,
           path: this.filePath,
           revision: this.previewRevision,
-          client: this.client,
+          readText: this.client === undefined ? undefined : (path: string) => this.client!.fileContent(this.workspaceId, path),
+          readBytes: this.client === undefined ? undefined : (path: string) => this.client!.fileBytes(this.workspaceId, path),
+          startPreview: this.client === undefined ? undefined : (path: string) => this.client!.startStaticPreview(this.workspaceId, path),
           onOpenBrowser: this.featureShown(Feature.Browser.id) ? (address: string) => {
             this.browserAddress = address;
             this.filePath = '';
@@ -774,7 +777,7 @@ export struct WorkspaceView {
         ForEach(this.status.changes(), (change: GitChange) => {
           ListItem() {
             Row({ space: 8 }) {
-              Text(change.status.length > 0 ? change.status : '?')
+              Text(change.letter())
                 .fontSize(Tokens.textCaption)
                 .fontFamily('monospace')
                 .fontColor(change.staged ? this.fg() : this.secondary())

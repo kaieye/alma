@@ -64,6 +64,7 @@ export struct AppShell {
   back: ThreadHomeBack = new ThreadHomeBack();
   private settingsBack: ThreadHomeBack = new ThreadHomeBack();
   private workspaceBack: ThreadHomeBack = new ThreadHomeBack();
+  private agentBack: ThreadHomeBack = new ThreadHomeBack();
   @State private pairing: Pairing | undefined = undefined;
   @State private presence: HostPresence = HostPresence.Unknown;
   @State private probing: boolean = false;
@@ -464,6 +465,12 @@ export struct AppShell {
               loadTask: (id: string) => this.loadAgentTask(id),
               onResumeTask: (id: string) => this.resumeAgentTask(id),
               herdr: Dependencies.shared().getHerdr(),
+              workspaceClient: this.workspaceClient,
+              transport: Dependencies.shared().getTransport(),
+              terminalNotice: this.terminalNotice,
+              agentBack: this.agentBack,
+              showGit: Feature.shows(this.settings.hiddenFeatures, Feature.Git.id),
+              showTerminal: Feature.shows(this.settings.hiddenFeatures, Feature.Terminal.id),
               boardsClient: this.boardsClient,
               leadClient: this.leadClient,
               legionClient: this.legionClient,
@@ -832,8 +839,9 @@ export struct AppShell {
       return this.settingsBack.handle?.() ?? false;
     } else if (this.openThread !== undefined) {
       this.closeChat();
-    } else if (this.showAgents || this.showPersonal) {
-      // These pages own their nested navigation.
+    } else if (this.showAgents) {
+      return this.agentBack.handle?.() ?? false;
+    } else if (this.showPersonal) {
       return false;
     } else if (this.showArchived || this.personalIsRoot()) {
       this.backFromList();
@@ -1377,8 +1385,9 @@ export struct AppShell {
       if (event.type === 'terminal_created' || event.type === 'terminal_closed') {
         // The workspace panel's Terminal tab follows this chat's shells; iOS
         // routes the same events through WorkspaceModel.handleTerminalEvent.
-        const notice = TerminalNotice.fromEvent(event.raw, this.terminalNotice.seq + 1);
-        if (notice !== undefined && threadId !== undefined && threadId === this.openThread?.id) {
+        const notice = TerminalNotice.fromEvent(event.raw, this.terminalNotice.seq + 1, event.type);
+        if (notice !== undefined && (notice.threadId === this.openThread?.id ||
+          (this.showAgents && notice.threadId.startsWith('hd:local:')))) {
           this.terminalNotice = notice;
         }
         return;

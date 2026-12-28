@@ -18,6 +18,7 @@ import {
 } from '../herdr/HerdrModels';
 import { FeedKind, HerdrFeed } from '../herdr/HerdrModel';
 import { DeviceIdentity } from '../../features/pairing/DeviceIdentity';
+import { WorkspaceFileContent, WorkspaceFileNode, WorkspaceFilePath, WorkspaceFileTree } from '../workspace/WorkspaceFiles';
 
 /**
  * The herdr routes on the host: `/api/herdr/*` over `HostTransport` (both the
@@ -441,6 +442,58 @@ export class HerdrClient {
       return new HerdrChatTurns();
     }
     return HerdrChatTurns.from(raw);
+  }
+
+  async files(paneID: string, directory: string, showHidden: boolean): Promise<WorkspaceFileNode[]> {
+    if (directory.length > 0 && WorkspaceFilePath.encode(directory) === undefined) {
+      throw new Error('Invalid folder path.');
+    }
+    const response = await this.paneFileResource(paneID, '/api/herdr/files',
+      `&dir=${encodeURIComponent(directory)}&showHiddenFiles=${showHidden}`);
+    const raw = Wire.parseObject(HerdrClient.textOf(response));
+    if (raw === undefined || !Array.isArray(raw['files'])) {
+      throw new Error('The computer returned an invalid file list.');
+    }
+    // Hosts that predate the dir query return one recursive tree at its root.
+    if (Wire.str(raw, 'dir') === undefined) {
+      return WorkspaceFileTree.from(raw)?.childrenAt(directory) ?? [];
+    }
+    return WorkspaceFileNode.list(raw, 'files', directory);
+  }
+
+  async fileContent(paneID: string, path: string): Promise<WorkspaceFileContent> {
+    this.checkFilePath(path);
+    const response = await this.paneFileResource(paneID, '/api/herdr/files/content',
+      `&path=${encodeURIComponent(path)}&maxBytes=400000`);
+    const file = WorkspaceFileContent.from(Wire.parseObject(HerdrClient.textOf(response)));
+    if (file === undefined) {
+      throw new Error('The computer returned an invalid file preview.');
+    }
+    return file;
+  }
+
+  async fileBytes(paneID: string, path: string): Promise<Uint8Array> {
+    this.checkFilePath(path);
+    return (await this.paneFileResource(paneID, '/api/herdr/files/binary', `&path=${encodeURIComponent(path)}`)).body;
+  }
+
+  private checkFilePath(path: string): void {
+    if (WorkspaceFilePath.encode(path) === undefined) {
+      throw new Error('Invalid file path.');
+    }
+  }
+
+  private async paneFileResource(paneID: string, endpoint: string, query: string): Promise<TunnelHttpResponse> {
+    const response = await this.request('GET', `${endpoint}?pane=${encodeURIComponent(paneID)}${query}`);
+    if (response.status < 200 || response.status > 299) {
+      const raw = Wire.parseObject(HerdrClient.textOf(response));
+      const error = raw === undefined ? '' : Wire.str(raw, 'error') ?? '';
+      if (response.status === 404 && (!error || error === 'Route not found')) {
+        throw new Error('Update Alma on your computer to browse an agent’s files.');
+      }
+      throw new Error(error || 'Could not read the agent’s files.');
+    }
+    return response;
   }
 
   /** `GET /api/herdr/workspaces` — workspaces and their chats (the web route,

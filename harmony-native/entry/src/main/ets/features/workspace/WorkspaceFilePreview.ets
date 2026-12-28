@@ -1,16 +1,16 @@
 import { image } from '@kit.ImageKit';
 import { pasteboard } from '@kit.BasicServicesKit';
-import { WorkspaceClient } from '../../core/networking/WorkspaceClient';
 import { WorkspaceFileContent, WorkspaceFilePath } from '../../core/workspace/WorkspaceFiles';
 import { Palette, Tokens } from '../../design/Tokens';
 
 /** A pushed file page from the project tree, matching the mobile Artifacts preview. */
 @Component
 export struct WorkspaceFilePreview {
-  workspaceId: string = '';
   path: string = '';
   @Prop @Watch('refresh') revision: number = 0;
-  client: WorkspaceClient | undefined = undefined;
+  readText: ((path: string) => Promise<WorkspaceFileContent>) | undefined = undefined;
+  readBytes: ((path: string) => Promise<Uint8Array>) | undefined = undefined;
+  startPreview: ((path: string) => Promise<string>) | undefined = undefined;
   onBack: (() => void) | undefined = undefined;
   onOpenBrowser: ((address: string) => void) | undefined = undefined;
 
@@ -53,8 +53,9 @@ export struct WorkspaceFilePreview {
   }
 
   private async load(quiet: boolean = false): Promise<void> {
-    const client = this.client;
-    if (client === undefined) {
+    const readText = this.readText;
+    const readBytes = this.readBytes;
+    if (readText === undefined || readBytes === undefined) {
       this.error = 'Not connected to your computer.';
       return;
     }
@@ -67,7 +68,7 @@ export struct WorkspaceFilePreview {
     this.error = '';
     try {
       if (kind === 'image') {
-        const bytes = await client.fileBytes(this.workspaceId, this.path);
+        const bytes = await readBytes(this.path);
         if (request !== this.request) {
           return;
         }
@@ -80,7 +81,7 @@ export struct WorkspaceFilePreview {
           await picture.release();
         }
       } else {
-        const preview = await client.fileContent(this.workspaceId, this.path);
+        const preview = await readText(this.path);
         if (request === this.request) {
           this.textPreview = preview.content.includes('\u0000') ? undefined : preview;
         }
@@ -121,14 +122,14 @@ export struct WorkspaceFilePreview {
   }
 
   private async openInBrowser(): Promise<void> {
-    const client = this.client;
-    if (client === undefined || this.openingBrowser) {
+    const start = this.startPreview;
+    if (start === undefined || this.openingBrowser) {
       return;
     }
     const request = ++this.browserRequest;
     this.openingBrowser = true;
     try {
-      const address = await client.startStaticPreview(this.workspaceId, this.path);
+      const address = await start(this.path);
       if (request === this.browserRequest) {
         this.onOpenBrowser?.(address);
       }
@@ -192,7 +193,7 @@ export struct WorkspaceFilePreview {
       .width('100%')
       .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm })
 
-      if (this.onOpenBrowser !== undefined && /\.html?$/i.test(this.path)) {
+      if (this.startPreview !== undefined && this.onOpenBrowser !== undefined && /\.html?$/i.test(this.path)) {
         Button('Open in Browser')
           .fontSize(Tokens.textCaption).height(36).fontColor(this.fg())
           .backgroundColor(Color.Transparent).enabled(!this.openingBrowser)
