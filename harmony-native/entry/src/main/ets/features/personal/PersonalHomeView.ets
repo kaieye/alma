@@ -1,10 +1,26 @@
 import { common } from '@kit.AbilityKit';
+import { fileIo, fileUri } from '@kit.CoreFileKit';
 import { i18n } from '@kit.LocalizationKit';
 import { BotsClient } from '../../core/networking/BotsClient';
 import { ModelInfo } from '../../core/networking/AlmaApi';
-import { BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalRoutine, PersonalToday, PersonalTodayRow, AvatarStyle } from '../../core/personal/PersonalModels';
+import {
+  BotRoom,
+  BotTemplate,
+  PersonalBot,
+  PersonalMemory,
+  PersonalOverview,
+  PersonalRoutine,
+  PersonalToday,
+  PersonalTodayRow,
+  PersonalTodayFile
+} from '../../core/personal/PersonalModels';
+import { WorkspaceFilePath } from '../../core/workspace/WorkspaceFiles';
 import { Palette, Tokens } from '../../design/Tokens';
 import { systemDark } from '../settings/SettingsTheme';
+import { BotAvatarView } from './BotAvatarView';
+import { BotDetailView } from './BotDetailView';
+import { MemoryView } from './MemoryView';
+import { PersonalRunsView } from './PersonalRunsView';
 import { RoutineDetailView } from './RoutineDetailView';
 
 /** Alma's personal home, with the companion chat, Today and Bots & Rooms. */
@@ -17,6 +33,7 @@ export struct PersonalHomeView {
   onClose: (() => void) | undefined = undefined;
 
   @State private page: string = 'home';
+  @State private returnPage: string = 'home';
   @State private bots: PersonalBot[] = [];
   @State private rooms: BotRoom[] = [];
   @State private templates: BotTemplate[] = [];
@@ -27,6 +44,7 @@ export struct PersonalHomeView {
   @State private routineError: string = '';
   @State private overview: PersonalOverview = new PersonalOverview();
   @State private today: PersonalToday = new PersonalToday();
+  @State private openBot: PersonalBot | undefined = undefined;
   @State private loading: boolean = true;
   @State private working: string = '';
   @State private error: string = '';
@@ -39,21 +57,48 @@ export struct PersonalHomeView {
 
   build() {
     Column() {
-      this.header()
-      if (this.loading) {
-        Column() {
-          LoadingProgress().width(30).height(30)
-          Text('Loading your personal home…').fontSize(Tokens.textBody).fontColor(this.secondary())
-        }
-        .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-      } else if (this.page === 'bots') {
-        this.directory()
-      } else if (this.page === 'today') {
-        this.todayPage()
-      } else if (this.page === 'routines') {
-        this.routinesPage()
+      if (this.page === 'bot' && this.openBot !== undefined) {
+        BotDetailView({
+          bot: this.openBot,
+          client: this.client,
+          models: this.models,
+          dark: this.dark(),
+          onBack: () => { this.closeBot(); },
+          onUpdated: (bot: PersonalBot) => { this.onBotUpdated(bot); },
+          onOpenThread: (id: string) => { this.openThread(id); }
+        })
+      } else if (this.page === 'memory') {
+        MemoryView({
+          client: this.client,
+          dark: this.dark(),
+          onClose: () => { this.page = this.returnPage; }
+        })
+      } else if (this.page === 'runs') {
+        PersonalRunsView({
+          client: this.client,
+          overview: this.overview,
+          dark: this.dark(),
+          onOpenThread: (id: string) => { this.openThread(id); },
+          onOverview: (overview: PersonalOverview) => { this.overview = overview; },
+          onClose: () => { this.page = this.returnPage; }
+        })
       } else {
-        this.homePage()
+        this.header()
+        if (this.loading) {
+          Column() {
+            LoadingProgress().width(30).height(30)
+            Text('Loading your personal home…').fontSize(Tokens.textBody).fontColor(this.secondary())
+          }
+          .width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+        } else if (this.page === 'bots') {
+          this.directory()
+        } else if (this.page === 'today') {
+          this.todayPage()
+        } else if (this.page === 'routines') {
+          this.routinesPage()
+        } else {
+          this.homePage()
+        }
       }
     }
     .width('100%')
@@ -87,6 +132,15 @@ export struct PersonalHomeView {
           : (this.page === 'bots' ? 'Bots & Rooms' : (this.page === 'today' ? 'Today' : 'Personal')))
           .fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.fg())
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.page !== 'bots' && this.page !== 'today') {
+          Button(this.zh ? '运行任务' : 'Runs')
+            .fontSize(Tokens.textCaption).height(32).borderRadius(9)
+            .fontColor(this.secondary()).backgroundColor(Color.Transparent)
+            .onClick(() => {
+              this.returnPage = this.page;
+              this.page = 'runs';
+            })
+        }
       }
       .width('100%')
       // The page switch: Today / Routines / Bots, as its own row under the
@@ -219,7 +273,7 @@ export struct PersonalHomeView {
   @Builder
   private memorySection() {
     Column({ space: Tokens.spaceSm }) {
-      Text('About you').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
+      this.sectionHeader('About you', 'See all', () => { this.openMemory(); })
       if (this.memories.length === 0) {
         Text('Alma’s saved memories will appear here.').fontSize(Tokens.textCaption).fontColor(this.secondary())
       } else {
@@ -400,6 +454,7 @@ export struct PersonalHomeView {
     }.width('100%')
   }
 
+  /** A bot's row; `detailed` (the directory) opens its page, the home summary opens its chat. */
   @Builder
   private botRow(bot: PersonalBot, detailed: boolean) {
     Row({ space: Tokens.spaceSm }) {
@@ -409,14 +464,31 @@ export struct PersonalHomeView {
         if (detailed && bot.description.length > 0) {
           Text(bot.description).fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(2)
         } else {
-          Text(bot.isDefault ? 'Personal companion' : 'Bot · opens its chat')
+          Text(bot.isDefault ? 'Personal companion' : `@${bot.slug} · Bot`)
             .fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(1)
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      Text('›').fontSize(22).fontColor(this.secondary())
+      if (detailed) {
+        Button(bot.enabled ? (this.zh ? '聊天' : 'Chat') : (this.zh ? '已停用' : 'Off'))
+          .fontSize(Tokens.textCaption).height(30).borderRadius(8)
+          .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
+          .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
+          .enabled(this.working.length === 0 && bot.enabled)
+          .onClick(() => { this.openBotChat(bot); })
+        Text('›').fontSize(22).fontColor(this.secondary())
+      } else {
+        Text('›').fontSize(22).fontColor(this.secondary())
+      }
     }
     .width('100%').padding({ top: Tokens.spaceSm, bottom: Tokens.spaceSm })
-    .onClick(() => { this.openBot(bot); })
+    .onClick(() => {
+      if (detailed) {
+        this.openBot = bot;
+        this.page = 'bot';
+      } else {
+        this.openBotChat(bot);
+      }
+    })
   }
 
   @Builder
@@ -436,15 +508,35 @@ export struct PersonalHomeView {
 
   @Builder
   private todayRow(row: PersonalTodayRow) {
-    Row({ space: Tokens.spaceSm }) {
-      Text(row.status === 'failed' ? '!' : (row.status === 'waiting' || row.status === 'pending' ? '◷' : '•'))
-        .fontSize(Tokens.textBody).fontColor(row.status === 'failed' ? '#c33a36' : this.secondary()).width(20).textAlign(TextAlign.Center)
-      Column({ space: 2 }) {
-        Text(row.title).fontSize(Tokens.textBody).fontColor(this.fg()).maxLines(1)
-        Text(row.summary.length > 0 ? row.summary : row.status)
-          .fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(2)
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      Text('›').fontSize(20).fontColor(this.secondary())
+    Column({ space: 4 }) {
+      Row({ space: Tokens.spaceSm }) {
+        Text(row.status === 'failed' ? '!' : (row.status === 'waiting' || row.status === 'pending' ? '◷' : '•'))
+          .fontSize(Tokens.textBody).fontColor(row.status === 'failed' ? '#c33a36' : this.secondary()).width(20).textAlign(TextAlign.Center)
+        Column({ space: 2 }) {
+          Text(row.title).fontSize(Tokens.textBody).fontColor(this.fg()).maxLines(1)
+          Text(row.summary.length > 0 ? row.summary : row.status)
+            .fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(2)
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Text('›').fontSize(20).fontColor(this.secondary())
+      }.width('100%')
+      if (row.files.length > 0) {
+        // Files the run handed over: tap fetches the file from the computer and opens it.
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(row.files.slice(0, 3), (file: PersonalTodayFile) => {
+            Text(file.name)
+              .fontSize(Tokens.textCaption).fontColor(this.fg())
+              .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+              .margin({ right: 6, bottom: 4 })
+              .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+              .borderRadius(9)
+              .maxLines(1)
+              .onClick(() => { this.openHostFile(file.path); })
+          }, (file: PersonalTodayFile) => file.path)
+          if (row.files.length > 3) {
+            Text(`+${row.files.length - 3}`).fontSize(Tokens.textCaption).fontColor(this.secondary())
+          }
+        }.width('100%').padding({ left: 20 })
+      }
     }
     .width('100%').padding({ top: Tokens.spaceXs, bottom: Tokens.spaceXs })
     .onClick(() => {
@@ -457,39 +549,16 @@ export struct PersonalHomeView {
 
   @Builder
   private avatar(bot: PersonalBot, size: number) {
-    Text(AvatarStyle.label(bot.avatar, bot.name))
-      .fontSize(size > 40 ? 24 : 17).fontWeight(FontWeight.Medium)
-      .fontColor(this.avatarInk(bot.color)).textAlign(TextAlign.Center)
-      .width(size).height(size).borderRadius(size / 2)
-      .backgroundColor(bot.color.length > 0 ? bot.color : this.avatarColor())
-      // A deeply tinted avatar needs a rim or it melts into a dark page, as
-      // iOS strokes a dark face (BotAvatar.swift:305).
-      .border({
-        width: AvatarStyle.luminance(bot.color) >= 0 && AvatarStyle.luminance(bot.color) < 0.22 ? 1 : 0,
-        color: this.dark() ? '#faf9f657' : 'transparent'
-      })
-  }
-
-  /**
-   * The letter's colour on an avatar: whichever ink the tint contrasts with
-   * more. On a mid-tone like the plum `#735f84` neither extreme is relaxed, so
-   * the further one wins by contrast ratio rather than by a fixed threshold —
-   * the same choice iOS makes when it colours a face's eyes from the body's
-   * luminance (`BotAvatar.swift:309`).
-   */
-  private avatarInk(color: string): string {
-    const lum = AvatarStyle.luminance(color);
-    if (lum < 0) {
-      return this.fg();
-    }
-    // Contrast ratio against near-white (#faf9f6, lum ≈ 0.975) and near-black
-    // (#1f1f23, lum ≈ 0.012), by the WCAG relative-luminance form.
-    const ratioTo = (other: number): number => {
-      const a = Math.max(lum, other);
-      const b = Math.min(lum, other);
-      return (a + 0.05) / (b + 0.05);
-    };
-    return ratioTo(0.975) >= ratioTo(0.012) ? '#faf9f6' : '#1f1f23';
+    BotAvatarView({
+      avatar: bot.avatar,
+      name: bot.name,
+      color: bot.color,
+      diameter: size,
+      dark: this.dark(),
+      client: this.client,
+      fallbackBg: this.avatarColor(),
+      ink: this.fg()
+    })
   }
 
   private reload(): void {
@@ -559,7 +628,7 @@ export struct PersonalHomeView {
     });
   }
 
-  private openBot(bot: PersonalBot): void {
+  private openBotChat(bot: PersonalBot): void {
     if (bot.threadId.length > 0) {
       this.openThread(bot.threadId);
       return;
@@ -572,6 +641,32 @@ export struct PersonalHomeView {
       this.working = '';
       this.error = e.message;
     });
+  }
+
+  private openMemory(): void {
+    this.returnPage = this.page;
+    this.page = 'memory';
+  }
+
+  private closeBot(): void {
+    const id = this.openBot?.id;
+    this.page = 'bots';
+    this.openBot = undefined;
+    if (id !== undefined) {
+      this.client?.bots().then((bots: PersonalBot[]) => {
+        const fresh = bots.find((row: PersonalBot) => row.id === id);
+        if (fresh !== undefined) {
+          this.bots = bots;
+        }
+      }).catch(() => {});
+    }
+  }
+
+  private onBotUpdated(bot: PersonalBot): void {
+    this.bots = this.bots.map((row: PersonalBot) => row.id === bot.id ? bot : row);
+    if (this.openBot !== undefined && this.openBot.id === bot.id) {
+      this.openBot = bot;
+    }
   }
 
   private openThread(threadId: string): void {
@@ -589,11 +684,50 @@ export struct PersonalHomeView {
     client.createFromTemplate(template.id).then((bot: PersonalBot) => {
       this.working = '';
       this.bots = this.bots.concat([bot]);
-      this.openBot(bot);
+      this.openBotChat(bot);
     }).catch((e: Error) => {
       this.working = '';
       this.error = e.message;
     });
+  }
+
+  /**
+   * Fetches a file a run handed over through the paired transport
+   * (`/api/files-abs-binary?path=…`, as iOS `SentFileCard` routes it) into
+   * the app cache and opens it with the system viewer.
+   */
+  private async openHostFile(path: string): Promise<void> {
+    const client = this.client;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (client === undefined || context === undefined) {
+      return;
+    }
+    try {
+      const bytes = await client.fileBytes(path);
+      if (bytes === undefined || bytes.length === 0) {
+        this.error = this.zh ? '无法读取文件。' : 'Could not read the file.';
+        return;
+      }
+      const name = WorkspaceFilePath.basename(path) || 'file';
+      const dir = `${context.cacheDir}/personal-files`;
+      if (!fileIo.accessSync(dir)) {
+        fileIo.mkdirSync(dir, true);
+      }
+      const target = `${dir}/${name}`;
+      const file = fileIo.openSync(target, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      try {
+        fileIo.writeSync(file.fd, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      } finally {
+        fileIo.closeSync(file);
+      }
+      await context.startAbility({
+        action: 'ohos.want.action.viewData',
+        uri: fileUri.getUriFromPath(target),
+        flags: 1
+      });
+    } catch (e) {
+      this.error = this.zh ? '无法打开文件。' : 'Could not open the file.';
+    }
   }
 
   private cardColor(): string {

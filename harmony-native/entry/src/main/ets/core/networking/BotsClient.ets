@@ -1,11 +1,37 @@
-import { util } from '@kit.ArkTS';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
 import { HostTransport } from './HostTransport';
 import { TunnelHttpResponse } from '../relay/RelayClient';
 import { Wire } from '../herdr/HerdrModels';
-import { BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalToday, PersonalRoutine, PersonalRoutineRun, AvatarStyle } from '../personal/PersonalModels';
+import { Utf8 } from '../markdown/Utf8';
+import {
+  AvatarStyle,
+  BotProfileDraft,
+  BotRoom,
+  BotTemplate,
+  MemorySleep,
+  PersonalActivity,
+  PersonalBot,
+  PersonalMemory,
+  PersonalMemoryPage,
+  PersonalOverview,
+  PersonalRoutine,
+  PersonalRoutineRun,
+  PersonalRun,
+  PersonalToday,
+  RunLookup
+} from '../personal/PersonalModels';
 
-/** `/api/personal/*`, `/api/bots*` and `/api/rooms` on the paired computer. */
+/** A failed personal/bot request, keeping the host's HTTP status for 404/409 handling. */
+export class BotsError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** `/api/personal/*`, `/api/bots*`, `/api/rooms` and `/api/memories*` on the paired computer. */
 export class BotsClient {
   private readonly transport: HostTransport;
   private readonly device: DeviceHeaders | undefined;
@@ -15,25 +41,63 @@ export class BotsClient {
     this.device = device;
   }
 
-  private async request(method: string, path: string, body?: Record<string, Object>): Promise<Record<string, Object>> {
+  private headers(json: boolean): Map<string, string> {
     const headers = new Map<string, string>();
     headers.set('accept', 'application/json');
-    let bytes: Uint8Array | undefined = undefined;
-    if (body !== undefined) {
+    if (json) {
       headers.set('content-type', 'application/json');
-      bytes = new util.TextEncoder().encodeInto(JSON.stringify(body));
     }
     this.device?.apply(headers);
-    const response = await this.transport.fetch(method, path, headers, bytes);
-    const raw = Wire.parseObject(new util.TextDecoder().decodeToString(response.body));
-    const serverMessage = raw !== undefined ? Wire.str(raw, 'error') : undefined;
-    if (response.status < 200 || response.status > 299) {
-      throw new Error(serverMessage ?? `The computer answered with HTTP ${response.status}.`);
+    return headers;
+  }
+
+  /** One request; returns the decoded body text (empty string on a 204). */
+  private async raw(method: string, path: string, body?: Record<string, Object>,
+    bytes?: Uint8Array): Promise<string> {
+    const headers = this.headers(body !== undefined);
+    let payload: Uint8Array | undefined = bytes;
+    if (body !== undefined) {
+      payload = Utf8.encode(JSON.stringify(body));
     }
+    const response = await this.transport.fetch(method, path, headers, payload);
+    const text = response.body.length > 0 ? Utf8.decode(response.body) : '';
+    if (response.status < 200 || response.status > 299) {
+      const parsed = Wire.parseObject(text);
+      const serverMessage = parsed !== undefined ? Wire.str(parsed, 'error') : undefined;
+      throw new BotsError(response.status, serverMessage ?? `The computer answered with HTTP ${response.status}.`);
+    }
+    return text;
+  }
+
+  private async request(method: string, path: string, body?: Record<string, Object>): Promise<Record<string, Object>> {
+    const text = await this.raw(method, path, body);
+    if (text.trim().length === 0) {
+      return {};
+    }
+    const raw = Wire.parseObject(text);
     if (raw === undefined) {
       throw new Error('The computer returned an invalid personal response.');
     }
     return raw;
+  }
+
+  /** A request whose body may be a JSON object or the legacy flat array. */
+  private async requestAny(method: string, path: string, body?: Record<string, Object>): Promise<Object> {
+    const text = await this.raw(method, path, body);
+    if (text.trim().length === 0) {
+      const empty: Record<string, Object> = {};
+      return empty as Object;
+    }
+    try {
+      return JSON.parse(text) as Object;
+    } catch (e) {
+      throw new Error('The computer returned an invalid personal response.');
+    }
+  }
+
+  private async cronRows(path: string): Promise<Record<string, Object>[]> {
+    const parsed = await this.requestAny('GET', path);
+    return WireObjects.rows(parsed);
   }
 
   async bots(): Promise<PersonalBot[]> {
@@ -41,32 +105,7 @@ export class BotsClient {
   }
 
   async routines(): Promise<PersonalRoutine[]> {
-    return PersonalRoutine.list(await this.cronRows('/api/cron/jobs'));
-  }
-
-  private async cronRows(path: string): Promise<Record<string, Object>[]> {
-    const headers = new Map<string, string>();
-    headers.set('accept', 'application/json');
-    this.device?.apply(headers);
-    const response = await this.transport.fetch('GET', path, headers);
-    if (response.status < 200 || response.status > 299) {
-      throw new Error(`The computer answered with HTTP ${response.status}.`);
-    }
-    try {
-      const parsed = JSON.parse(new util.TextDecoder().decodeToString(response.body)) as Object;
-      if (!Array.isArray(parsed)) {
-        return [];
-      }
-      const rows: Record<string, Object>[] = [];
-      for (const entry of parsed as Object[]) {
-        if (entry !== null && entry !== undefined && typeof entry === 'object' && !Array.isArray(entry)) {
-          rows.push(entry as Record<string, Object>);
-        }
-      }
-      return rows;
-    } catch (e) {
-      throw new Error('The computer returned an invalid routines response.');
-    }
+    return PersonalRoutine.list(WireObjects.rows(await this.requestAny('GET', '/api/cron/jobs')));
   }
 
   async toggleRoutine(id: string, enabled: boolean): Promise<void> {
@@ -112,6 +151,74 @@ export class BotsClient {
   async bot(id: string): Promise<PersonalBot | undefined> {
     const raw = await this.request('GET', `/api/bots/${encodeURIComponent(id)}`);
     return PersonalBot.from(Wire.obj(raw, 'bot') ?? raw);
+  }
+
+  /**
+   * `PUT /api/bots/:id` — the profile fields iOS `BotDetailView.saveProfile`
+   * sends. The host answers the full bot detail payload (`bot` fields at the
+   * top level), and `Clear*` fields ride as JSON null.
+   */
+  async updateBot(id: string, profile: BotProfileDraft): Promise<PersonalBot> {
+    const raw = await this.request('PUT', `/api/bots/${encodeURIComponent(id)}`, profile.body());
+    const bot = PersonalBot.from(Wire.obj(raw, 'bot') ?? raw);
+    if (bot === undefined) {
+      throw new Error('The computer returned no updated bot.');
+    }
+    return bot;
+  }
+
+  /** `DELETE /api/bots/:id` — removes a custom bot (the default bot is protected). */
+  async deleteBot(id: string): Promise<void> {
+    await this.request('DELETE', `/api/bots/${encodeURIComponent(id)}`);
+  }
+
+  /** `POST /api/bots/pictures` — keeps the picture on the host and returns its id. */
+  async saveBotPicture(data: Uint8Array): Promise<string> {
+    const body: Record<string, Object> = {};
+    body['data'] = BotsClient.encodeBase64(data);
+    let raw: Record<string, Object>;
+    try {
+      raw = await this.request('POST', '/api/bots/pictures', body);
+    } catch (e) {
+      const error = e as BotsError;
+      if (error.status === 404 || error.status === 405) {
+        throw new Error('Update Alma on your computer to give a bot a picture.');
+      }
+      throw error;
+    }
+    const id = Wire.str(raw, 'id') ?? '';
+    if (!AvatarStyle.isPictureId(id)) {
+      throw new Error('Couldn\'t save');
+    }
+    return id;
+  }
+
+  /**
+   * The bytes of a bot's picture through the paired transport (the same
+   * path resolution `AlmaApi.imageData` uses for `/api/bots/pictures/:id`).
+   */
+  async pictureBytes(avatar: string): Promise<Uint8Array | undefined> {
+    const path = AvatarStyle.picturePath(avatar);
+    if (path.length === 0) {
+      return undefined;
+    }
+    const response = await this.transport.fetch('GET', path, this.headers(false));
+    return response.status >= 200 && response.status <= 299 && response.body.length > 0 ? response.body : undefined;
+  }
+
+  /** The bytes of a file on the computer (`/api/files-abs-binary?path=…`). */
+  async fileBytes(path: string): Promise<Uint8Array | undefined> {
+    if (path.length === 0) {
+      return undefined;
+    }
+    const route = `/api/files-abs-binary?path=${encodeURIComponent(path)}`;
+    const response = await this.transport.fetch('GET', route, this.headers(false));
+    return response.status >= 200 && response.status <= 299 && response.body.length > 0 ? response.body : undefined;
+  }
+
+  /** Standard base64, for the picture upload body (`POST /api/bots/pictures`). */
+  static encodeBase64(bytes: Uint8Array): string {
+    return BotsBase64.encode(bytes);
   }
 
   async templates(): Promise<BotTemplate[]> {
@@ -161,17 +268,138 @@ export class BotsClient {
     return PersonalOverview.from(await this.request('GET', '/api/personal'));
   }
 
+  /** `PUT /api/personal/settings` — the rules patch, answering the new overview. */
+  async updatePersonalRules(patch: Record<string, Object>): Promise<PersonalOverview> {
+    return PersonalOverview.from(await this.request('PUT', '/api/personal/settings', patch));
+  }
+
+  /** `GET /api/personal/runs?limit=…` — runs, pending approvals and followed herdr chats. */
+  async personalActivity(limit: number = 50): Promise<PersonalActivity> {
+    return PersonalActivity.from(await this.request('GET', `/api/personal/runs?limit=${limit}`));
+  }
+
+  /** `GET /api/personal/runs/:id` — one run by id; 404 means the host no longer keeps it. */
+  async personalRun(id: string): Promise<RunLookup> {
+    try {
+      const raw = await this.request('GET', `/api/personal/runs/${encodeURIComponent(id)}`);
+      const run = PersonalRun.from(raw);
+      return run !== undefined ? RunLookup.found(run) : RunLookup.error();
+    } catch (e) {
+      const error = e as BotsError;
+      if (error.status === 404) {
+        return RunLookup.gone();
+      }
+      return RunLookup.error();
+    }
+  }
+
+  /** `POST /api/personal/approvals/:id` — `approve` or `deny` one waiting request. */
+  async decidePersonal(approvalId: string, approve: boolean): Promise<void> {
+    const body: Record<string, Object> = {};
+    body['decision'] = approve ? 'approve' : 'deny';
+    await this.request('POST', `/api/personal/approvals/${encodeURIComponent(approvalId)}`, body);
+  }
+
   async today(): Promise<PersonalToday> {
     return PersonalToday.from(await this.request('GET', '/api/personal/today'));
   }
 
+  /** The newest memories (`GET /api/memories?limit=8`), for the home summary. */
   async memories(): Promise<PersonalMemory[]> {
     return PersonalMemory.list(await this.request('GET', '/api/memories?limit=8'));
+  }
+
+  /** `/api/memories?limit=…&offset=…` — the page and the full count. */
+  async memoryPage(limit: number = 300, offset: number = 0): Promise<PersonalMemoryPage> {
+    const parsed = await this.requestAny('GET', `/api/memories?limit=${limit}&offset=${offset}`);
+    if (Array.isArray(parsed)) {
+      const rows = WireObjects.rows(parsed);
+      return PersonalMemoryPage.fromRows(rows, rows.length);
+    }
+    const raw = parsed as Record<string, Object>;
+    const total = Wire.num(raw, 'total');
+    return PersonalMemoryPage.fromRows(Wire.list(raw, 'items'), total);
+  }
+
+  /** `DELETE /api/memories/:id` — forget one memory (the host answers 204). */
+  async deleteMemory(id: string): Promise<void> {
+    await this.request('DELETE', `/api/memories/${encodeURIComponent(id)}`);
+  }
+
+  /** `PUT /api/memories/:id` — rewrite a memory's content; answers the updated row. */
+  async updateMemory(id: string, content: string): Promise<PersonalMemory> {
+    const body: Record<string, Object> = {};
+    body['content'] = content;
+    const raw = await this.request('PUT', `/api/memories/${encodeURIComponent(id)}`, body);
+    const memory = PersonalMemory.from(raw);
+    if (memory === undefined) {
+      throw new Error('The computer returned no updated memory.');
+    }
+    return memory;
+  }
+
+  /** `POST /api/memories/search` — semantic search for the truncated list. */
+  async searchMemories(query: string, limit: number = 10): Promise<PersonalMemory[]> {
+    const body: Record<string, Object> = {};
+    body['query'] = query;
+    body['limit'] = limit;
+    const raw = await this.request('POST', '/api/memories/search', body);
+    return PersonalMemory.entries(Wire.list(raw, 'results'));
+  }
+
+  /** `GET /api/memories/sleep/status` — when the nightly tidy next runs. */
+  async memorySleep(): Promise<MemorySleep> {
+    return MemorySleep.from(await this.request('GET', '/api/memories/sleep/status'));
+  }
+
+  /** `POST /api/memories/sleep/run` — run the consolidation cycle now. */
+  async runMemorySleep(): Promise<void> {
+    await this.request('POST', '/api/memories/sleep/run', {});
   }
 
   async setMainThread(threadId: string): Promise<void> {
     const body: Record<string, Object> = {};
     body['threadId'] = threadId;
     await this.request('PUT', '/api/personal/main', body);
+  }
+}
+
+/** Object entries of a JSON array (anything else is dropped). */
+class WireObjects {
+  static rows(value: Object): Record<string, Object>[] {
+    if (!Array.isArray(value)) {
+      return [];
+    }
+    const out: Record<string, Object>[] = [];
+    for (const entry of value as Object[]) {
+      if (entry !== null && entry !== undefined && typeof entry === 'object' && !Array.isArray(entry)) {
+        out.push(entry as Record<string, Object>);
+      }
+    }
+    return out;
+  }
+}
+
+/** Standard base64 (the picture upload body), pure so the host previewer can test it. */
+export class BotsBase64 {
+  private static readonly ALPHABET: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+  static encode(bytes: Uint8Array): string {
+    let out = '';
+    let i = 0;
+    while (i < bytes.length) {
+      const b0 = bytes[i];
+      const has1 = i + 1 < bytes.length;
+      const has2 = i + 2 < bytes.length;
+      const b1 = has1 ? bytes[i + 1] : 0;
+      const b2 = has2 ? bytes[i + 2] : 0;
+      const chunk = (b0 << 16) | (b1 << 8) | b2;
+      out += BotsBase64.ALPHABET.charAt((chunk >> 18) & 63);
+      out += BotsBase64.ALPHABET.charAt((chunk >> 12) & 63);
+      out += has1 ? BotsBase64.ALPHABET.charAt((chunk >> 6) & 63) : '=';
+      out += has2 ? BotsBase64.ALPHABET.charAt(chunk & 63) : '=';
+      i += 3;
+    }
+    return out;
   }
 }

@@ -253,7 +253,9 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   the agent Dock's Files, Git and Terminal, and Boards (kanban with lanes,
   cards, auto-run)
 - Personal (companion, Today, routine history, reasoning effort and run-now
-  controls, Bots & Rooms), Lead and Legion
+  controls, Bots & Rooms with bot profile/avatar editing and picture
+  rendering, About You memory list/search/edit/forget with sleep status,
+  Running Tasks with approvals, rules and run detail), Lead and Legion
 - Settings: the categorized root and its sub-pages (Providers, Skills,
   Coding Agents, Features, background models, Terminal font/scheme, Appearance
   theme + text size, Connection log, Recently Deleted, Prompts), the
@@ -266,7 +268,7 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   `/ws/terminal/<id>` with a VT emulator, line input and a key bar. Screen
   shows the paired computer and forwards touch and keyboard input over
   `/ws/screen`
-- 422 local cases green on the host previewer (`hvigorw test`), plus the
+- 443 local cases green on the host previewer (`hvigorw test`), plus the
   `RelayCrypto` cases that need a device
 
 What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):

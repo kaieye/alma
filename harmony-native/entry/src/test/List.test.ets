@@ -36,6 +36,7 @@ import browserModelsTest from './workspace/BrowserModelsTest';
 import terminalEmulatorTest from './workspace/TerminalEmulatorTest';
 import boardsTest from './boards/BoardsTest';
 import personalTest from './personal/PersonalModelsTest';
+import personalParityTest from './personal/PersonalParityTest';
 import leadTest from './lead/LeadTest';
 import legionTest from './legion/LegionTest';
 
@@ -91,6 +92,7 @@ export default function testsuite() {
   terminalEmulatorTest();
   boardsTest();
   personalTest();
+  personalParityTest();
   leadTest();
   legionTest();
 }

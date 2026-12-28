@@ -1024,12 +1024,39 @@ entry point, automated cases, and on-device evidence.
       prompt, model, reasoning effort, recent runs, Run now and Delete.
       The emulator verified the sheet against an isolated host, including
       changing effort, running now, pause/resume and confirmed deletion.
+- [x] Bot profile editing and avatar pictures follow iOS `BotDetailView` /
+      `BotAvatarPickerView` and Android `BotDetailPage`: the Bots directory row
+      opens a bot page with shape/expression (12 × 8), custom emoji, photo
+      upload (`POST /api/bots/pictures`) and the 12-tint palette; `Save Profile` sends `PUT /api/bots/:id` with the host's
+      `Clear*` nulls and `Delete Bot` sends `DELETE /api/bots/:id`.
+      `BotAvatarView` resolves the `f:<shape>:<expr>:<id>` token to
+      `/api/bots/pictures/:id` and fetches its bytes through the paired
+      transport (like `AlmaApi.imageData`), falling back to the letter; the
+      home, Bots directory and bot page all draw it. Unit cases in
+      `PersonalParityTest.ets` pin the token parsing, picture path and routes;
+      the bot page and picture rendering are not device-verified yet.
+- [x] About You (`MemoryView.ets`) ports iOS/Android `MemoryView`: total and
+      nightly-sleep line (`GET /api/memories/sleep/status`), recent panels,
+      kept lines, `All N` list with local filter or semantic search
+      (`POST /api/memories/search`) when truncated, edit (`PUT
+      /api/memories/:id`) and forget (`DELETE /api/memories/:id`, refetched
+      with correction on failure).
+- [x] Running Tasks and approvals port iOS `PersonalRunsSheet` /
+      `PersonalActivityView` and Android `PersonalRunsView`: `GET
+      /api/personal/runs?limit=50` lists approvals (Approve / Decline via
+      `POST /api/personal/approvals/:id`), today's spend and running count,
+      in-progress and recent runs and followed herdr chats merged newest
+      first, a run's detail via `GET /api/personal/runs/:id` (404 = missing)
+      with its summary/error/cost and Open chat, and the Rules page (`PUT
+      /api/personal/settings` permissions, toggles and notification status).
+      Today rows carry their `files` and open them through
+      `/api/files-abs-binary` when tapped.
 - [~] Still to port from the plan: bot-specific routine creation and full
-      schedule editing, personal run and approval detail/actions, Today date
-      ranges and full
-      result/file routing; memory edit/search/sleep and past-chat/session pages;
-      bot profile editing and picture rendering, room creation/member/goal
-      management, and bot/group bindings.
+      schedule editing, Rules page daily-budget editing, Today date ranges and
+      message-level result routing (the Today row opens its thread, not the
+      message anchor), past-chat / session pages, room creation/member/goal
+      management, and bot/group bindings (and the bot page has no SOUL.md /
+      USER.md editor).
 - [x] On the emulator (2026-12-27): `Personal` in the thread-list header opens
       the personal home against the real host — the Alma companion card, the
       Today / Routines / Bots tabs, Today ("Nothing yet today"), Bots (Alma,
