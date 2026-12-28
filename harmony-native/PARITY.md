@@ -534,9 +534,25 @@ healthy ≥5s session.
         local checkouts and bare remotes. The installed Mac backend could not
         discard untracked files. The Go and Node handlers in this checkout
         now cover that operation with exact-path regression tests.
-        Dock Changes and Outputs, file quoting, and real-host commit-message
-        generation still need implementation or verification.
-  - [ ] Remaining: terminal colours, tabs/workspace management
+        The dock's Changes tab reads the whole pane transcript
+        (`/api/herdr/chat` pages) overlaid with the live tool calls and groups
+        every Write/Edit/MultiEdit/apply_patch into per-file diffs with
+        numbered operations, reusing the workspace Changes detail.
+        The Outputs tab (`core/herdr/AgentDockOutputs.ets`, port of iOS
+        `HerdrOutputs` + Android `AgentSentFiles.kt`) lists the files the chat
+        wrote or sent (`alma send file|photo|widget …` parsed out of Bash
+        calls) by day with +/− counts, a subagent picker for `Agent`/`Task`
+        tools, sent-file previews through `/api/herdr/sent` and an empty
+        state. The showOutputs prop still needs wiring from
+        `hiddenFeatures`/`Feature.Outputs` in AppShell. File quoting and
+        real-host commit-message generation still need verification.
+  - [x] Pane terminal colours: `TerminalScreen.paint()` resolves each run's
+        SGR style through the chosen `TerminalScheme` (default ink/paper,
+        explicit background opaque, unset transparent, adjacent runs merged)
+        and `TerminalPaneView` draws the painted runs as `Span`s, repainting
+        when the scheme, theme or text size changes; 9 local cases in
+        `TerminalScreenTest.ets`.
+  - [ ] Remaining: tabs/workspace management
         (new/close/rename), later/archive/groups/mutes, search,
         the rail, recaps, PRs/landed and attachments (the subagent-task list
         stays as the no-herdr fallback)

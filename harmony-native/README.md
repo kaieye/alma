@@ -268,7 +268,7 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   `/ws/terminal/<id>` with a VT emulator, line input and a key bar. Screen
   shows the paired computer and forwards touch and keyboard input over
   `/ws/screen`
-- 443 local cases green on the host previewer (`hvigorw test`), plus the
+- 478 local cases green on the host previewer (`hvigorw test`), plus the
   `RelayCrypto` cases that need a device
 
 What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):
@@ -276,6 +276,6 @@ remote push (the server registers only ios/android, so a HarmonyOS token
 cannot be registered), device verification of the new herdr streams,
 WebRTC for Screen and Browser, advanced remote desktop controls, Browser
 capture verification on an unlocked Mac, Terminal font and gestures, and the
-deeper per-feature surfaces (bot routine schedule editing, Lead handoff, Legion ops
-details, a drag gesture for the manual order). The base tunnel handshake and
+deeper per-feature surfaces (bot routine schedule editing, Lead strip/spawn,
+Legion scaffold/roster editing, a drag gesture for the manual order). The base tunnel handshake and
 ordinary chat send/stream were previously checked on the emulator.
