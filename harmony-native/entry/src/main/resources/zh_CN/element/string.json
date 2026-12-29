@@ -3,6 +3,238 @@
     {
       "name": "microphone_reason",
       "value": "用麦克风把说的话填进输入框"
+    },
+    {
+      "name": "screen_mouse_mode",
+      "value": "鼠标模式"
+    },
+    {
+      "name": "screen_touch_mode",
+      "value": "触控模式"
+    },
+    {
+      "name": "screen_hint_mouse_title",
+      "value": "鼠标模式"
+    },
+    {
+      "name": "screen_hint_mouse_summary",
+      "value": "屏幕会变成触控板，点击时由指针所在位置操作。"
+    },
+    {
+      "name": "screen_hint_touch_title",
+      "value": "触控"
+    },
+    {
+      "name": "screen_hint_touch_summary",
+      "value": "手指直接操作触碰的位置。点击手形按钮可切换到鼠标模式。"
+    },
+    {
+      "name": "screen_hint_dismiss",
+      "value": "关闭提示"
+    },
+    {
+      "name": "screen_gesture_help",
+      "value": "触控手势"
+    },
+    {
+      "name": "screen_dictation_start",
+      "value": "听写到电脑"
+    },
+    {
+      "name": "screen_dictation_stop",
+      "value": "停止听写"
+    },
+    {
+      "name": "screen_dictation_send",
+      "value": "发送到电脑"
+    },
+    {
+      "name": "screen_dictation_cancel",
+      "value": "取消听写"
+    },
+    {
+      "name": "screen_dictation_listening",
+      "value": "正在聆听…"
+    },
+    {
+      "name": "screen_dictation_microphone_off",
+      "value": "麦克风权限未开启。请在设置中允许麦克风访问。"
+    },
+    {
+      "name": "screen_dictation_unavailable",
+      "value": "此设备无法使用语音识别。"
+    },
+    {
+      "name": "screen_hint_move",
+      "value": "移动"
+    },
+    {
+      "name": "screen_hint_click",
+      "value": "点击"
+    },
+    {
+      "name": "screen_hint_right_click",
+      "value": "右键点击"
+    },
+    {
+      "name": "screen_hint_drag",
+      "value": "拖动"
+    },
+    {
+      "name": "screen_hint_drag_select",
+      "value": "拖动和选择"
+    },
+    {
+      "name": "screen_hint_scroll",
+      "value": "滚动"
+    },
+    {
+      "name": "screen_hint_zoom",
+      "value": "缩放"
+    },
+    {
+      "name": "screen_laptop_zoom_hint",
+      "value": "双指上滑放大，下滑缩小"
+    },
+    {
+      "name": "screen_laptop_zoom_reset",
+      "value": "实际大小"
+    },
+    {
+      "name": "screen_hint_slide_one_finger",
+      "value": "单指滑动"
+    },
+    {
+      "name": "screen_hint_tap",
+      "value": "轻点"
+    },
+    {
+      "name": "screen_hint_two_finger_tap",
+      "value": "双指轻点"
+    },
+    {
+      "name": "screen_hint_hold_then_slide",
+      "value": "按住后滑动"
+    },
+    {
+      "name": "screen_hint_two_finger_or_right_edge",
+      "value": "双指滑动，或沿右侧边缘滑动"
+    },
+    {
+      "name": "screen_hint_pinch",
+      "value": "双指捏合"
+    },
+    {
+      "name": "screen_hint_tap_then_slide",
+      "value": "轻点后再次触碰并滑动"
+    },
+    {
+      "name": "screen_hint_hold_then_lift",
+      "value": "按住后抬起"
+    },
+    {
+      "name": "screen_hint_one_finger_or_two_zoomed",
+      "value": "单指滑动；放大后可双指滑动"
+    },
+    {
+      "name": "screen_hint_pinch_then_pan",
+      "value": "捏合缩放后，单指滑动来查看画面"
+    },
+    {
+      "name": "screen_scale_fit",
+      "value": "适应"
+    },
+    {
+      "name": "screen_scale_fill",
+      "value": "填满"
+    },
+    {
+      "name": "screen_scale_original",
+      "value": "1:1"
+    },
+    {
+      "name": "screen_scale_fit_hint",
+      "value": "完整显示屏幕，不裁切画面。"
+    },
+    {
+      "name": "screen_scale_fill_hint",
+      "value": "铺满屏幕边缘；拖动可查看被裁切的部分。"
+    },
+    {
+      "name": "screen_scale_original_hint",
+      "value": "按原生 1:1 比例显示电脑像素；拖动可平移画面。"
+    },
+    {
+      "name": "screen_game_keys",
+      "value": "游戏按键"
+    },
+    {
+      "name": "screen_game_off",
+      "value": "关闭游戏按键"
+    },
+    {
+      "name": "screen_game_controller",
+      "value": "手柄"
+    },
+    {
+      "name": "screen_game_controller_hint",
+      "value": "连接手柄后，可向电脑发送键盘按键。"
+    },
+    {
+      "name": "screen_game_connect_controller",
+      "value": "连接游戏手柄"
+    },
+    {
+      "name": "screen_arrow_keys",
+      "value": "方向键"
+    },
+    {
+      "name": "screen_wasd",
+      "value": "W A S D"
+    },
+    {
+      "name": "screen_more_keys",
+      "value": "更多按键"
+    },
+    {
+      "name": "screen_mute_audio",
+      "value": "静音电脑声音"
+    },
+    {
+      "name": "screen_modifier_command",
+      "value": "Command"
+    },
+    {
+      "name": "screen_modifier_super",
+      "value": "Super"
+    },
+    {
+      "name": "screen_modifier_control",
+      "value": "Control"
+    },
+    {
+      "name": "screen_modifier_option",
+      "value": "Option"
+    },
+    {
+      "name": "screen_modifier_shift",
+      "value": "Shift"
+    },
+    {
+      "name": "screen_shortcut_auto",
+      "value": "自动"
+    },
+    {
+      "name": "screen_shortcut_mac",
+      "value": "macOS"
+    },
+    {
+      "name": "screen_shortcut_windows",
+      "value": "Windows"
+    },
+    {
+      "name": "screen_shortcut_linux",
+      "value": "Linux · Omarchy"
     }
   ]
 }

@@ -15,6 +15,238 @@
     {
       "name": "microphone_reason",
       "value": "Dictate messages into the composer"
+    },
+    {
+      "name": "screen_mouse_mode",
+      "value": "Mouse mode"
+    },
+    {
+      "name": "screen_touch_mode",
+      "value": "Touch mode"
+    },
+    {
+      "name": "screen_hint_mouse_title",
+      "value": "Mouse mode"
+    },
+    {
+      "name": "screen_hint_mouse_summary",
+      "value": "The screen is a trackpad: taps click at the pointer."
+    },
+    {
+      "name": "screen_hint_touch_title",
+      "value": "Touch"
+    },
+    {
+      "name": "screen_hint_touch_summary",
+      "value": "Fingers act where they land. The hand button switches to a mouse."
+    },
+    {
+      "name": "screen_hint_dismiss",
+      "value": "Dismiss"
+    },
+    {
+      "name": "screen_gesture_help",
+      "value": "Touch gestures"
+    },
+    {
+      "name": "screen_dictation_start",
+      "value": "Dictate to computer"
+    },
+    {
+      "name": "screen_dictation_stop",
+      "value": "Stop dictation"
+    },
+    {
+      "name": "screen_dictation_send",
+      "value": "Send to computer"
+    },
+    {
+      "name": "screen_dictation_cancel",
+      "value": "Cancel dictation"
+    },
+    {
+      "name": "screen_dictation_listening",
+      "value": "Listening…"
+    },
+    {
+      "name": "screen_dictation_microphone_off",
+      "value": "Microphone access is off. Allow it in Settings to dictate."
+    },
+    {
+      "name": "screen_dictation_unavailable",
+      "value": "Speech recognition is unavailable on this device."
+    },
+    {
+      "name": "screen_hint_move",
+      "value": "Move"
+    },
+    {
+      "name": "screen_hint_click",
+      "value": "Click"
+    },
+    {
+      "name": "screen_hint_right_click",
+      "value": "Right-click"
+    },
+    {
+      "name": "screen_hint_drag",
+      "value": "Drag"
+    },
+    {
+      "name": "screen_hint_drag_select",
+      "value": "Drag, select"
+    },
+    {
+      "name": "screen_hint_scroll",
+      "value": "Scroll"
+    },
+    {
+      "name": "screen_hint_zoom",
+      "value": "Zoom"
+    },
+    {
+      "name": "screen_laptop_zoom_hint",
+      "value": "Two fingers up to zoom in, down to zoom out"
+    },
+    {
+      "name": "screen_laptop_zoom_reset",
+      "value": "Actual Size"
+    },
+    {
+      "name": "screen_hint_slide_one_finger",
+      "value": "Slide one finger"
+    },
+    {
+      "name": "screen_hint_tap",
+      "value": "Tap"
+    },
+    {
+      "name": "screen_hint_two_finger_tap",
+      "value": "Tap with two fingers"
+    },
+    {
+      "name": "screen_hint_hold_then_slide",
+      "value": "Hold, then slide"
+    },
+    {
+      "name": "screen_hint_two_finger_or_right_edge",
+      "value": "Slide two fingers, or along the right edge"
+    },
+    {
+      "name": "screen_hint_pinch",
+      "value": "Pinch"
+    },
+    {
+      "name": "screen_hint_tap_then_slide",
+      "value": "Tap, then touch again and slide"
+    },
+    {
+      "name": "screen_hint_hold_then_lift",
+      "value": "Hold, then lift"
+    },
+    {
+      "name": "screen_hint_one_finger_or_two_zoomed",
+      "value": "Slide one finger, or two when zoomed in"
+    },
+    {
+      "name": "screen_hint_pinch_then_pan",
+      "value": "Pinch, then slide one finger to look around"
+    },
+    {
+      "name": "screen_scale_fit",
+      "value": "Fit"
+    },
+    {
+      "name": "screen_scale_fill",
+      "value": "Fill"
+    },
+    {
+      "name": "screen_scale_original",
+      "value": "1:1"
+    },
+    {
+      "name": "screen_scale_fit_hint",
+      "value": "Show the entire screen without cropping."
+    },
+    {
+      "name": "screen_scale_fill_hint",
+      "value": "Fill the screen edge to edge; drag to pan cropped edges."
+    },
+    {
+      "name": "screen_scale_original_hint",
+      "value": "Show desktop pixels at native 1:1 scale; drag to pan."
+    },
+    {
+      "name": "screen_game_keys",
+      "value": "Game keys"
+    },
+    {
+      "name": "screen_game_off",
+      "value": "Game keys off"
+    },
+    {
+      "name": "screen_game_controller",
+      "value": "Controller"
+    },
+    {
+      "name": "screen_game_controller_hint",
+      "value": "A connected controller sends keyboard keys to the computer."
+    },
+    {
+      "name": "screen_game_connect_controller",
+      "value": "Connect a game controller"
+    },
+    {
+      "name": "screen_arrow_keys",
+      "value": "Arrow keys"
+    },
+    {
+      "name": "screen_wasd",
+      "value": "W A S D"
+    },
+    {
+      "name": "screen_more_keys",
+      "value": "More keys"
+    },
+    {
+      "name": "screen_mute_audio",
+      "value": "Mute computer audio"
+    },
+    {
+      "name": "screen_modifier_command",
+      "value": "Command"
+    },
+    {
+      "name": "screen_modifier_super",
+      "value": "Super"
+    },
+    {
+      "name": "screen_modifier_control",
+      "value": "Control"
+    },
+    {
+      "name": "screen_modifier_option",
+      "value": "Option"
+    },
+    {
+      "name": "screen_modifier_shift",
+      "value": "Shift"
+    },
+    {
+      "name": "screen_shortcut_auto",
+      "value": "Auto"
+    },
+    {
+      "name": "screen_shortcut_mac",
+      "value": "macOS"
+    },
+    {
+      "name": "screen_shortcut_windows",
+      "value": "Windows"
+    },
+    {
+      "name": "screen_shortcut_linux",
+      "value": "Linux · Omarchy"
     }
   ]
 }

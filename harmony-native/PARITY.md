@@ -788,22 +788,71 @@ healthy ≥5s session.
       restart. On the real encrypted relay, the Mac opened the test page and
       returned its title and tabs. The locked Mac sent no JPEGs over either
       the relay or a local WebSocket. The emulator displayed a timeout and
-      offered a retry. Browser frame and input verification on an unlocked
-      host and WebRTC remain.
+      offered a retry. Browser WebRTC is ported through its own bundled ArkWeb
+      page (`WorkspaceBrowserRTC.ets`, `workspace_browser_rtc.html`): it
+      answers the Mac's offer, exchanges ICE, displays the H.264 track and
+      sends the same input JSON over the ordered data channel. Page input
+      falls back to `/ws/iab` when that channel cannot take a message; failed
+      peers retry up to three times and the Mac resumes JPEG frames when RTC
+      stops. This follows iOS `Artifacts/BrowserRTC.swift` and
+      `BrowserLiveModel.swift`, Android `artifacts/BrowserRTC.kt` and
+      `BrowserLiveModel.kt`, and the `/ws/iab` signaling in `electron/iab-live.ts`.
+      Browser video and input verification on a real unlocked host remains a
+      device item.
 - [~] Workspace Screen opens a full-size viewer and returns to the previous
       tab. It receives binary or JSON JPEG frames, acknowledges decoded
       frames, and reconnects when the socket closes or the picture freezes.
       It supports display selection, pointer gestures, scrolling, keyboard
       input and host lock status. Password entry is available on encrypted
-      pairings. The emulator verified binary frames, acknowledgments, tap
-      coordinates, scrolling, text and keys, display switching, lock-state
-      recovery, reconnection and socket release against an isolated direct
-      host. The real Mac's encrypted relay reported 37 JPEG frame
-      acknowledgments and no capture failures. The emulator displayed that
-      Mac's locked status, and the host session closed when the phone left.
-      Password submission against a real host, WebRTC, window selection and
-      the remaining remote desktop controls need verification or
-      implementation.
+      pairings. It now also ports window selection and close, previous-window
+      focus, fit-to-phone display with the clients' 2000-point edge cap,
+      Larger text / Balanced / More space sizing, five picture-quality presets,
+      Mac menu-bar and Dock toggles, privacy-screen control, Linux workspace
+      switching and computer lock (`WorkspaceScreenView.ets`, aligned with
+      iOS/Android `ScreenLiveModel` and `electron/screen-live.ts`). The emulator
+      verified binary frames, acknowledgments, tap coordinates, scrolling,
+      text and keys, display switching, lock-state recovery, reconnection and
+      socket release against an isolated direct host. The real Mac's encrypted
+      relay reported 37 JPEG frame acknowledgments and no capture failures.
+      The emulator displayed that Mac's locked status, and the host session
+      closed when the phone left. Harmony now also ports the full keyboard
+      modifier and shortcut bar, trackpad/mouse mode with local pointer drawing
+      and scroll mirroring, first-use gesture help, remote dictation, and touch
+      plus physical-controller game controls, following iOS `ScreenFullView`,
+      `ScreenPointer`, `ScreenGamePad` and Android `ScreenFullView`,
+      `ScreenMouse`, `ScreenGamePad`. The focused view routes controller
+      buttons through ArkUI key events and left-stick / D-pad axes through
+      `onFocusAxisEvent`, matching both clients' controller maps. Window cards
+      now decode and show the
+      server's thumbnails and application icons; lightweight window refreshes
+      retain those images. The app strip deduplicates by bundle id (or app name),
+      sends `focus_window` only for a supported whole-desktop session, and checks
+      the refreshed focused window before reporting success. The two-half
+      floating window orb is ported in `WorkspaceScreenView.ets`: it follows
+      drag position, fades after a pause, and returns to the previous app from
+      its lower half. `WorkspaceScreenDock.ets` also ports the laptop dock's
+      drag magnification, icon spacing, selection, and selected-app name capsule
+      above the dock while dragging, following iOS `ScreenDockApps` and Android
+      `DeckApps`. The window picker and app focus path still need device
+      verification. Choosing a window keeps its display id on the socket so a
+      closed window falls back to that monitor, following Android
+      `ScreenLiveModel.choose(window:)` and `screen-live.ts`'s `windowGone`.
+      Fit-to-phone keeps the keyboard bar over the picture and retains the
+      keyboard-down canvas while the software keyboard is up, matching the
+      iOS/Android `ScreenPhoneFit` behavior. Freeze recovery remounts the ArkWeb
+      video view through `rtcSurfaceEpoch`, matching the clients' `surfaceEpoch`
+      rebuild after PM-370. ArkUI's visible-area callback gates ArkWeb frame
+      counting and clears the freeze watch while the RTC layer is offscreen,
+      matching the mobile clients' no-surface behavior. ArkWeb still does not
+      expose a native video-surface callback confirming the compositor actually
+      presented each frame; this surface-health edge needs device verification.
+      Screen WebRTC now uses the bundled ArkWeb page for video, audio,
+      signaling and input data channels, with the JPEG/WebSocket path as its
+      fallback (`WorkspaceScreenRTC.ets`, `workspace_screen_rtc.html`). The
+      offer/ICE/answer flow, retry watchdogs, input acknowledgements and freeze
+      recovery are ported from both phone clients. Device verification of the
+      RTC path remains outstanding; Browser Tab still uses its JPEG/WebSocket
+      path as noted above.
 - [x] The workspace watcher refreshes the file tree and open previews.
       The emulator verified a live text update, an added file appearing,
       and System Back from a file to its directory and then to the root.
