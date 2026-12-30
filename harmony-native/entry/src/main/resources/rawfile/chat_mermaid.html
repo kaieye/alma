@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" id="vp" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, system-ui, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  #out { display: flex; justify-content: center; padding: 12px; box-sizing: border-box; }
+  #out svg { display: block; height: auto; }
+  body.fit #out svg { max-width: 100% !important; }
+  body.full { overflow: auto; -webkit-overflow-scrolling: touch; }
+  body.full #out { align-items: center; padding: 24px; min-height: 100vh; }
+  body.full #out svg { max-width: none !important; }
+</style>
+<script src="chat_mermaid.min.js"></script>
+</head>
+<body>
+<div id="out"></div>
+<script>
+(() => {
+  const out = document.getElementById('out');
+  let current = 0;
+  let resizeObserver;
+
+  function post(event) {
+    try {
+      if (window.almaMermaidNative) window.almaMermaidNative.event(JSON.stringify(event));
+    } catch (_) {}
+  }
+
+  function render(code, dark, full, generation) {
+    current = generation;
+    out.innerHTML = '';
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+      resizeObserver = undefined;
+    }
+    document.body.className = full ? 'full' : 'fit';
+    document.getElementById('vp').setAttribute('content', full
+      ? 'width=device-width, initial-scale=1, minimum-scale=0.2, maximum-scale=6, user-scalable=yes'
+      : 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no');
+    if (!window.mermaid) {
+      post({ type: 'error', generation });
+      return;
+    }
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: dark ? 'dark' : 'default',
+      themeVariables: { fontFamily: '-apple-system, system-ui, Roboto, sans-serif', background: 'transparent' },
+      flowchart: { useMaxWidth: !full, htmlLabels: true },
+      sequence: { useMaxWidth: !full }
+    });
+    mermaid.render('alma_diagram_' + Date.now() + '_' + generation, code).then((result) => {
+      if (generation !== current) return;
+      out.innerHTML = result.svg;
+      const svg = out.querySelector('svg');
+      if (svg && full) {
+        const viewBox = svg.viewBox && svg.viewBox.baseVal;
+        if (viewBox && viewBox.width > 0) {
+          const scale = Math.min((window.innerWidth - 48) / viewBox.width,
+            (window.innerHeight - 48) / viewBox.height, 2);
+          svg.setAttribute('width', String(Math.round(viewBox.width * scale)));
+          svg.setAttribute('height', String(Math.round(viewBox.height * scale)));
+          svg.style.maxWidth = 'none';
+        }
+      }
+      if (full) return;
+      const report = () => {
+        if (generation !== current) return;
+        post({ type: 'size', generation, height: Math.ceil(document.documentElement.scrollHeight) });
+      };
+      requestAnimationFrame(report);
+      if (window.ResizeObserver) {
+        resizeObserver = new ResizeObserver(report);
+        resizeObserver.observe(out);
+      }
+    }).catch(() => {
+      if (generation === current) post({ type: 'error', generation });
+    });
+  }
+
+  window.AlmaMermaidPage = { render };
+})();
+</script>
+</body>
+</html>

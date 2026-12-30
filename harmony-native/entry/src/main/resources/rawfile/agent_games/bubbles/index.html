@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>Bubble Wrap</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --film: #688cac;
+      --dot: #789cbb;
+      --ink: #202329;
+      --muted: #747982;
+      --pill: rgba(0,0,0,.07);
+    }
+    :root.dark {
+      color-scheme: dark;
+      --film: #2e3c4f;
+      --dot: #364456;
+      --ink: #f3f4f6;
+      --muted: #a3a8b0;
+      --pill: rgba(255,255,255,.09);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      display: flex;
+      flex-direction: column;
+      color: var(--ink);
+      background: transparent;
+      font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #film {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      margin: 0 0 0;
+      border-radius: 16px;
+      background-color: var(--film);
+      background-image: radial-gradient(circle, var(--dot) 2.3px, transparent 2.5px);
+      background-size: 10px 10px;
+      touch-action: none;
+    }
+    .bubble {
+      position: absolute;
+      width: 46.08px;
+      height: 46.08px;
+      background-repeat: no-repeat;
+      transform-origin: center;
+      will-change: transform, opacity;
+      pointer-events: none;
+    }
+    .bubble::after {
+      content: "";
+      position: absolute;
+      inset: 8px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0,0,0,var(--dent,0)) 0, rgba(0,0,0,0) 75%);
+      mix-blend-mode: multiply;
+    }
+    #footer {
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 8px 4px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    #caption { flex: 1; min-width: 0; line-height: 1.35; }
+    button {
+      border: 0;
+      border-radius: 999px;
+      color: var(--ink);
+      background: var(--pill);
+      font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      white-space: nowrap;
+      padding: 7px 13px;
+      touch-action: manipulation;
+    }
+    #keeps {
+      position: absolute;
+      z-index: 4;
+      inset: 0;
+      border-radius: 16px;
+      padding: 10px;
+      overflow: auto;
+      background: var(--film);
+      display: none;
+      grid-template-columns: repeat(auto-fill,minmax(136px,1fr));
+      align-content: start;
+      gap: 16px 14px;
+      touch-action: pan-y;
+    }
+    .kept {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      text-align: center;
+    }
+    .kept small { color: var(--muted); font-variant-numeric: tabular-nums; }
+    #largeKept {
+      position: absolute;
+      z-index: 5;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      border-radius: 16px;
+      background: var(--film);
+      touch-action: manipulation;
+    }
+    #largeKept .picture { max-width: 100%; max-height: 100%; }
+    .picture {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      border-radius: 10px;
+      background-color: var(--film);
+      background-image: radial-gradient(circle, var(--dot) 2.3px, transparent 2.5px);
+      background-size: 10px 10px;
+      flex: 0 0 auto;
+    }
+    .picture .bubble { position: absolute; }
+  </style>
+</head>
+<body>
+  <div id="film" aria-label="Bubble Wrap"></div>
+  <div id="keeps"></div>
+  <div id="largeKept" role="button" aria-label="Back"></div>
+  <div id="footer">
+    <div id="caption">0 popped in all</div>
+    <button id="keptButton" style="display:none"></button>
+    <button id="rollButton"></button>
+    <button id="freshButton"></button>
+  </div>
+  <script>
+  (function () {
+    "use strict";
+    var params = new URLSearchParams(location.search);
+    var zh = params.get("lang") === "zh";
+    var film = document.getElementById("film");
+    var caption = document.getElementById("caption");
+    var keptButton = document.getElementById("keptButton");
+    var rollButton = document.getElementById("rollButton");
+    var freshButton = document.getElementById("freshButton");
+    var keeps = document.getElementById("keeps");
+    var largeKept = document.getElementById("largeKept");
+    var bubbles = [];
+    var held = new Map();
+    var pointers = new Map();
+    var needsFrame = false;
+    var refillAt = 0;
+    var refillDelays = [];
+    var refillFrom = [];
+    var refillStart = 0;
+    var started = 0;
+    var seed = 0;
+    var cols = 0;
+    var rows = 0;
+    var total = 0;
+    var sheetPopped = 0;
+    var rolled = false;
+    var roll = 0;
+    var rollFrom = 0;
+    var rollStart = 0;
+    var spin = 0;
+    var twist = 0;
+    var strain = 0;
+    var cracking = [];
+    var lastWring = 0;
+    var sensorRate = 0;
+    var lastFrame = 0;
+    var kept = [];
+    var viewing = -1;
+    var lastPopped = -1;
+    var root = document.documentElement;
+    var R = 18, GAP = 6, PITCH = 42, ROW_H = 42 * .866, BOX = 46.08;
+    var MASK = (1n << 64n) - 1n;
+    var MIX = 0x61c8864680b583ebn;
+    var audio = [];
+    for (var a = 1; a <= 12; a++) {
+      var pad = a < 10 ? "0" + a : String(a);
+      var clip = new Audio("pop" + pad + ".wav");
+      clip.preload = "auto";
+      audio.push(clip);
+    }
+    var text = zh ? {
+      total: "累计捏破 ", sheets: "张", kept: "已保存 ", back: "返回",
+      keep: "纪念页", roll: "卷起来", unroll: "展开", fresh: "新的一张",
+      sheet: "第", saved: "张 · ", just: "已保存纪念页"
+    } : {
+      total: " total popped", sheets: " sheets", kept: "Sheets kept: ",
+      back: "Back", keep: "Keepsakes", roll: "Roll Up", unroll: "Unroll",
+      fresh: "New Sheet", sheet: "Sheet ", saved: " · ", just: "Sheet kept"
+    };
+
+    function post(value) {
+      try { if (window.AlmaHost) AlmaHost.post(JSON.stringify(value)); } catch (_) {}
+    }
+    function save(key, value) { post({ t: "save", key: key, json: JSON.stringify(value) }); }
+    function randSeed() { return Math.floor(Math.random() * (2 ** 52 - 1)) + 1; }
+    function randomState(value) {
+      var state = BigInt(value) & MASK;
+      if (state === 0n) state = 0x9e3779b97f4a7c15n;
+      return function () {
+        state = (state ^ ((state << 13n) & MASK)) & MASK;
+        state = (state ^ (state >> 7n)) & MASK;
+        state = (state ^ ((state << 17n) & MASK)) & MASK;
+        return Number(state >> 11n) / 9007199254740992;
+      };
+    }
+    function seedFor(base, k) {
+      return ((BigInt(base) ^ ((BigInt(k) * (-MIX) & MASK))) & MASK) >> 7n;
+    }
+    function cellSeed(n) { return seedFor(seed, n); }
+    function sprite(seedValue, popped, squeeze) {
+      var rowsInSheet = popped ? 6 : 4;
+      var count = 4 * rowsInSheet;
+      var value = BigInt(seedValue);
+      var i = Number(value % BigInt(count));
+      if (!popped) i = Number((value >> 9n) % BigInt(count));
+      var x = i % 4, y = Math.floor(i / 4);
+      var level = Math.max(0, Math.min(7, Math.round((squeeze || 0) * 7)));
+      return {
+        image: popped ? "popped.webp" : "intact.webp",
+        x: x * BOX,
+        y: y * BOX,
+        level: level,
+        rows: rowsInSheet
+      };
+    }
+    function makeCell(i, x, y, soft) {
+      var node = document.createElement("div");
+      node.className = "bubble";
+      node.dataset.i = String(i);
+      node.style.left = (x - BOX / 2) + "px";
+      node.style.top = (y - BOX / 2) + "px";
+      var s = sprite(cellSeed(i), false, soft ? .3 : 0);
+      node.style.backgroundImage = "url(" + s.image + ")";
+      node.style.backgroundSize = (BOX * 4) + "px " + (BOX * s.rows) + "px";
+      node.style.backgroundPosition = (-s.x) + "px " + (-s.y) + "px";
+      node.style.setProperty("--dent", "0");
+      film.appendChild(node);
+      return { i:i, x:x, y:y, node:node, soft:soft, popped:false, squeeze:soft?.3:0, pressed:0, need:150, tries:0, seed:cellSeed(i), limit:0 };
+    }
+    function buildSheet(nextSeed, gone) {
+      film.querySelectorAll(".bubble").forEach(function (n) { n.remove(); });
+      var w = film.clientWidth, h = film.clientHeight;
+      var used = (cols - 1) * PITCH + PITCH / 2 + 2 * R;
+      var left = (w - used) / 2 + R;
+      var top = (h - (rows - 1) * ROW_H) / 2;
+      seed = nextSeed;
+      bubbles = [];
+      for (var j = 0; j < rows; j++) {
+        for (var i = 0; i < cols; i++) {
+          var k = j * cols + i;
+          var cseed = seedFor(seed, k);
+          var g = randomState(cseed | 1n);
+          g();
+          var u = (i * PITCH + (j % 2 ? PITCH / 2 : 0) + R) / Math.max(used, 1);
+          var limit = (.3 + 12.7 * g()) * (.7 + 1.2 * Math.abs(u - .5));
+          var softRand = randomState(cseed | 1n);
+          softRand(); softRand();
+          var soft = softRand() < .11;
+          var cell = makeCell(k, left + i * PITCH + (j % 2 ? PITCH / 2 : 0), top + j * ROW_H, soft);
+          cell.limit = limit * (soft ? 1.5 : 1);
+          if (gone.has(k)) {
+            cell.popped = true;
+            cell.squeeze = 0;
+            var poppedSprite = sprite(cell.seed, true, 0);
+            cell.node.style.backgroundImage = "url(popped.webp)";
+            cell.node.style.backgroundSize = (BOX * 4) + "px " + (BOX * poppedSprite.rows) + "px";
+            cell.node.style.backgroundPosition = (-poppedSprite.x) + "px " + (-poppedSprite.y) + "px";
+            sheetPopped++;
+          }
+          bubbles.push(cell);
+        }
+      }
+      renderScore();
+    }
+    function dims() {
+      var w = film.clientWidth, h = film.clientHeight;
+      cols = Math.max(1, Math.floor((w - 12 - 2 * R - PITCH / 2) / PITCH) + 1);
+      rows = Math.max(1, Math.floor((h - 12 - 2 * R) / ROW_H) + 1);
+    }
+    function saveSheet() {
+      save("agentGames.bubbles.sheet", { cols:cols, rows:rows, seed:seed, popped:bubbles.filter(function (b) { return b.popped; }).map(function (b) { return b.i; }) });
+    }
+    function haptic(ms) { post({ t:"haptic", ms:ms }); }
+    function pop(cell, wrung, quiet) {
+      if (!cell || cell.popped) return;
+      cell.popped = true;
+      cell.pressed = 0;
+      cell.squeeze = 0;
+      lastPopped = cell.i;
+      sheetPopped++;
+      total++;
+      save("bubbleWrap.total", total);
+      cell.node.style.backgroundImage = "url(popped.webp)";
+      var s = sprite(cell.seed, true, 0);
+      cell.node.style.backgroundSize = (BOX * 4) + "px " + (BOX * s.rows) + "px";
+      cell.node.style.backgroundPosition = (-s.x) + "px " + (-s.y) + "px";
+      cell.node.style.transform = "";
+      cell.node.style.opacity = "1";
+      cell.node.style.setProperty("--dent", "0");
+      var idx = Math.floor(Math.random() * audio.length);
+      try { audio[idx].currentTime = 0; audio[idx].play().catch(function () {}); } catch (_) {}
+      if (!quiet) haptic(wrung || cell.soft ? 8 : 20);
+      renderScore();
+      saveSheet();
+      if (sheetPopped === bubbles.length) completeSheet();
+    }
+    function completeSheet() {
+      var at = Date.now();
+      if (!kept.some(function (entry) { return entry.seed === seed; })) {
+        kept.push({ cols:cols, rows:rows, seed:seed, at:at });
+        save("agentGames.bubbles.kept", kept);
+        caption.textContent = text.just;
+        keptButton.style.display = "";
+      }
+      setTimeout(function () {
+        if (sheetPopped !== bubbles.length) return;
+        if (rolled) {
+          setRoll(false, true);
+          setTimeout(refillSheet, 900);
+        } else refillSheet();
+      }, 650);
+    }
+    function refillSheet() {
+      var old = bubbles.slice();
+      var origin = old.find(function (b) { return b.i === lastPopped; });
+      var ox = origin ? origin.x : film.clientWidth / 2;
+      var oy = origin ? origin.y : film.clientHeight / 2;
+      var far = Math.max(1, Math.max.apply(null, old.map(function (b) { return Math.hypot(b.x - ox, b.y - oy); })));
+      seed = randSeed();
+      sheetPopped = 0;
+      buildSheet(seed, new Set());
+      var rng;
+      refillDelays = bubbles.map(function (b) {
+        rng = randomState(b.seed ^ 0x5bd1e995n);
+        return Math.max(0, Math.floor(300 * Math.hypot(b.x - ox, b.y - oy) / far + (rng() - .5) * 24));
+      });
+      refillFrom = old;
+      refillStart = performance.now();
+      refillAt = refillStart + Math.max.apply(null, refillDelays) + 340;
+      bubbles.forEach(function (b) {
+        b.filling = true;
+        b.fillDelay = refillDelays[b.i] || 0;
+        b.node.style.opacity = "0";
+        b.node.style.transform = "scale(.9)";
+      });
+      haptic(10);
+      saveSheet();
+      animate();
+    }
+    function newSheet() {
+      seed = randSeed();
+      sheetPopped = 0;
+      held.clear();
+      cracking = [];
+      rolled = false;
+      roll = 0;
+      spin = 0;
+      twist = 0;
+      strain = 0;
+      rollButton.textContent = text.roll;
+      buildSheet(seed, new Set());
+      saveSheet();
+      animate();
+    }
+    function renderScore() {
+      var count = bubbles.length;
+      post({ t:"score", text:sheetPopped + " / " + count });
+      if (rolled && keeps.style.display !== "grid") {
+        caption.textContent = zh ? "转动手机拧紧泡泡膜" : "Turn the phone to wring it";
+      } else if (!keeps.style.display || keeps.style.display === "none") {
+        caption.textContent = text.total + total + text.sheets;
+      }
+    }
+    function findBubble(x, y) {
+      for (var i = bubbles.length - 1; i >= 0; i--) {
+        var b = bubbles[i];
+        if (!b.popped && !b.filling && Math.hypot(b.x - x, b.y - y) <= R + 3) return b;
+      }
+      return undefined;
+    }
+    function begin(event) {
+      if (keeps.style.display === "grid" || largeKept.style.display === "flex") return;
+      event.preventDefault();
+      film.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, { x:event.offsetX, y:event.offsetY });
+      if (rolled) return;
+      var b = findBubble(event.offsetX, event.offsetY);
+      if (!b || b.pressed) return;
+      b.pressed = performance.now();
+      b.need = b.soft ? Math.floor((550 + 250 * Math.random()) * Math.pow(.6, Math.min(b.tries, 4))) : 80 + Math.floor(Math.random() * 181);
+      held.set(event.pointerId, { bubble:b, near:Math.hypot(b.x - event.offsetX, b.y - event.offsetY) });
+      haptic(8);
+      animate();
+    }
+    function release(event) {
+      var p = pointers.get(event.pointerId);
+      pointers.delete(event.pointerId);
+      var current = held.get(event.pointerId);
+      held.delete(event.pointerId);
+      if (rolled || !current) return;
+      var b = current.bubble;
+      var duration = performance.now() - b.pressed;
+      b.pressed = 0;
+      if (b.soft) {
+        if (duration >= 45) { b.tries++; haptic(8); }
+      } else if (duration >= 45) pop(b, false, false);
+      animate();
+    }
+    function distanceToSegment(px, py, ax, ay, bx, by) {
+      var dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+      var t = len > 0 ? Math.max(0, Math.min(1, ((px-ax)*dx+(py-ay)*dy)/len)) : 0;
+      return Math.hypot(ax+t*dx-px, ay+t*dy-py);
+    }
+    function move(event) {
+      event.preventDefault();
+      var prev = pointers.get(event.pointerId);
+      if (!prev) return;
+      var next = { x:event.offsetX, y:event.offsetY };
+      pointers.set(event.pointerId, { x:next.x, y:next.y, dx:next.x-prev.x, dy:next.y-prev.y });
+      if (rolled) {
+        var moves = [];
+        pointers.forEach(function (pos, id) {
+          if (pos.dx !== 0 || pos.dy !== 0) moves.push({ id:id, x:pos.x, dy:pos.dy });
+        });
+        if (moves.length) spin += moves.reduce(function (sum, v) { return sum + v.dy; }, 0) / moves.length / tubeRadius();
+        if (moves.length >= 2) {
+          moves.sort(function (a,b) { return a.x-b.x; });
+          var before = twist;
+          twist = Math.max(-2.4, Math.min(2.4, twist + (moves[moves.length-1].dy-moves[0].dy)/tubeRadius()));
+          wring(before, twist);
+        }
+        lastWring = performance.now();
+        pointers.forEach(function (pos) { pos.dx = 0; pos.dy = 0; });
+        animate();
+        return;
+      }
+      bubbles.forEach(function (b) {
+        if (b.popped || b.soft) return;
+        if (Math.hypot(b.x-next.x,b.y-next.y) <= R + 3) return;
+        if (distanceToSegment(b.x,b.y,prev.x,prev.y,next.x,next.y) <= R * .6) pop(b, false, false);
+      });
+      var current = held.get(event.pointerId);
+      var under = findBubble(next.x, next.y);
+      if (current) {
+        var dist = Math.hypot(current.bubble.x-next.x,current.bubble.y-next.y);
+        current.near = Math.min(current.near, dist);
+        if (under !== current.bubble) {
+          held.delete(event.pointerId);
+          current.bubble.pressed = 0;
+          if (current.near <= R*.6 && !current.bubble.soft) pop(current.bubble,false,false);
+          else if (under) begin({ pointerId:event.pointerId, offsetX:next.x, offsetY:next.y, preventDefault:function () {} });
+        }
+      } else if (under) {
+        begin({ pointerId:event.pointerId, offsetX:next.x, offsetY:next.y, preventDefault:function () {} });
+      }
+      animate();
+    }
+    function tubeRadius() { return Math.max(rows,3) * PITCH * .866 / (2 * Math.PI); }
+    function wring(from, to) {
+      var tighter = (from >= 0) === (to >= 0) ? Math.max(0,Math.abs(to)-Math.abs(from)) : Math.abs(to);
+      strain += tighter;
+      bubbles.filter(function (b) { return !b.popped && b.limit <= strain && cracking.indexOf(b.i) < 0; })
+        .sort(function () { return Math.random() - .5; })
+        .forEach(function (b) { cracking.push(b.i); });
+    }
+    function step(now) {
+      var busy = rolled || roll > 0 || cracking.length > 0 || held.size > 0;
+      var dt = lastFrame > 0 ? Math.max(1,Math.min(50,now-lastFrame))/1000 : .016;
+      lastFrame = now;
+      var target = rolled ? 1 : 0;
+      if (roll !== target) {
+        var t = Math.min(1, (now-rollStart)/450);
+        var eased = 1 - Math.pow(1-t,3);
+        roll = t >= 1 ? target : rollFrom + (target-rollFrom)*eased;
+      }
+      if (rolled) {
+        var live = Math.abs(sensorRate) - .35;
+        if (live > 0) {
+          var delta = live * (sensorRate > 0 ? 1 : -1) * 1.4 * dt;
+          var oldTwist = twist;
+          twist = Math.max(-2.4, Math.min(2.4, twist + delta));
+          wring(oldTwist, twist);
+          lastWring = now;
+        }
+        if (now - lastWring > 400 && Math.abs(twist) > .005) twist *= .94;
+      }
+      if (cracking.length && now >= (step.nextCrack || 0)) {
+        var idx = cracking.shift();
+        var b = bubbles[idx];
+        if (b) pop(b, true, false);
+        step.nextCrack = now + 12 + Math.random() * 34;
+      }
+      bubbles.forEach(function (b) {
+        if (b.popped) return;
+        if (b.pressed) {
+          var t = Math.min(1, (now-b.pressed)/b.need);
+          b.squeeze = (b.soft ? .3 : 0) + (1-(b.soft ? .3 : 0)) * (1-Math.pow(1-t,4));
+          if (t >= 1) pop(b,false,false);
+        } else if (b.squeeze > (b.soft ? .3 : 0)) {
+          b.squeeze = Math.max(b.soft ? .3 : 0, b.squeeze-.2);
+          busy = true;
+        }
+        var s = sprite(b.seed,b.popped,b.squeeze);
+        b.node.style.backgroundImage = "url(" + s.image + ")";
+        b.node.style.backgroundSize = (BOX*4) + "px " + (BOX*s.rows) + "px";
+        b.node.style.backgroundPosition = (-s.x) + "px " + (-s.y) + "px";
+        b.node.style.opacity = String(1-.22*b.squeeze);
+        b.node.style.setProperty("--dent", String(.28*b.squeeze));
+        if (b.pressed) b.node.style.transform = "scaleX(" + (1+.05*b.squeeze) + ")";
+        if (b.filling) {
+          var elapsed = now - refillStart - b.fillDelay;
+          if (elapsed <= 0) { b.node.style.opacity = "0"; b.node.style.transform = "scale(.9)"; }
+          else {
+            b.filling = elapsed < 340;
+            var u = Math.min(1,elapsed/340);
+            var scale = u < .55 ? .9+(.135)*(1-Math.pow(1-u/.55,3)) : 1.035+(-.035)*((u-.55)/.45);
+            b.node.style.opacity = String(Math.min(1,elapsed/140));
+            b.node.style.transform = "scale(" + scale + ")";
+          }
+          busy = true;
+        }
+      });
+      if (roll > 0) {
+        var radius = tubeRadius(), k = Math.max(.001, roll / radius), cy = film.clientHeight/2;
+        var turn = spin * roll * roll;
+        var pinch = .16*Math.abs(twist)/2.4*roll;
+        bubbles.forEach(function (b) {
+          var u = b.x / Math.max(film.clientWidth,1);
+          var phi = (b.y-cy)*k + (turn+twist*(u-.5))*roll;
+          var facing = Math.cos(phi);
+          if (facing < .04) { b.node.style.display = "none"; return; }
+          b.node.style.display = "";
+          var waist = 1-pinch*Math.sin(Math.PI*u);
+          b.node.style.left = (b.x-BOX/2) + "px";
+          b.node.style.top = (cy + Math.sin(phi)/k*waist - BOX/2) + "px";
+          b.node.style.opacity = String(Math.min(1,facing/.3));
+          b.node.style.transform = "scaleY(" + (Math.max(.04,facing)*(.9+.1*waist)) + ")";
+        });
+      } else {
+        bubbles.forEach(function (b) {
+          b.node.style.display = "";
+          b.node.style.left = (b.x-BOX/2) + "px";
+          b.node.style.top = (b.y-BOX/2) + "px";
+          if (!b.pressed && !b.filling) b.node.style.transform = "";
+          if (!b.pressed && !b.filling) b.node.style.opacity = "1";
+        });
+      }
+      if (now < refillAt) busy = true;
+      if (busy) requestAnimationFrame(step);
+      else needsFrame = false;
+    }
+    function animate() {
+      if (needsFrame) return;
+      needsFrame = true;
+      requestAnimationFrame(step);
+    }
+    function setRoll(value, silent) {
+      rolled = value;
+      rollFrom = roll;
+      rollStart = performance.now();
+      pointers.clear();
+      held.clear();
+      if (value) {
+        spin = 0; twist = 0; strain = 0; cracking = [];
+      } else {
+        spin = ((spin + Math.PI) % (2*Math.PI)) - Math.PI;
+        twist = 0;
+      }
+      rollButton.textContent = value ? text.unroll : text.roll;
+      post({ t:"gyro", on:value });
+      if (!silent) haptic(10);
+      animate();
+    }
+    function addKeptPicture(entry, host) {
+      var wrap = document.createElement("div");
+      wrap.className = "picture";
+      wrap.style.width = "100%";
+      wrap.style.height = "auto";
+      var pcols = entry.cols, prows = entry.rows;
+      var used = (pcols-1)*PITCH+PITCH/2+2*R;
+      var width = used+12, height = (prows-1)*ROW_H+2*R+12;
+      wrap.style.aspectRatio = width + " / " + height;
+      for (var j=0;j<prows;j++) for (var i=0;i<pcols;i++) {
+        var k=j*pcols+i, node=document.createElement("div");
+        node.className="bubble";
+        var s=sprite(seedFor(entry.seed,k),true,0);
+        node.style.backgroundImage="url(popped.webp)";
+        node.style.backgroundSize=(BOX*4)+"px "+(BOX*s.rows)+"px";
+        node.style.backgroundPosition=(-s.x)+"px "+(-s.y)+"px";
+        node.style.left=((6+R+i*PITCH+(j%2?PITCH/2:0))-BOX/2)+"px";
+        node.style.top=((6+R+j*ROW_H)-BOX/2)+"px";
+        wrap.appendChild(node);
+      }
+      host.appendChild(wrap);
+    }
+    function showKept() {
+      keptButton.style.display = "none";
+      rollButton.style.display = "none";
+      freshButton.style.display = "none";
+      film.style.visibility = "hidden";
+      keeps.style.display = "grid";
+      keeps.innerHTML = "";
+      kept.slice().reverse().forEach(function (entry, offset) {
+        var index = kept.length-1-offset;
+        var item = document.createElement("div");
+        item.className="kept";
+        addKeptPicture(entry,item);
+        var title=document.createElement("strong");
+        title.textContent=text.sheet+(index+1);
+        var day=document.createElement("small");
+        day.textContent=new Intl.DateTimeFormat(zh?"zh-CN":"en-US",{dateStyle:"medium"}).format(new Date(entry.at));
+        item.appendChild(title); item.appendChild(day);
+        item.addEventListener("click",function(){ viewing=index; showLarge(); });
+        keeps.appendChild(item);
+      });
+      caption.textContent=text.kept+kept.length;
+      keptButton.textContent=text.back;
+    }
+    function showLarge() {
+      keeps.style.display="none";
+      largeKept.innerHTML="";
+      if (viewing >= 0 && kept[viewing]) addKeptPicture(kept[viewing],largeKept);
+      largeKept.style.display="flex";
+    }
+    function leaveKept() {
+      viewing=-1;
+      largeKept.style.display="none";
+      keeps.style.display="none";
+      film.style.visibility="";
+      keptButton.style.display=kept.length?"":"none";
+      rollButton.style.display="";
+      freshButton.style.display="";
+      keptButton.textContent=text.keep;
+      renderScore();
+    }
+    function updateLabels() {
+      rollButton.textContent=rolled?text.unroll:text.roll;
+      freshButton.textContent=text.fresh;
+      keptButton.textContent=text.keep;
+    }
+    film.addEventListener("pointerdown",begin);
+    film.addEventListener("pointermove",move);
+    film.addEventListener("pointerup",release);
+    film.addEventListener("pointercancel",release);
+    rollButton.addEventListener("click",function(){ setRoll(!rolled); });
+    freshButton.addEventListener("click",newSheet);
+    keptButton.addEventListener("click",function(){
+      if (keeps.style.display==="grid") leaveKept();
+      else if (largeKept.style.display==="flex") { largeKept.style.display="none"; keeps.style.display="grid"; }
+      else showKept();
+    });
+    largeKept.addEventListener("click",function(){ largeKept.style.display="none"; keeps.style.display="grid"; });
+    window.__setTheme=function(theme){ root.classList.toggle("dark",theme==="dark"); };
+    window.__agentGyro=function(rate){ sensorRate=Number(rate)||0; if (rolled) animate(); };
+    function layout() {
+      var oldCols=cols, oldRows=rows;
+      dims();
+      if (oldCols===cols && oldRows===rows && bubbles.length) return;
+      var loaded=null;
+      try { loaded=JSON.parse(AlmaHost.load()||"null"); } catch (_) {}
+      var good=loaded&&loaded.cols===cols&&loaded.rows===rows&&Number(loaded.seed)>0;
+      seed=good?Number(loaded.seed):randSeed();
+      sheetPopped=0;
+      buildSheet(seed,new Set(good&&Array.isArray(loaded.popped)?loaded.popped:[]));
+      sheetPopped=bubbles.filter(function(b){return b.popped;}).length;
+      renderScore();
+      saveSheet();
+    }
+    try {
+      total=Number(AlmaHost.load("bubbleWrap.total")||"0")||0;
+      kept=JSON.parse(AlmaHost.load("agentGames.bubbles.kept")||"[]")||[];
+    } catch (_) { total=0; kept=[]; }
+    keptButton.style.display=kept.length?"":"none";
+    updateLabels();
+    new ResizeObserver(layout).observe(film);
+    layout();
+  })();
+  </script>
+</body>
+</html>

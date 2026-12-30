@@ -1,0 +1,2652 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Alma for HarmonyOS"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Alma"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Alma"
+    },
+    {
+      "name": "microphone_reason",
+      "value": "Dictate messages into the composer"
+    },
+    {
+      "name": "chat_dictate",
+      "value": "Dictate"
+    },
+    {
+      "name": "chat_stop_dictation",
+      "value": "Stop dictation"
+    },
+    {
+      "name": "chat_read_aloud",
+      "value": "Read aloud"
+    },
+    {
+      "name": "chat_stop_reading",
+      "value": "Stop reading"
+    },
+    {
+      "name": "chat_hold_to_talk",
+      "value": "Hold to talk"
+    },
+    {
+      "name": "chat_hold_release_send",
+      "value": "Release to send"
+    },
+    {
+      "name": "chat_hold_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "chat_hold_edit",
+      "value": "Edit"
+    },
+    {
+      "name": "chat_hold_polish",
+      "value": "Polish"
+    },
+    {
+      "name": "chat_hold_polishing",
+      "value": "Polishing…"
+    },
+    {
+      "name": "chat_hold_too_short",
+      "value": "That recording was too short. Try again."
+    },
+    {
+      "name": "chat_hold_polish_failed",
+      "value": "Could not polish speech. The original words were added."
+    },
+    {
+      "name": "chat_activity_thinking",
+      "value": "Thinking"
+    },
+    {
+      "name": "chat_activity_thought",
+      "value": "Thought"
+    },
+    {
+      "name": "chat_activity_thought_for",
+      "value": "Thought for {duration}"
+    },
+    {
+      "name": "chat_activity_exploring",
+      "value": "Exploring"
+    },
+    {
+      "name": "chat_activity_explored",
+      "value": "Explored"
+    },
+    {
+      "name": "chat_activity_making",
+      "value": "Making"
+    },
+    {
+      "name": "chat_activity_made",
+      "value": "Made"
+    },
+    {
+      "name": "chat_activity_running",
+      "value": "Running"
+    },
+    {
+      "name": "chat_activity_ran",
+      "value": "Ran"
+    },
+    {
+      "name": "chat_activity_using",
+      "value": "Using"
+    },
+    {
+      "name": "chat_activity_used",
+      "value": "Used"
+    },
+    {
+      "name": "chat_activity_working",
+      "value": "Working"
+    },
+    {
+      "name": "chat_activity_worked",
+      "value": "Worked"
+    },
+    {
+      "name": "chat_activity_file_one",
+      "value": "1 file"
+    },
+    {
+      "name": "chat_activity_file_many",
+      "value": "{count} files"
+    },
+    {
+      "name": "chat_activity_place_one",
+      "value": "1 place"
+    },
+    {
+      "name": "chat_activity_place_many",
+      "value": "{count} places"
+    },
+    {
+      "name": "chat_activity_create_one",
+      "value": "1 create"
+    },
+    {
+      "name": "chat_activity_create_many",
+      "value": "{count} creates"
+    },
+    {
+      "name": "chat_activity_edit_one",
+      "value": "1 edit"
+    },
+    {
+      "name": "chat_activity_edit_many",
+      "value": "{count} edits"
+    },
+    {
+      "name": "chat_activity_separator",
+      "value": ", "
+    },
+    {
+      "name": "chat_activity_command_one",
+      "value": "1 command"
+    },
+    {
+      "name": "chat_activity_command_many",
+      "value": "{count} commands"
+    },
+    {
+      "name": "chat_activity_step_one",
+      "value": "1 step"
+    },
+    {
+      "name": "chat_activity_step_many",
+      "value": "{count} steps"
+    },
+    {
+      "name": "chat_activity_tool_used_one",
+      "value": "1 tool used"
+    },
+    {
+      "name": "chat_activity_tool_used_many",
+      "value": "{count} tools used"
+    },
+    {
+      "name": "chat_activity_expand",
+      "value": "Expand activity"
+    },
+    {
+      "name": "chat_activity_collapse",
+      "value": "Collapse activity"
+    },
+    {
+      "name": "chat_activity_expand_all",
+      "value": "Expand all"
+    },
+    {
+      "name": "chat_activity_collapse_all",
+      "value": "Collapse all"
+    },
+    {
+      "name": "chat_subagents_title",
+      "value": "Subagents"
+    },
+    {
+      "name": "chat_subagents_empty_title",
+      "value": "No Subagents"
+    },
+    {
+      "name": "chat_subagents_empty_detail",
+      "value": "Agents this chat delegates to show up here."
+    },
+    {
+      "name": "chat_subagent_fallback",
+      "value": "Subagent"
+    },
+    {
+      "name": "chat_subagent_prompt",
+      "value": "Prompt"
+    },
+    {
+      "name": "chat_subagent_tool_call_one",
+      "value": "1 tool call"
+    },
+    {
+      "name": "chat_subagent_tool_call_many",
+      "value": "{count} tool calls"
+    },
+    {
+      "name": "chat_subagent_running",
+      "value": "Running"
+    },
+    {
+      "name": "chat_subagent_working",
+      "value": "Working"
+    },
+    {
+      "name": "chat_subagent_interrupted",
+      "value": "Interrupted"
+    },
+    {
+      "name": "chat_subagent_stopped",
+      "value": "Stopped"
+    },
+    {
+      "name": "chat_subagent_failed",
+      "value": "Failed"
+    },
+    {
+      "name": "chat_subagent_done",
+      "value": "Done"
+    },
+    {
+      "name": "chat_subagent_resume_stopped",
+      "value": "This agent stopped before it finished. Resume it from where it stopped; its answer goes back to the chat."
+    },
+    {
+      "name": "chat_subagent_resume_interrupted",
+      "value": "The computer quit while this agent was working. Resume it from where it stopped; its answer goes back to the chat."
+    },
+    {
+      "name": "chat_subagent_resume",
+      "value": "Resume"
+    },
+    {
+      "name": "chat_subagent_resuming",
+      "value": "Resuming…"
+    },
+    {
+      "name": "chat_subagent_loading",
+      "value": "Loading…"
+    },
+    {
+      "name": "chat_subagent_starting",
+      "value": "Starting…"
+    },
+    {
+      "name": "chat_subagent_result",
+      "value": "Result"
+    },
+    {
+      "name": "chat_subagent_no_transcript",
+      "value": "No transcript"
+    },
+    {
+      "name": "chat_subagent_close",
+      "value": "Done"
+    },
+    {
+      "name": "chat_subagent_back",
+      "value": "Back"
+    },
+    {
+      "name": "chat_subagent_input",
+      "value": "Input"
+    },
+    {
+      "name": "chat_subagent_output",
+      "value": "Output"
+    },
+    {
+      "name": "chat_subagent_error",
+      "value": "Error"
+    },
+    {
+      "name": "chat_subagent_empty_payload",
+      "value": "No input or output yet."
+    },
+    {
+      "name": "chat_subagent_tool",
+      "value": "Tool"
+    },
+    {
+      "name": "agent_steps_command_one",
+      "value": "ran 1 command"
+    },
+    {
+      "name": "agent_steps_working",
+      "value": "Working…"
+    },
+    {
+      "name": "agent_steps_command_many",
+      "value": "ran {count} commands"
+    },
+    {
+      "name": "agent_steps_edit_one",
+      "value": "edited 1 file"
+    },
+    {
+      "name": "agent_steps_edit_many",
+      "value": "edited {count} files"
+    },
+    {
+      "name": "agent_steps_read_one",
+      "value": "read 1 file"
+    },
+    {
+      "name": "agent_steps_read_many",
+      "value": "read {count} files"
+    },
+    {
+      "name": "agent_steps_search_one",
+      "value": "searched once"
+    },
+    {
+      "name": "agent_steps_search_many",
+      "value": "searched {count} times"
+    },
+    {
+      "name": "agent_steps_web_one",
+      "value": "looked up 1 page"
+    },
+    {
+      "name": "agent_steps_web_many",
+      "value": "looked up {count} pages"
+    },
+    {
+      "name": "agent_steps_agent_one",
+      "value": "ran 1 subagent"
+    },
+    {
+      "name": "agent_steps_agent_many",
+      "value": "ran {count} subagents"
+    },
+    {
+      "name": "agent_steps_other_one",
+      "value": "1 other step"
+    },
+    {
+      "name": "agent_steps_other_many",
+      "value": "{count} other steps"
+    },
+    {
+      "name": "shortcut_new_chat",
+      "value": "New Chat"
+    },
+    {
+      "name": "shortcut_voice_chat",
+      "value": "Voice Chat"
+    },
+    {
+      "name": "shortcut_personal_chat",
+      "value": "Alma"
+    },
+    {
+      "name": "shortcut_agents",
+      "value": "Agents"
+    },
+    {
+      "name": "archive_title",
+      "value": "Archived"
+    },
+    {
+      "name": "archive_refresh",
+      "value": "Refresh"
+    },
+    {
+      "name": "archive_search",
+      "value": "Search archived chats"
+    },
+    {
+      "name": "archive_loading",
+      "value": "Loading archived chats…"
+    },
+    {
+      "name": "archive_load_failed",
+      "value": "Could not load archived chats"
+    },
+    {
+      "name": "archive_try_again",
+      "value": "Try Again"
+    },
+    {
+      "name": "archive_no_matches",
+      "value": "No matching chats"
+    },
+    {
+      "name": "archive_empty",
+      "value": "No archived chats"
+    },
+    {
+      "name": "archive_searching",
+      "value": "Searching…"
+    },
+    {
+      "name": "archive_searching_contents",
+      "value": "Searching chat contents…"
+    },
+    {
+      "name": "archive_options",
+      "value": "Archived chat options"
+    },
+    {
+      "name": "archive_opening",
+      "value": "Opening…"
+    },
+    {
+      "name": "archive_reopen",
+      "value": "Reopen"
+    },
+    {
+      "name": "archive_forget",
+      "value": "Forget"
+    },
+    {
+      "name": "archive_chat",
+      "value": "Archive Chat"
+    },
+    {
+      "name": "archive_back",
+      "value": "Back"
+    },
+    {
+      "name": "archive_reopen_failed",
+      "value": "Could not reopen the chat"
+    },
+    {
+      "name": "archive_forget_failed",
+      "value": "Could not forget the chat"
+    },
+    {
+      "name": "share_send_to",
+      "value": "Send to"
+    },
+    {
+      "name": "share_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "share_search",
+      "value": "Search chats"
+    },
+    {
+      "name": "share_new_chat",
+      "value": "New chat"
+    },
+    {
+      "name": "share_no_results",
+      "value": "No results"
+    },
+    {
+      "name": "chat_attach_title",
+      "value": "Add attachment"
+    },
+    {
+      "name": "chat_attach_image",
+      "value": "Choose image"
+    },
+    {
+      "name": "chat_attach_paste_image",
+      "value": "Paste image"
+    },
+    {
+      "name": "chat_attach_paste_unavailable",
+      "value": "No image is available on the clipboard."
+    },
+    {
+      "name": "chat_attach_paste_failed",
+      "value": "Could not paste the image from the clipboard."
+    },
+    {
+      "name": "chat_attach_paste_reason",
+      "value": "Read clipboard content when you choose Paste"
+    },
+    {
+      "name": "chat_attach_file",
+      "value": "Choose file"
+    },
+    {
+      "name": "chat_attach_video",
+      "value": "Choose video"
+    },
+    {
+      "name": "chat_image_close",
+      "value": "Close image"
+    },
+    {
+      "name": "chat_image_share",
+      "value": "Share image"
+    },
+    {
+      "name": "chat_image_save",
+      "value": "Save image"
+    },
+    {
+      "name": "chat_image_unavailable",
+      "value": "Image unavailable"
+    },
+    {
+      "name": "chat_image_load_failed",
+      "value": "Could not load this image."
+    },
+    {
+      "name": "chat_image_save_failed",
+      "value": "Could not save this image."
+    },
+    {
+      "name": "chat_image_share_failed",
+      "value": "Could not share this image."
+    },
+    {
+      "name": "chat_image_annotate",
+      "value": "Annotate image"
+    },
+    {
+      "name": "chat_annotate_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "chat_annotate_undo",
+      "value": "Undo"
+    },
+    {
+      "name": "chat_annotate_redo",
+      "value": "Redo"
+    },
+    {
+      "name": "chat_annotate_apply",
+      "value": "Apply"
+    },
+    {
+      "name": "chat_annotate_sending",
+      "value": "Sending"
+    },
+    {
+      "name": "chat_annotate_box",
+      "value": "Box"
+    },
+    {
+      "name": "chat_annotate_circle",
+      "value": "Circle"
+    },
+    {
+      "name": "chat_annotate_arrow",
+      "value": "Arrow"
+    },
+    {
+      "name": "chat_annotate_draw",
+      "value": "Draw"
+    },
+    {
+      "name": "chat_annotate_note",
+      "value": "Note"
+    },
+    {
+      "name": "chat_annotate_edit_note",
+      "value": "Edit note"
+    },
+    {
+      "name": "chat_annotate_add_note",
+      "value": "Add a note"
+    },
+    {
+      "name": "chat_annotate_overall_placeholder",
+      "value": "Overall note: style, lighting, keep unchanged…"
+    },
+    {
+      "name": "chat_annotate_mark_placeholder",
+      "value": "What to change here?"
+    },
+    {
+      "name": "chat_annotate_remove_mark",
+      "value": "Remove this mark"
+    },
+    {
+      "name": "chat_annotate_done",
+      "value": "Done"
+    },
+    {
+      "name": "chat_annotate_area",
+      "value": "Image annotation drawing area"
+    },
+    {
+      "name": "chat_annotate_render_failed",
+      "value": "The image could not be rendered."
+    },
+    {
+      "name": "chat_annotate_apply_failed",
+      "value": "Could not apply the image edit."
+    },
+    {
+      "name": "chat_image_edit_wait",
+      "value": "Wait for the current message to finish sending."
+    },
+    {
+      "name": "chat_image_edit_not_connected",
+      "value": "Not connected to the computer."
+    },
+    {
+      "name": "chat_image_edit_upload_failed",
+      "value": "Could not send the annotated image to the computer."
+    },
+    {
+      "name": "chat_video_play",
+      "value": "Play video"
+    },
+    {
+      "name": "chat_file_open",
+      "value": "Open file"
+    },
+    {
+      "name": "chat_file_open_with_app",
+      "value": "Open with another app"
+    },
+    {
+      "name": "chat_video_close",
+      "value": "Close video"
+    },
+    {
+      "name": "chat_video_load_failed",
+      "value": "Could not load this video."
+    },
+    {
+      "name": "chat_video_play_failed",
+      "value": "Could not play this video."
+    },
+    {
+      "name": "chat_video_too_large",
+      "value": "This video is too long to send. Try a shorter clip."
+    },
+    {
+      "name": "chat_video_convert_unavailable",
+      "value": "Video conversion is not available on this device."
+    },
+    {
+      "name": "chat_video_read_failed",
+      "value": "The video couldn't be read."
+    },
+    {
+      "name": "chat_video_convert_failed",
+      "value": "This video can't be converted."
+    },
+    {
+      "name": "chat_file_open_failed",
+      "value": "Could not open this file."
+    },
+    {
+      "name": "chat_mermaid_open",
+      "value": "Open diagram"
+    },
+    {
+      "name": "chat_mermaid_show_source",
+      "value": "Show source"
+    },
+    {
+      "name": "chat_mermaid_show_diagram",
+      "value": "Show diagram"
+    },
+    {
+      "name": "chat_mermaid_copy",
+      "value": "Copy diagram source"
+    },
+    {
+      "name": "chat_mermaid_copied",
+      "value": "Diagram source copied"
+    },
+    {
+      "name": "chat_mermaid_close",
+      "value": "Close diagram"
+    },
+    {
+      "name": "agent_find",
+      "value": "Find"
+    },
+    {
+      "name": "agent_find_prompt",
+      "value": "Find in chat"
+    },
+    {
+      "name": "agent_find_no_matches",
+      "value": "No matches"
+    },
+    {
+      "name": "agent_find_previous",
+      "value": "Previous match"
+    },
+    {
+      "name": "agent_find_next",
+      "value": "Next match"
+    },
+    {
+      "name": "agent_find_done",
+      "value": "Done"
+    },
+    {
+      "name": "agent_muted",
+      "value": "Muted"
+    },
+    {
+      "name": "agent_mute_tab",
+      "value": "Mute Tab"
+    },
+    {
+      "name": "agent_unmute_tab",
+      "value": "Unmute Tab"
+    },
+    {
+      "name": "agent_mute_workspace",
+      "value": "Mute Notifications"
+    },
+    {
+      "name": "agent_unmute_workspace",
+      "value": "Unmute Notifications"
+    },
+    {
+      "name": "agent_later",
+      "value": "Later"
+    },
+    {
+      "name": "agent_done",
+      "value": "Done"
+    },
+    {
+      "name": "agent_done_unread",
+      "value": "Unread completed agent"
+    },
+    {
+      "name": "agent_back_to_list",
+      "value": "Back to List"
+    },
+    {
+      "name": "agent_later_one_hour",
+      "value": "Later · In 1 Hour"
+    },
+    {
+      "name": "agent_later_evening",
+      "value": "Later · This Evening"
+    },
+    {
+      "name": "agent_later_tomorrow",
+      "value": "Later · Tomorrow Morning"
+    },
+    {
+      "name": "agent_later_until",
+      "value": "Until"
+    },
+    {
+      "name": "agent_landed_dirty",
+      "value": "Changes not committed"
+    },
+    {
+      "name": "agent_landed_ahead",
+      "value": "Not merged"
+    },
+    {
+      "name": "agent_landed_clean",
+      "value": "Landed"
+    },
+    {
+      "name": "boards_open_chat",
+      "value": "Open chat"
+    },
+    {
+      "name": "boards_settings",
+      "value": "Board settings"
+    },
+    {
+      "name": "boards_sync_agents",
+      "value": "Sync from Agents"
+    },
+    {
+      "name": "boards_new_card",
+      "value": "New card"
+    },
+    {
+      "name": "boards_add",
+      "value": "Add"
+    },
+    {
+      "name": "boards_add_card",
+      "value": "Add card"
+    },
+    {
+      "name": "boards_chat_stops_review",
+      "value": "Cards move to Review when a chat stops."
+    },
+    {
+      "name": "boards_new_board",
+      "value": "New board"
+    },
+    {
+      "name": "boards_new",
+      "value": "New"
+    },
+    {
+      "name": "boards_save",
+      "value": "Save"
+    },
+    {
+      "name": "boards_create",
+      "value": "Create"
+    },
+    {
+      "name": "boards_name",
+      "value": "Name"
+    },
+    {
+      "name": "boards_auto_run",
+      "value": "Auto-run To do"
+    },
+    {
+      "name": "boards_back",
+      "value": "Back"
+    },
+    {
+      "name": "boards_empty",
+      "value": "No boards yet"
+    },
+    {
+      "name": "boards_auto_run_short",
+      "value": "Auto-run"
+    },
+    {
+      "name": "boards_parallel",
+      "value": "parallel"
+    },
+    {
+      "name": "boards_lane_empty",
+      "value": "Cards in this lane will appear here."
+    },
+    {
+      "name": "boards_lane_title",
+      "value": "Nothing in this lane"
+    },
+    {
+      "name": "boards_at_once",
+      "value": "At once"
+    },
+    {
+      "name": "boards_personal_follows",
+      "value": "Personal agent follows"
+    },
+    {
+      "name": "boards_store_in_project",
+      "value": "Store in project"
+    },
+    {
+      "name": "boards_sync_issues",
+      "value": "Sync issues"
+    },
+    {
+      "name": "boards_issue_label",
+      "value": "Label"
+    },
+    {
+      "name": "boards_all_issues",
+      "value": "All issues"
+    },
+    {
+      "name": "boards_close_issues",
+      "value": "Close issues when done"
+    },
+    {
+      "name": "boards_sync_project",
+      "value": "Sync with Project"
+    },
+    {
+      "name": "boards_project_off",
+      "value": "Off"
+    },
+    {
+      "name": "boards_no_projects",
+      "value": "No projects"
+    },
+    {
+      "name": "boards_delete_board",
+      "value": "Delete board"
+    },
+    {
+      "name": "boards_delete_board_confirm",
+      "value": "Delete this board?"
+    },
+    {
+      "name": "boards_delete_board_message",
+      "value": "Its cards are deleted too. Their chats stay open."
+    },
+    {
+      "name": "boards_answer_in_chat",
+      "value": "Answer in chat"
+    },
+    {
+      "name": "boards_done",
+      "value": "Done"
+    },
+    {
+      "name": "boards_title",
+      "value": "Title"
+    },
+    {
+      "name": "boards_untitled",
+      "value": "Untitled"
+    },
+    {
+      "name": "boards_task",
+      "value": "What should the agent do?"
+    },
+    {
+      "name": "boards_files",
+      "value": "Files"
+    },
+    {
+      "name": "boards_workspace",
+      "value": "Workspace"
+    },
+    {
+      "name": "boards_folder",
+      "value": "Folder"
+    },
+    {
+      "name": "boards_agent",
+      "value": "Agent"
+    },
+    {
+      "name": "boards_default",
+      "value": "Default"
+    },
+    {
+      "name": "boards_model",
+      "value": "Model"
+    },
+    {
+      "name": "boards_model_id",
+      "value": "Model ID"
+    },
+    {
+      "name": "boards_effort",
+      "value": "Thinking effort"
+    },
+    {
+      "name": "boards_advanced",
+      "value": "Advanced"
+    },
+    {
+      "name": "boards_move_to",
+      "value": "Move to"
+    },
+    {
+      "name": "boards_start",
+      "value": "Start"
+    },
+    {
+      "name": "boards_not_yet",
+      "value": "Not yet: what's still missing?"
+    },
+    {
+      "name": "boards_send_back",
+      "value": "Send back"
+    },
+    {
+      "name": "boards_accept",
+      "value": "Accept"
+    },
+    {
+      "name": "boards_create_issue",
+      "value": "Create issue"
+    },
+    {
+      "name": "boards_add_to_project",
+      "value": "Add to project"
+    },
+    {
+      "name": "boards_delete_card",
+      "value": "Delete card"
+    },
+    {
+      "name": "boards_delete_confirm",
+      "value": "Delete this card?"
+    },
+    {
+      "name": "boards_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "boards_send",
+      "value": "Send"
+    },
+    {
+      "name": "boards_chat_stays_open",
+      "value": "Its chat stays open."
+    },
+    {
+      "name": "boards_card_removed",
+      "value": "The card is removed from the board."
+    },
+    {
+      "name": "boards_could_not_open",
+      "value": "Could not open the attachment."
+    },
+    {
+      "name": "threads_cancel_selection",
+      "value": "Cancel"
+    },
+    {
+      "name": "threads_select_all",
+      "value": "Select all"
+    },
+    {
+      "name": "threads_deselect_all",
+      "value": "Deselect all"
+    },
+    {
+      "name": "threads_filter_not_renamed",
+      "value": "Not Renamed"
+    },
+    {
+      "name": "threads_filter_waiting",
+      "value": "Waiting for Me"
+    },
+    {
+      "name": "threads_filter_unread",
+      "value": "Unread Replies"
+    },
+    {
+      "name": "threads_show_all_chats",
+      "value": "Show All Chats"
+    },
+    {
+      "name": "threads_no_matching_chats",
+      "value": "No matching chats"
+    },
+    {
+      "name": "quick_widget_name",
+      "value": "Quick Chat"
+    },
+    {
+      "name": "quick_widget_desc",
+      "value": "Quickly open a new chat, Alma, voice chat, or Agents."
+    },
+    {
+      "name": "live_translation_title",
+      "value": "Live Translation"
+    },
+    {
+      "name": "live_translation_mode",
+      "value": "Mode"
+    },
+    {
+      "name": "live_translation_source",
+      "value": "Source language"
+    },
+    {
+      "name": "live_translation_target",
+      "value": "Target language"
+    },
+    {
+      "name": "live_translation_emphasis",
+      "value": "Emphasize"
+    },
+    {
+      "name": "live_translation_model",
+      "value": "Translation Model"
+    },
+    {
+      "name": "live_translation_footer",
+      "value": "Finished assistant paragraphs can be translated automatically or on request."
+    },
+    {
+      "name": "live_translation_off",
+      "value": "Off"
+    },
+    {
+      "name": "live_translation_translation",
+      "value": "Translation"
+    },
+    {
+      "name": "live_translation_bilingual",
+      "value": "Bilingual"
+    },
+    {
+      "name": "live_translation_on_demand",
+      "value": "On demand"
+    },
+    {
+      "name": "live_translation_original",
+      "value": "Original"
+    },
+    {
+      "name": "live_translation_auto",
+      "value": "Auto-detect"
+    },
+    {
+      "name": "chat_translate",
+      "value": "Translate"
+    },
+    {
+      "name": "chat_hide_translation",
+      "value": "Hide translation"
+    },
+    {
+      "name": "chat_translating",
+      "value": "Translating…"
+    },
+    {
+      "name": "chat_prompt_optimize",
+      "value": "Optimize"
+    },
+    {
+      "name": "chat_prompt_optimizing",
+      "value": "Optimizing…"
+    },
+    {
+      "name": "chat_prompt_optimize_undo",
+      "value": "Undo"
+    },
+    {
+      "name": "chat_prompt_optimize_failed",
+      "value": "Failed to optimize prompt."
+    },
+    {
+      "name": "chat_side_command_hint",
+      "value": "Ask beside this chat; /btw is an alias."
+    },
+    {
+      "name": "chat_prompts_loading",
+      "value": "Loading saved prompts…"
+    },
+    {
+      "name": "chat_prompts_empty",
+      "value": "No saved prompts match this command."
+    },
+    {
+      "name": "chat_select_text",
+      "value": "Select Text"
+    },
+    {
+      "name": "chat_share_text",
+      "value": "Share"
+    },
+    {
+      "name": "chat_share_text_failed",
+      "value": "Could not share this text."
+    },
+    {
+      "name": "chat_artifact_title",
+      "value": "Interactive Card"
+    },
+    {
+      "name": "chat_artifact_fullscreen",
+      "value": "Full screen"
+    },
+    {
+      "name": "chat_artifact_share",
+      "value": "Share as web page"
+    },
+    {
+      "name": "chat_artifact_share_link",
+      "value": "Share link"
+    },
+    {
+      "name": "chat_artifact_manage_share",
+      "value": "Manage shared link"
+    },
+    {
+      "name": "chat_artifact_shared",
+      "value": "Shared"
+    },
+    {
+      "name": "chat_artifact_public_link",
+      "value": "Public Web Link"
+    },
+    {
+      "name": "chat_artifact_views",
+      "value": "Views"
+    },
+    {
+      "name": "chat_artifact_passcode_protected",
+      "value": "Protected with a passcode"
+    },
+    {
+      "name": "chat_artifact_anyone_link",
+      "value": "Anyone with the link can view"
+    },
+    {
+      "name": "chat_artifact_expiration",
+      "value": "Expiration"
+    },
+    {
+      "name": "chat_artifact_never_expires",
+      "value": "Never expires"
+    },
+    {
+      "name": "chat_artifact_expire_7_days",
+      "value": "7 days"
+    },
+    {
+      "name": "chat_artifact_expire_30_days",
+      "value": "30 days"
+    },
+    {
+      "name": "chat_artifact_passcode_placeholder",
+      "value": "Enter passcode"
+    },
+    {
+      "name": "chat_artifact_set_passcode",
+      "value": "Set Passcode"
+    },
+    {
+      "name": "chat_artifact_change_passcode",
+      "value": "Change Passcode"
+    },
+    {
+      "name": "chat_artifact_remove_passcode",
+      "value": "Remove Passcode"
+    },
+    {
+      "name": "chat_artifact_stop_sharing",
+      "value": "Stop Sharing"
+    },
+    {
+      "name": "chat_artifact_copied",
+      "value": "Copied"
+    },
+    {
+      "name": "chat_artifact_saved",
+      "value": "Saved"
+    },
+    {
+      "name": "chat_artifact_update",
+      "value": "Update Published Page"
+    },
+    {
+      "name": "chat_artifact_share_failed",
+      "value": "Could not share this card."
+    },
+    {
+      "name": "chat_open_in_browser",
+      "value": "Open in Browser"
+    },
+    {
+      "name": "chat_open_on_computer",
+      "value": "Open on Computer"
+    },
+    {
+      "name": "chat_open_on_computer_failed",
+      "value": "Could not open the link on the computer."
+    },
+    {
+      "name": "chat_copy_link",
+      "value": "Copy Link"
+    },
+    {
+      "name": "chat_live_translation",
+      "value": "Live translation"
+    },
+    {
+      "name": "chat_side_chat",
+      "value": "Side Chat"
+    },
+    {
+      "name": "chat_ask_in_side_chat",
+      "value": "Ask in Side Chat"
+    },
+    {
+      "name": "chat_side_chats",
+      "value": "Side Chats"
+    },
+    {
+      "name": "chat_new_side_chat",
+      "value": "New Side Chat"
+    },
+    {
+      "name": "chat_allow_commands",
+      "value": "Can run commands"
+    },
+    {
+      "name": "chat_bring_back",
+      "value": "Bring Back"
+    },
+    {
+      "name": "chat_close_side_chat",
+      "value": "Close Side Chat"
+    },
+    {
+      "name": "chat_side_chat_open_failed",
+      "value": "Could not open the side chat."
+    },
+    {
+      "name": "chat_side_chat_create_failed",
+      "value": "Could not create the side chat."
+    },
+    {
+      "name": "chat_side_chat_create_retry",
+      "value": "Could not create the side chat. Try again."
+    },
+    {
+      "name": "chat_message_not_delivered",
+      "value": "Your message didn't reach your computer."
+    },
+    {
+      "name": "chat_context_compacted",
+      "value": "Context compacted"
+    },
+    {
+      "name": "chat_compaction_one_message",
+      "value": "1 message"
+    },
+    {
+      "name": "chat_compaction_messages",
+      "value": "%d messages"
+    },
+    {
+      "name": "chat_compaction_saved",
+      "value": "%s saved"
+    },
+    {
+      "name": "chat_compaction_tokens",
+      "value": "%s tokens"
+    },
+    {
+      "name": "chat_compaction_summary_title",
+      "value": "Compacted context"
+    },
+    {
+      "name": "chat_send_retry",
+      "value": "Retry"
+    },
+    {
+      "name": "chat_outbox_save_failed",
+      "value": "Could not save this message for delivery."
+    },
+    {
+      "name": "chat_conversation_load_failed",
+      "value": "Could not load the conversation."
+    },
+    {
+      "name": "chat_alma_conversation_start_failed",
+      "value": "Could not start a conversation with Alma."
+    },
+    {
+      "name": "chat_alma_conversation_create_failed",
+      "value": "Couldn't create the chat"
+    },
+    {
+      "name": "chat_side_chat_unreadable",
+      "value": "The host returned an unreadable side chat."
+    },
+    {
+      "name": "chat_side_chat_permission_failed",
+      "value": "Could not save the command permission."
+    },
+    {
+      "name": "chat_side_chat_load_failed",
+      "value": "Could not load the full side chat."
+    },
+    {
+      "name": "workspace_file_options",
+      "value": "File options"
+    },
+    {
+      "name": "workspace_desktop_layout",
+      "value": "Desktop Layout"
+    },
+    {
+      "name": "workspace_mobile_layout",
+      "value": "Mobile Layout"
+    },
+    {
+      "name": "workspace_save",
+      "value": "Save"
+    },
+    {
+      "name": "workspace_share",
+      "value": "Share"
+    },
+    {
+      "name": "workspace_copy",
+      "value": "Copy"
+    },
+    {
+      "name": "workspace_select",
+      "value": "Select"
+    },
+    {
+      "name": "workspace_select_files",
+      "value": "Select files"
+    },
+    {
+      "name": "workspace_selected_prefix",
+      "value": "Selected: "
+    },
+    {
+      "name": "workspace_saving",
+      "value": "Saving…"
+    },
+    {
+      "name": "workspace_sharing",
+      "value": "Sharing…"
+    },
+    {
+      "name": "workspace_copying",
+      "value": "Copying…"
+    },
+    {
+      "name": "workspace_saved",
+      "value": "Saved"
+    },
+    {
+      "name": "workspace_shared",
+      "value": "Shared"
+    },
+    {
+      "name": "workspace_copied",
+      "value": "Copied"
+    },
+    {
+      "name": "workspace_not_connected",
+      "value": "Not connected to your computer."
+    },
+    {
+      "name": "workspace_export_tools_unavailable",
+      "value": "Could not access file tools."
+    },
+    {
+      "name": "workspace_export_failed",
+      "value": "Could not export or copy the selected files."
+    },
+    {
+      "name": "screen_mouse_mode",
+      "value": "Mouse mode"
+    },
+    {
+      "name": "screen_touch_mode",
+      "value": "Touch mode"
+    },
+    {
+      "name": "screen_hint_mouse_title",
+      "value": "Mouse mode"
+    },
+    {
+      "name": "screen_hint_mouse_summary",
+      "value": "The screen is a trackpad: taps click at the pointer."
+    },
+    {
+      "name": "screen_hint_touch_title",
+      "value": "Touch"
+    },
+    {
+      "name": "screen_hint_touch_summary",
+      "value": "Fingers act where they land. The hand button switches to a mouse."
+    },
+    {
+      "name": "screen_hint_dismiss",
+      "value": "Dismiss"
+    },
+    {
+      "name": "screen_gesture_help",
+      "value": "Touch gestures"
+    },
+    {
+      "name": "screen_dictation_start",
+      "value": "Dictate to computer"
+    },
+    {
+      "name": "screen_dictation_stop",
+      "value": "Stop dictation"
+    },
+    {
+      "name": "screen_dictation_send",
+      "value": "Send to computer"
+    },
+    {
+      "name": "screen_dictation_cancel",
+      "value": "Cancel dictation"
+    },
+    {
+      "name": "screen_dictation_listening",
+      "value": "Listening…"
+    },
+    {
+      "name": "screen_dictation_microphone_off",
+      "value": "Microphone access is off. Allow it in Settings to dictate."
+    },
+    {
+      "name": "screen_dictation_unavailable",
+      "value": "Speech recognition is unavailable on this device."
+    },
+    {
+      "name": "screen_dictation_model_missing",
+      "value": "Download the %s model in Settings → Voice Input."
+    },
+    {
+      "name": "screen_dictation_no_system",
+      "value": "No speech recognizer on this phone. SenseVoice is downloading for Alma's engine."
+    },
+    {
+      "name": "screen_hint_move",
+      "value": "Move"
+    },
+    {
+      "name": "screen_hint_click",
+      "value": "Click"
+    },
+    {
+      "name": "screen_hint_right_click",
+      "value": "Right-click"
+    },
+    {
+      "name": "screen_hint_drag",
+      "value": "Drag"
+    },
+    {
+      "name": "screen_hint_drag_select",
+      "value": "Drag, select"
+    },
+    {
+      "name": "screen_hint_scroll",
+      "value": "Scroll"
+    },
+    {
+      "name": "screen_hint_zoom",
+      "value": "Zoom"
+    },
+    {
+      "name": "screen_laptop_zoom_hint",
+      "value": "Two fingers up to zoom in, down to zoom out"
+    },
+    {
+      "name": "screen_laptop_zoom_reset",
+      "value": "Actual Size"
+    },
+    {
+      "name": "laptop_control",
+      "value": "Control…"
+    },
+    {
+      "name": "laptop_quality",
+      "value": "Quality"
+    },
+    {
+      "name": "laptop_quality_saver",
+      "value": "Data Saver"
+    },
+    {
+      "name": "laptop_quality_balanced",
+      "value": "Balanced"
+    },
+    {
+      "name": "laptop_quality_smooth",
+      "value": "Smooth"
+    },
+    {
+      "name": "laptop_quality_hd",
+      "value": "HD"
+    },
+    {
+      "name": "laptop_quality_native",
+      "value": "Native"
+    },
+    {
+      "name": "laptop_leave",
+      "value": "Leave Laptop Layout"
+    },
+    {
+      "name": "laptop_close",
+      "value": "Close"
+    },
+    {
+      "name": "laptop_settings",
+      "value": "Settings"
+    },
+    {
+      "name": "laptop_input_source",
+      "value": "Input Source"
+    },
+    {
+      "name": "laptop_emoji",
+      "value": "Emoji & Symbols"
+    },
+    {
+      "name": "laptop_light_keyboard",
+      "value": "Light Keyboard"
+    },
+    {
+      "name": "laptop_dark_keyboard",
+      "value": "Dark Keyboard"
+    },
+    {
+      "name": "laptop_brightness",
+      "value": "Brightness"
+    },
+    {
+      "name": "laptop_volume",
+      "value": "Volume"
+    },
+    {
+      "name": "laptop_zoom",
+      "value": "Zoom"
+    },
+    {
+      "name": "laptop_dictate",
+      "value": "Dictate"
+    },
+    {
+      "name": "laptop_trackpad",
+      "value": "Trackpad"
+    },
+    {
+      "name": "laptop_keyboard",
+      "value": "Keyboard"
+    },
+    {
+      "name": "laptop_trackpad_hint",
+      "value": "Tap to click · Two fingers scroll · Pinch to zoom"
+    },
+    {
+      "name": "laptop_space",
+      "value": "Space"
+    },
+    {
+      "name": "laptop_delete",
+      "value": "Delete"
+    },
+    {
+      "name": "laptop_forward_delete",
+      "value": "Forward Delete"
+    },
+    {
+      "name": "laptop_return",
+      "value": "Return"
+    },
+    {
+      "name": "laptop_dictation_listening",
+      "value": "Listening…"
+    },
+    {
+      "name": "laptop_mission_control",
+      "value": "Mission Control"
+    },
+    {
+      "name": "laptop_apps",
+      "value": "Apps"
+    },
+    {
+      "name": "laptop_spotlight",
+      "value": "Spotlight"
+    },
+    {
+      "name": "laptop_screenshot",
+      "value": "Screenshot"
+    },
+    {
+      "name": "laptop_previous_track",
+      "value": "Previous Track"
+    },
+    {
+      "name": "laptop_play_pause",
+      "value": "Play/Pause"
+    },
+    {
+      "name": "laptop_next_track",
+      "value": "Next Track"
+    },
+    {
+      "name": "laptop_mute",
+      "value": "Mute"
+    },
+    {
+      "name": "laptop_volume_down",
+      "value": "Volume Down"
+    },
+    {
+      "name": "laptop_volume_up",
+      "value": "Volume Up"
+    },
+    {
+      "name": "screen_hint_slide_one_finger",
+      "value": "Slide one finger"
+    },
+    {
+      "name": "screen_hint_tap",
+      "value": "Tap"
+    },
+    {
+      "name": "screen_hint_two_finger_tap",
+      "value": "Tap with two fingers"
+    },
+    {
+      "name": "screen_hint_hold_then_slide",
+      "value": "Hold, then slide"
+    },
+    {
+      "name": "screen_hint_two_finger_or_right_edge",
+      "value": "Slide two fingers, or along the right edge"
+    },
+    {
+      "name": "screen_hint_pinch",
+      "value": "Pinch"
+    },
+    {
+      "name": "screen_hint_tap_then_slide",
+      "value": "Tap, then touch again and slide"
+    },
+    {
+      "name": "screen_hint_hold_then_lift",
+      "value": "Hold, then lift"
+    },
+    {
+      "name": "screen_hint_one_finger_or_two_zoomed",
+      "value": "Slide one finger, or two when zoomed in"
+    },
+    {
+      "name": "screen_hint_pinch_then_pan",
+      "value": "Pinch, then slide one finger to look around"
+    },
+    {
+      "name": "screen_scale_fit",
+      "value": "Fit"
+    },
+    {
+      "name": "screen_scale_fill",
+      "value": "Fill"
+    },
+    {
+      "name": "screen_scale_original",
+      "value": "1:1"
+    },
+    {
+      "name": "agent_screen_width_title",
+      "value": "Screen width"
+    },
+    {
+      "name": "agent_screen_text_size",
+      "value": "Text Size"
+    },
+    {
+      "name": "agent_screen_smaller_text",
+      "value": "Smaller Text"
+    },
+    {
+      "name": "agent_screen_larger_text",
+      "value": "Larger Text"
+    },
+    {
+      "name": "agent_screen_width_wrap",
+      "value": "Wrap to Phone"
+    },
+    {
+      "name": "agent_screen_width_original",
+      "value": "Original Width"
+    },
+    {
+      "name": "agent_screen_width_fit",
+      "value": "Shrink to Fit"
+    },
+    {
+      "name": "agent_screen_pane_size",
+      "value": "Pane is"
+    },
+    {
+      "name": "screen_scale_fit_hint",
+      "value": "Show the entire screen without cropping."
+    },
+    {
+      "name": "screen_scale_fill_hint",
+      "value": "Fill the screen edge to edge; drag to pan cropped edges."
+    },
+    {
+      "name": "screen_scale_original_hint",
+      "value": "Show desktop pixels at native 1:1 scale; drag to pan."
+    },
+    {
+      "name": "screen_game_keys",
+      "value": "Game keys"
+    },
+    {
+      "name": "screen_game_off",
+      "value": "Game keys off"
+    },
+    {
+      "name": "screen_game_controller",
+      "value": "Controller"
+    },
+    {
+      "name": "screen_game_controller_hint",
+      "value": "A connected controller sends keyboard keys to the computer."
+    },
+    {
+      "name": "screen_game_connect_controller",
+      "value": "Connect a game controller"
+    },
+    {
+      "name": "screen_arrow_keys",
+      "value": "Arrow keys"
+    },
+    {
+      "name": "screen_wasd",
+      "value": "W A S D"
+    },
+    {
+      "name": "screen_more_keys",
+      "value": "More keys"
+    },
+    {
+      "name": "screen_paste",
+      "value": "Paste"
+    },
+    {
+      "name": "screen_paste_accessibility",
+      "value": "Paste this device's clipboard on the computer"
+    },
+    {
+      "name": "screen_clipboard_notice",
+      "value": "Copied from the computer"
+    },
+    {
+      "name": "screen_remember_password",
+      "value": "Remember on this phone"
+    },
+    {
+      "name": "screen_mute_audio",
+      "value": "Mute computer audio"
+    },
+    {
+      "name": "screen_modifier_command",
+      "value": "Command"
+    },
+    {
+      "name": "screen_modifier_super",
+      "value": "Super"
+    },
+    {
+      "name": "screen_modifier_control",
+      "value": "Control"
+    },
+    {
+      "name": "screen_modifier_option",
+      "value": "Option"
+    },
+    {
+      "name": "screen_modifier_shift",
+      "value": "Shift"
+    },
+    {
+      "name": "screen_shortcut_auto",
+      "value": "Auto"
+    },
+    {
+      "name": "screen_shortcut_mac",
+      "value": "macOS"
+    },
+    {
+      "name": "screen_shortcut_windows",
+      "value": "Windows"
+    },
+    {
+      "name": "screen_shortcut_linux",
+      "value": "Linux · Omarchy"
+    },
+    {
+      "name": "notify_level",
+      "value": "Notify"
+    },
+    {
+      "name": "notify_all",
+      "value": "All"
+    },
+    {
+      "name": "notify_needs",
+      "value": "Only when needed"
+    },
+    {
+      "name": "notify_off",
+      "value": "Off"
+    },
+    {
+      "name": "notify_sound",
+      "value": "Sound"
+    },
+    {
+      "name": "notify_frequency",
+      "value": "Frequency"
+    },
+    {
+      "name": "notify_now",
+      "value": "Now"
+    },
+    {
+      "name": "notify_five",
+      "value": "5m"
+    },
+    {
+      "name": "notify_fifteen",
+      "value": "15m"
+    },
+    {
+      "name": "notify_hour",
+      "value": "1h"
+    },
+    {
+      "name": "notify_remote_footer",
+      "value": "Remote computer notifications use the relay when its Push Kit connection is configured."
+    },
+    {
+      "name": "agent_games",
+      "value": "Games"
+    },
+    {
+      "name": "agent_game_bubbles",
+      "value": "Bubble Wrap"
+    },
+    {
+      "name": "agent_game_firewood",
+      "value": "Firewood"
+    },
+    {
+      "name": "agent_game_cookie",
+      "value": "Chocolate Chips"
+    },
+    {
+      "name": "agent_game_cat",
+      "value": "Catch the Cat"
+    },
+    {
+      "name": "agent_game_tip_bubbles",
+      "value": "Restless? Pop some bubbles"
+    },
+    {
+      "name": "agent_game_tip_firewood",
+      "value": "Restless? Split some firewood"
+    },
+    {
+      "name": "agent_game_tip_cookie",
+      "value": "Restless? Pick some chocolate chips"
+    },
+    {
+      "name": "agent_game_tip_cat",
+      "value": "Restless? Catch the cat"
+    },
+    {
+      "name": "agent_game_needs_you",
+      "value": "Needs you"
+    },
+    {
+      "name": "agents_activity_needs_input",
+      "value": "Needs your input"
+    },
+    {
+      "name": "agents_activity_working",
+      "value": "Working"
+    },
+    {
+      "name": "agents_activity_all_done",
+      "value": "All done"
+    },
+    {
+      "name": "agents_activity_waiting_count",
+      "value": "{count} waiting"
+    },
+    {
+      "name": "agents_activity_working_count",
+      "value": "{count} working"
+    },
+    {
+      "name": "agent_game_done",
+      "value": "Done"
+    },
+    {
+      "name": "agent_game_back_to_chat",
+      "value": "Back to Chat"
+    },
+    {
+      "name": "agent_launch_new_chat",
+      "value": "New Chat"
+    },
+    {
+      "name": "agent_launch_model",
+      "value": "Model"
+    },
+    {
+      "name": "agent_launch_effort",
+      "value": "Effort"
+    },
+    {
+      "name": "agent_launch_account",
+      "value": "Account"
+    },
+    {
+      "name": "agent_launch_permission",
+      "value": "Permission"
+    },
+    {
+      "name": "agent_launch_search_models",
+      "value": "Search models"
+    },
+    {
+      "name": "agent_launch_custom_model",
+      "value": "Custom model ID"
+    },
+    {
+      "name": "agent_launch_use_model",
+      "value": "Use model"
+    },
+    {
+      "name": "agent_launch_default_effort",
+      "value": "Default effort"
+    },
+    {
+      "name": "agent_launch_host_default",
+      "value": "Computer default"
+    },
+    {
+      "name": "agent_launch_ask",
+      "value": "Ask before changes"
+    },
+    {
+      "name": "agent_launch_full_access",
+      "value": "Full access"
+    },
+    {
+      "name": "agent_launch_default_account",
+      "value": "Default account"
+    },
+    {
+      "name": "agent_launch_default",
+      "value": "Default"
+    },
+    {
+      "name": "agent_launch_prompt",
+      "value": "Write your first message…"
+    },
+    {
+      "name": "agent_launch_photo",
+      "value": "Photo"
+    },
+    {
+      "name": "agent_launch_file",
+      "value": "File"
+    },
+    {
+      "name": "agent_launch_starting",
+      "value": "Starting…"
+    },
+    {
+      "name": "agent_launch_send",
+      "value": "Send"
+    },
+    {
+      "name": "agent_launch_retry_message",
+      "value": "Retry first message"
+    },
+    {
+      "name": "agent_launch_without_worktree",
+      "value": "Try without worktree"
+    },
+    {
+      "name": "agent_launch_file_picker_failed",
+      "value": "Could not open the file picker."
+    },
+    {
+      "name": "agent_launch_missing_tab",
+      "value": "The computer did not return the new tab."
+    },
+    {
+      "name": "agent_launch_message_may_be_typed",
+      "value": "The first message may already be in the agent input. Open the tab to check before sending it again."
+    },
+    {
+      "name": "agent_launch_command_may_be_typed",
+      "value": "The agent command may already be in the terminal. Open the tab to check before retrying."
+    },
+    {
+      "name": "agent_launch_open_tab",
+      "value": "Open tab"
+    },
+    {
+      "name": "agent_launch_checking_repository",
+      "value": "Checking repository"
+    },
+    {
+      "name": "agent_launch_pulling_latest",
+      "value": "Pulling latest from"
+    },
+    {
+      "name": "agent_launch_starting_from",
+      "value": "Starting from"
+    },
+    {
+      "name": "agent_launch_creating_folder",
+      "value": "Creating folder"
+    },
+    {
+      "name": "agent_launch_preparing_worktree",
+      "value": "Preparing the worktree"
+    },
+    {
+      "name": "agent_launch_opening_tab",
+      "value": "Opening the tab"
+    },
+    {
+      "name": "agent_launch_starting_agent",
+      "value": "Starting"
+    },
+    {
+      "name": "agent_launch_sending_first_message",
+      "value": "Sending the first message"
+    },
+    {
+      "name": "terminal_width_wrap",
+      "value": "Wrap"
+    },
+    {
+      "name": "terminal_width_original",
+      "value": "Original"
+    },
+    {
+      "name": "terminal_width_fit",
+      "value": "Fit"
+    },
+    {
+      "name": "agent_terminal_select_text",
+      "value": "Select Text"
+    },
+    {
+      "name": "agent_terminal_copy_all",
+      "value": "Copy All"
+    },
+    {
+      "name": "agent_terminal_select_done",
+      "value": "Done"
+    },
+    {
+      "name": "voice_input_title",
+      "value": "Voice Input"
+    },
+    {
+      "name": "voice_input_engine_section",
+      "value": "Dictation Engine"
+    },
+    {
+      "name": "voice_input_engine_alma",
+      "value": "Alma"
+    },
+    {
+      "name": "voice_input_engine_system",
+      "value": "System"
+    },
+    {
+      "name": "voice_input_engine_paraformer",
+      "value": "Paraformer"
+    },
+    {
+      "name": "voice_input_engine_sensevoice",
+      "value": "SenseVoice"
+    },
+    {
+      "name": "voice_input_engine_firered",
+      "value": "FireRedASR"
+    },
+    {
+      "name": "voice_input_engine_doubao",
+      "value": "Doubao"
+    },
+    {
+      "name": "voice_input_alma_description",
+      "value": "On this device. Words appear as you speak; SenseVoice re-reads them when you finish."
+    },
+    {
+      "name": "voice_input_system_description",
+      "value": "Your phone's own recognizer, in its language. Nothing to set up."
+    },
+    {
+      "name": "voice_input_paraformer_description",
+      "value": "On this device. Chinese and English, typed as you speak; punctuated at each pause."
+    },
+    {
+      "name": "voice_input_sensevoice_description",
+      "value": "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely."
+    },
+    {
+      "name": "voice_input_firered_description",
+      "value": "On this device. The most accurate for Mandarin; a large download, and slower."
+    },
+    {
+      "name": "voice_input_doubao_description",
+      "value": "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys."
+    },
+    {
+      "name": "voice_input_remove_confirm_title",
+      "value": "Remove the %s model?"
+    },
+    {
+      "name": "voice_input_remove_confirm_message",
+      "value": "Frees %s. Voice input switches back to System until you download it again."
+    },
+    {
+      "name": "voice_input_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "voice_input_remove",
+      "value": "Remove"
+    },
+    {
+      "name": "voice_input_connected",
+      "value": "Connected (%s)"
+    },
+    {
+      "name": "voice_input_download",
+      "value": "Download (%s)"
+    },
+    {
+      "name": "voice_input_downloading",
+      "value": "Downloading…"
+    },
+    {
+      "name": "voice_input_status",
+      "value": "Status"
+    },
+    {
+      "name": "voice_input_ready",
+      "value": "Ready"
+    },
+    {
+      "name": "voice_input_remove_model",
+      "value": "Remove Model"
+    },
+    {
+      "name": "voice_input_try_again",
+      "value": "Try Again"
+    },
+    {
+      "name": "voice_input_local_models_note",
+      "value": "These models run entirely on this device; your voice never leaves it."
+    },
+    {
+      "name": "voice_input_doubao_keys",
+      "value": "Volcengine Keys"
+    },
+    {
+      "name": "voice_input_api_key",
+      "value": "API Key"
+    },
+    {
+      "name": "voice_input_app_id",
+      "value": "App ID"
+    },
+    {
+      "name": "voice_input_access_token",
+      "value": "Access Token"
+    },
+    {
+      "name": "voice_input_doubao_keys_note",
+      "value": "The current Doubao Speech console gives one API Key; legacy accounts use App ID and Access Token. Keys stay encrypted on this device, and audio goes to Volcengine while you dictate. Leave Resource ID blank to try known products."
+    },
+    {
+      "name": "voice_input_testing",
+      "value": "Testing…"
+    },
+    {
+      "name": "voice_input_test_connection",
+      "value": "Test Connection"
+    },
+    {
+      "name": "threads_pinned_section",
+      "value": "Pinned"
+    },
+    {
+      "name": "threads_trash_load_error_title",
+      "value": "Couldn't Load Recently Deleted"
+    },
+    {
+      "name": "threads_trash_unsupported",
+      "value": "Update Alma on the computer to keep deleted chats for 30 days."
+    },
+    {
+      "name": "threads_trash_restore_error_title",
+      "value": "Couldn't Restore the Chat"
+    },
+    {
+      "name": "threads_trash_delete_error_title",
+      "value": "Couldn't Delete the Chat"
+    },
+    {
+      "name": "threads_trash_swipe_restore",
+      "value": "Restore"
+    },
+    {
+      "name": "threads_trash_swipe_delete_now",
+      "value": "Delete Now"
+    },
+    {
+      "name": "threads_swipe_mark_read",
+      "value": "Mark as Read"
+    },
+    {
+      "name": "threads_swipe_favorite",
+      "value": "Favorite"
+    },
+    {
+      "name": "threads_swipe_unfavorite",
+      "value": "Unfavorite"
+    },
+    {
+      "name": "threads_swipe_delete",
+      "value": "Delete"
+    },
+    {
+      "name": "threads_swipe_unarchive",
+      "value": "Unarchive"
+    },
+    {
+      "name": "chat_pip_computer_screen",
+      "value": "Computer screen"
+    },
+    {
+      "name": "chat_pip_hide_screen",
+      "value": "Hide screen"
+    },
+    {
+      "name": "chat_pip_browser_page",
+      "value": "Browser page"
+    },
+    {
+      "name": "chat_pip_hide_browser",
+      "value": "Hide browser"
+    },
+    {
+      "name": "agent_pending_prompt_submit",
+      "value": "Submit"
+    },
+    {
+      "name": "agent_pending_prompt_type_something_option",
+      "value": "Type something."
+    },
+    {
+      "name": "agent_pending_prompt_type_something_placeholder",
+      "value": "Type something"
+    },
+    {
+      "name": "agent_pending_prompt_chat_about_this",
+      "value": "Chat about this"
+    },
+    {
+      "name": "agent_pending_prompt_approve_action",
+      "value": "Approve this action?"
+    },
+    {
+      "name": "agent_pending_prompt_not_sent",
+      "value": "Not sent: %s"
+    },
+    {
+      "name": "agent_terminal_prompt_waiting",
+      "value": "Waiting for you"
+    },
+    {
+      "name": "agent_terminal_prompt_reconnecting",
+      "value": "Reconnecting…"
+    },
+    {
+      "name": "agent_terminal_prompt_screen",
+      "value": "Screen"
+    },
+    {
+      "name": "agent_terminal_prompt_show_screen",
+      "value": "Show screen"
+    },
+    {
+      "name": "agent_terminal_prompt_allow",
+      "value": "Allow"
+    },
+    {
+      "name": "agent_terminal_prompt_always_allow",
+      "value": "Always Allow"
+    },
+    {
+      "name": "agent_terminal_prompt_deny",
+      "value": "Deny"
+    },
+    {
+      "name": "agent_terminal_prompt_always_allow_scope",
+      "value": "Always Allow: %s"
+    },
+    {
+      "name": "agent_terminal_prompt_timed_out",
+      "value": "Timed out"
+    },
+    {
+      "name": "agent_message_branch",
+      "value": "Branch"
+    },
+    {
+      "name": "agent_message_quote",
+      "value": "Quote"
+    },
+    {
+      "name": "agent_message_rewind",
+      "value": "Rewind"
+    },
+    {
+      "name": "agent_queue_already_taken",
+      "value": "The agent is already queued"
+    },
+    {
+      "name": "agent_queue_blocked",
+      "value": "The agent is waiting for your answer. Answer it first."
+    },
+    {
+      "name": "agent_rewind_checking_code",
+      "value": "Checking the code…"
+    },
+    {
+      "name": "agent_rewind_code_preview",
+      "value": "Code preview"
+    },
+    {
+      "name": "agent_rewind_code_unchanged",
+      "value": "The code hasn't changed since then."
+    },
+    {
+      "name": "agent_rewind_confirm",
+      "value": "Rewind"
+    },
+    {
+      "name": "agent_rewind_done_both",
+      "value": "Code and conversation restored."
+    },
+    {
+      "name": "agent_rewind_done_code",
+      "value": "The code is back as it was. %s files changed."
+    },
+    {
+      "name": "agent_rewind_done_conversation",
+      "value": "The conversation is back as it was."
+    },
+    {
+      "name": "agent_rewind_error_busy",
+      "value": "The agent is working. Stop it, then rewind."
+    },
+    {
+      "name": "agent_rewind_error_generic",
+      "value": "Couldn't rewind."
+    },
+    {
+      "name": "agent_rewind_error_message_missing",
+      "value": "That message isn't in the chat any more."
+    },
+    {
+      "name": "agent_rewind_error_no_checkpoint",
+      "value": "There's no snapshot of the code from then."
+    },
+    {
+      "name": "agent_rewind_error_terminal",
+      "value": "Couldn't reach the agent's terminal."
+    },
+    {
+      "name": "agent_rewind_error_unsupported",
+      "value": "This chat can't be rewound."
+    },
+    {
+      "name": "agent_rewind_error_unsupported_agent",
+      "value": "This agent's chats can't be rewound."
+    },
+    {
+      "name": "agent_rewind_load_error",
+      "value": "Could not load rewind options."
+    },
+    {
+      "name": "agent_rewind_no_modes",
+      "value": "This message can't be rewound to."
+    },
+    {
+      "name": "agent_rewind_reason_empty",
+      "value": "This chat has nothing to rewind to yet."
+    },
+    {
+      "name": "agent_rewind_reason_pane_missing",
+      "value": "This chat's agent isn't running any more."
+    },
+    {
+      "name": "agent_rewind_reason_remote",
+      "value": "Chats on another computer can't be rewound yet."
+    },
+    {
+      "name": "agent_rewind_restore_both",
+      "value": "Restore code and conversation"
+    },
+    {
+      "name": "agent_rewind_restore_code",
+      "value": "Restore code"
+    },
+    {
+      "name": "agent_rewind_restore_conversation",
+      "value": "Restore conversation"
+    },
+    {
+      "name": "agent_rewind_title",
+      "value": "Rewind"
+    },
+    {
+      "name": "herdr_action_another_device",
+      "value": "It's on another device. Open Alma to answer."
+    },
+    {
+      "name": "herdr_action_failed",
+      "value": "Something went wrong."
+    },
+    {
+      "name": "herdr_action_failed_title",
+      "value": "Couldn't answer the agent"
+    },
+    {
+      "name": "herdr_action_open_alma",
+      "value": "Open Alma to answer."
+    },
+    {
+      "name": "herdr_action_question_changed",
+      "value": "The question changed. Open Alma to see it."
+    },
+    {
+      "name": "personal_bot_avatar",
+      "value": "Avatar"
+    },
+    {
+      "name": "personal_bot_choose_photo",
+      "value": "Choose photo"
+    },
+    {
+      "name": "personal_bot_choosing_photo",
+      "value": "Choosing photo…"
+    },
+    {
+      "name": "personal_bot_color",
+      "value": "Color"
+    },
+    {
+      "name": "personal_bot_custom",
+      "value": "Custom"
+    },
+    {
+      "name": "personal_bot_emoji",
+      "value": "Emoji"
+    },
+    {
+      "name": "personal_bot_emoji_placeholder",
+      "value": "Emoji"
+    },
+    {
+      "name": "personal_bot_expression",
+      "value": "Expression"
+    },
+    {
+      "name": "personal_bot_geometric",
+      "value": "Geometric"
+    },
+    {
+      "name": "personal_bot_name",
+      "value": "Name"
+    },
+    {
+      "name": "personal_bot_new",
+      "value": "New bot"
+    },
+    {
+      "name": "personal_bot_photo",
+      "value": "Photo"
+    },
+    {
+      "name": "personal_bot_randomize",
+      "value": "Randomize"
+    },
+    {
+      "name": "personal_bot_role_description",
+      "value": "Role description"
+    },
+    {
+      "name": "personal_bot_shape",
+      "value": "Shape"
+    },
+    {
+      "name": "personal_bot_slug",
+      "value": "Slug"
+    },
+    {
+      "name": "personal_bots_arrange",
+      "value": "Arrange bots"
+    },
+    {
+      "name": "personal_bots_restore_order",
+      "value": "Restore order"
+    },
+    {
+      "name": "personal_room_create_bot",
+      "value": "Create bot"
+    },
+    {
+      "name": "personal_room_role",
+      "value": "Role"
+    },
+    {
+      "name": "personal_room_role_lead",
+      "value": "Lead"
+    },
+    {
+      "name": "personal_room_role_member",
+      "value": "Member"
+    },
+    {
+      "name": "personal_room_role_reviewer",
+      "value": "Reviewer"
+    },
+    {
+      "name": "share_file_too_large",
+      "value": "%s is larger than 20 MB."
+    },
+    {
+      "name": "workspace_diff_more_lines",
+      "value": "%s more lines"
+    },
+    {
+      "name": "workspace_diff_unchanged_line",
+      "value": "unchanged line"
+    },
+    {
+      "name": "workspace_diff_unchanged_lines",
+      "value": "unchanged lines"
+    }
+  ]
+}

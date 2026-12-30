@@ -1,0 +1,178 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+  <style>
+    html, body {
+      width: 100%;
+      min-height: 1px;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: transparent;
+    }
+    #math {
+      width: 100%;
+      min-height: 1px;
+      margin: 0;
+      padding: 3px 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      color: inherit;
+      text-align: center;
+      scrollbar-width: none;
+    }
+    #math::-webkit-scrollbar { display: none; }
+    #math mjx-container { margin: 0 !important; }
+    #measure {
+      position: absolute;
+      left: -100000px;
+      top: 0;
+      display: block;
+      width: max-content;
+      height: auto;
+      overflow: visible;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    #measure mjx-container { margin: 0 !important; }
+  </style>
+  <script>
+    window.MathJax = {
+      loader: {
+        paths: {
+          tex: 'mathjax/input/tex',
+          '@mathjax/mathjax-newcm-font/js/svg/dynamic': 'mathjax/newcm/js/svg/dynamic'
+        }
+      },
+      tex: {
+        packages: { '[+]': ['ams'] }
+      },
+      svg: {
+        fontCache: 'none',
+        useXlink: false
+      }
+    };
+  </script>
+  <script defer src="mathjax/tex-svg.js"></script>
+</head>
+<body>
+  <div id="math"></div>
+  <div id="measure"></div>
+  <script>
+    (function () {
+      const mount = document.getElementById('math');
+      const measure = document.getElementById('measure');
+      let currentGeneration = 0;
+
+      function post(event) {
+        try {
+          if (window.almaMathNative && typeof window.almaMathNative.event === 'function') {
+            window.almaMathNative.event(JSON.stringify(event));
+          }
+        } catch (_) {
+          // The ArkWeb bridge can detach while a row is being recycled.
+        }
+      }
+
+      function cssColor(value) {
+        return /^#[0-9a-fA-F]{6,8}$/.test(value) ? value : '#202124';
+      }
+
+      function tintSvg(svg, color) {
+        svg.setAttribute('color', color);
+        svg.setAttribute('fill', color);
+        svg.setAttribute('style', `color:${color};fill:${color};${svg.getAttribute('style') || ''}`);
+      }
+
+      async function mathNode(latex, color, display, fontSize) {
+        await window.MathJax.startup.promise;
+        const node = await window.MathJax.tex2svgPromise(latex, { display: display });
+        node.style.color = color;
+        node.style.fontSize = `${fontSize}px`;
+        node.style.margin = '0';
+        node.style.maxWidth = 'none';
+        node.style.overflow = 'visible';
+        const svg = node.querySelector('svg');
+        if (!svg) throw new Error('MathJax did not return an SVG');
+        tintSvg(svg, color);
+        return { node: node, svg: svg };
+      }
+
+      async function render(latex, color, display, generation) {
+        currentGeneration = generation;
+        mount.replaceChildren();
+        mount.style.color = cssColor(color);
+        try {
+          const rendered = await mathNode(latex, cssColor(color), display, 19);
+          if (generation !== currentGeneration) return;
+          if (display) {
+            rendered.node.style.display = 'block';
+            rendered.node.style.textAlign = 'center';
+          }
+          mount.appendChild(rendered.node);
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          if (generation !== currentGeneration) return;
+          const height = Math.ceil(Math.max(rendered.node.getBoundingClientRect().height, rendered.svg.getBoundingClientRect().height)) + 6;
+          post({ type: 'size', height: height, generation: generation });
+        } catch (error) {
+          post({ type: 'error', generation: generation });
+        }
+      }
+
+      function svgPng(svg, width, height) {
+        return new Promise((resolve, reject) => {
+          const scale = 3;
+          const image = new Image();
+          const markup = new XMLSerializer().serializeToString(svg);
+          image.onload = () => {
+            try {
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.ceil(width * scale));
+              canvas.height = Math.max(1, Math.ceil(height * scale));
+              const context = canvas.getContext('2d');
+              if (!context) throw new Error('Canvas is unavailable');
+              context.drawImage(image, 0, 0, canvas.width, canvas.height);
+              resolve(canvas.toDataURL('image/png'));
+            } catch (error) {
+              reject(error);
+            }
+          };
+          image.onerror = () => reject(new Error('SVG could not be rasterized'));
+          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+        });
+      }
+
+      async function rasterize(latexes, color, fontSize, generation) {
+        currentGeneration = generation;
+        const normalizedColor = cssColor(color);
+        for (const latex of latexes) {
+          if (generation !== currentGeneration) return;
+          try {
+            measure.replaceChildren();
+            const rendered = await mathNode(latex, normalizedColor, false, fontSize);
+            measure.appendChild(rendered.node);
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            const rect = rendered.svg.getBoundingClientRect();
+            const width = Math.max(1, rect.width);
+            const height = Math.max(1, rect.height);
+            const dataUrl = await svgPng(rendered.svg.cloneNode(true), width, height);
+            if (generation !== currentGeneration) return;
+            post({
+              type: 'raster', latex: latex, dataUrl: dataUrl,
+              width: Math.ceil(width), height: Math.ceil(height), generation: generation
+            });
+          } catch (error) {
+            post({ type: 'error', generation: generation });
+          } finally {
+            measure.replaceChildren();
+          }
+        }
+      }
+
+      window.AlmaMathPage = { render: render, rasterize: rasterize };
+    })();
+  </script>
+</body>
+</html>

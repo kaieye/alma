@@ -1,0 +1,64 @@
+{
+  "shortcuts": [
+    {
+      "shortcutId": "new_chat",
+      "label": "$string:shortcut_new_chat",
+      "icon": "$media:startIcon",
+      "wants": [
+        {
+          "bundleName": "me.yetone.alma.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "almaShortcut": "newChat"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "personal_chat",
+      "label": "$string:shortcut_personal_chat",
+      "icon": "$media:startIcon",
+      "wants": [
+        {
+          "bundleName": "me.yetone.alma.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "almaShortcut": "personalChat"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "voice_chat",
+      "label": "$string:shortcut_voice_chat",
+      "icon": "$media:startIcon",
+      "wants": [
+        {
+          "bundleName": "me.yetone.alma.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "almaShortcut": "voiceChat"
+          }
+        }
+      ]
+    },
+    {
+      "shortcutId": "agents",
+      "label": "$string:shortcut_agents",
+      "icon": "$media:startIcon",
+      "wants": [
+        {
+          "bundleName": "me.yetone.alma.harmony",
+          "moduleName": "entry",
+          "abilityName": "EntryAbility",
+          "parameters": {
+            "almaShortcut": "agents"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "forms": [
+    {
+      "name": "quick_chat",
+      "displayName": "$string:quick_widget_name",
+      "description": "$string:quick_widget_desc",
+      "src": "./ets/widget/QuickChatCard.ets",
+      "uiSyntax": "arkts",
+      "isDefault": false,
+      "isDynamic": true,
+      "updateEnabled": false,
+      "defaultDimension": "2*2",
+      "supportDimensions": ["2*2"]
+    }
+  ]
+}

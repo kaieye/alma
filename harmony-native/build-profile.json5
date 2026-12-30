@@ -1,0 +1,55 @@
+{
+    /*
+     * Alma for HarmonyOS — app-level build configuration.
+     *
+     * targetSdkVersion / compatibleSdkVersion are the versions the local DevEco
+     * Studio 6.1.1 toolchain actually accepts: hvigor's VersionConst reports
+     * SUPPORT_COMPILE_VERSION "6.1.1(24)" and MINIMUM_COMPATIBLE_VERSION
+     * "4.0.0(10)". Keep them in step with the SDK in use, and keep modelVersion
+     * in oh-package.json5 and hvigor/hvigor-config.json5 equal to each other —
+     * hvigor fails the build when the three disagree.
+     */
+    "app": {
+        "signingConfigs": [],
+        "products": [
+            {
+                "name": "default",
+                // References app/signingConfigs by name. Required: with the
+                // material present but unreferenced, hvigor packs an unsigned
+                // HAP and the device refuses it with "no signature file".
+                // DevEco writes this line back when signing is configured.
+                "targetSdkVersion": "6.1.1(24)",
+                "compatibleSdkVersion": "5.0.3(15)",
+                "runtimeOS": "HarmonyOS",
+                "buildOption": {
+                    "strictMode": {
+                        "caseSensitiveCheck": true,
+                        "useNormalizedOHMUrl": true
+                    }
+                }
+            }
+        ],
+        "buildModeSet": [
+            {
+                "name": "debug"
+            },
+            {
+                "name": "release"
+            }
+        ]
+    },
+    "modules": [
+        {
+            "name": "entry",
+            "srcPath": "./entry",
+            "targets": [
+                {
+                    "name": "default",
+                    "applyToProducts": [
+                        "default"
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,10 @@
+{
+  // modelVersion must equal hvigor/hvigor-config.json5's modelVersion and sit
+  // inside hvigor's supported range (5.0.0 .. 6.1.1 for DevEco 6.1.1).
+  "modelVersion": "6.1.1",
+  "description": "Alma for HarmonyOS",
+  "dependencies": {},
+  "devDependencies": {
+    "@ohos/hypium": "1.0.30"
+  }
+}
