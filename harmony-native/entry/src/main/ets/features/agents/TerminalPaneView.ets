@@ -1,13 +1,15 @@
 import { common } from '@kit.AbilityKit';
 import { HerdrClient, HerdrEvent } from '../../core/networking/HerdrClient';
 import { PaneScreenFeed } from '../../core/herdr/PaneFeeds';
-import { Wire } from '../../core/herdr/HerdrModels';
+import { HerdrToolCall, Wire } from '../../core/herdr/HerdrModels';
+import { AgentTerminalPromptGate, PendingPrompt } from '../../core/herdr/AgentTerminalPromptModel';
 import { TerminalPaintRow, TerminalPaintRun, TerminalPaintedScreen, TerminalScreen } from '../../core/herdr/TerminalScreen';
 import { TerminalScheme } from '../../design/TerminalScheme';
 import { TerminalSchemeStore } from '../../design/TerminalPrefs';
 import { Palette, Tokens } from '../../design/Tokens';
 import { SettingsStore } from '../settings/SettingsStore';
 import { systemDark } from '../settings/SettingsTheme';
+import { AgentTerminalPrompt } from './AgentTerminalPrompt';
 
 /**
  * One herdr pane's terminal screen: visible text pushed over `/ws/herdr/screen`
@@ -20,7 +22,19 @@ import { systemDark } from '../settings/SettingsTheme';
 export struct TerminalPaneView {
   /** The pane whose screen is shown. */
   @Prop @Watch('onPaneChanged') paneID: string = '';
+  /** Parent's inputs for the mobile-equivalent gate (busy, asks, exclusions, answered). */
+  @Prop promptGate: AgentTerminalPromptGate = new AgentTerminalPromptGate();
+  /** Unanswered tool calls from the current chat, used to align the screen to exact copy. */
+  @Prop pendingCalls: HerdrToolCall[] = [];
+  /** The parent's persisted last answer failure, if this banner is being restored. */
+  @Prop promptFailure: string = '';
   herdr: HerdrClient | undefined = undefined;
+  /** Hide the answered question and let the parent advance its prompt queue. */
+  onAnswer: ((prompt: PendingPrompt) => void) | undefined = undefined;
+  /** Restore a question after a failed answer, or after the same question remains visible. */
+  onNotSent: ((reason: string | undefined) => void) | undefined = undefined;
+  /** The parent must leave terminal mode and focus the main chat composer. */
+  onChat: (() => void) | undefined = undefined;
 
   @State private screen: TerminalScreen = new TerminalScreen([]);
   /** The screen resolved through the chosen TerminalScheme, as the grid draws it. */
@@ -280,6 +294,18 @@ export struct TerminalPaneView {
 
   build() {
     Column({ space: 6 }) {
+      AgentTerminalPrompt({
+        paneID: this.paneID,
+        herdr: this.herdr,
+        screenText: this.screen.text(),
+        pendingCalls: this.pendingCalls,
+        gate: this.promptGate,
+        failure: this.promptFailure,
+        dark: this.dark(),
+        onAnswer: (prompt: PendingPrompt) => this.onAnswer?.(prompt),
+        onNotSent: (reason: string | undefined) => this.onNotSent?.(reason),
+        onChat: () => this.onChat?.()
+      })
       if (this.error.length > 0) {
         Text(this.error)
           .fontSize(Tokens.textCaption)
