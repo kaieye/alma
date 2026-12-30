@@ -7469,13 +7469,25 @@
       "metric": "Hedef metrik (isteğe bağlı)",
       "targetVal": "Hedef",
       "frozen": "Dondurulmuş yollar",
-      "sectionTitle": "Doğrulama ve Otopilot"
+      "sectionTitle": "Doğrulama ve Otopilot",
+      "groupTitle": "Belirleyici doğrulama",
+      "commandDesc": "Her denemeyi yargılamak için doğrudan ana makinede çalışır",
+      "metricShort": "Hedef metrik",
+      "metricDesc": "İsteğe bağlı ölçüm metriği ve hedefi",
+      "frozenShort": "Donmuş yollar",
+      "frozenDesc": "Ajanların değiştiremeyeceği dosyalar"
     },
     "autopilot": {
       "enable": "Otopilot (doğrulanana kadar yinele)",
       "keepOrRevert": "İyileştirmeleri koru, gerilemeleri geri al",
       "reviewGate": "Bağlamsız inceleme kapısı",
-      "tracks": "Paralel izler"
+      "tracks": "Paralel izler",
+      "groupTitle": "Otopilot politikası",
+      "enableShort": "Otopilot",
+      "enableDesc": "Doğrulama geçene kadar otonom yinele",
+      "keepOrRevertShort": "İyileştirmeyi tut",
+      "reviewGateDesc": "Bağımsız inceleyici her diffi denetler",
+      "tracksDesc": "Ayrı worktreelerde paralel fikir dene"
     },
     "runs": {
       "emptyTitle": "Henüz otopilot çalıştırması yok",
@@ -7535,6 +7547,20 @@
         "idle": "Boşta"
       },
       "keptOfTotal": "Tutulan / Toplam"
+    },
+    "dlg": {
+      "tabGeneral": "Genel",
+      "basics": "Temel",
+      "defaults": "Varsayılanlar",
+      "storage": "Depolama",
+      "scheduling": "Zamanlama",
+      "autoRunDesc": "Yapılacak kartları otomatik başlat",
+      "pauseDesc": "Yoğun saatlerde otomatik başlatmayı duraklat",
+      "followDesc": "İlerlemeyi izle ve özetle",
+      "worktreesDesc": "Paralel düzenlemeleri ayrı dallara ayır",
+      "worktreeBase": "Temel referans",
+      "worktreeBaseDesc": "Yeni worktree başlangıç referansı",
+      "sync": "Eşitleme"
     }
   },
   "liveTranslate": {

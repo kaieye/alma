@@ -7487,13 +7487,25 @@
             "metric": "목표 지표 (선택)",
             "targetVal": "목표",
             "frozen": "수정 금지 경로",
-            "sectionTitle": "검증 및 오토파일럿"
+            "sectionTitle": "검증 및 오토파일럿",
+            "groupTitle": "결정적 검증",
+            "commandDesc": "호스트가 직접 실행해 각 시도를 판정",
+            "metricShort": "목표 지표",
+            "metricDesc": "선택적 벤치마크 지표와 목표값",
+            "frozenShort": "동결 경로",
+            "frozenDesc": "에이전트가 수정할 수 없는 파일"
         },
         "autopilot": {
             "enable": "오토파일럿 (검증 통과까지 반복)",
             "keepOrRevert": "개선 유지, 회귀 자동 복원",
             "reviewGate": "제로 컨텍스트 리뷰 게이트",
-            "tracks": "병렬 트랙"
+            "tracks": "병렬 트랙",
+            "groupTitle": "오토파일럿 정책",
+            "enableShort": "오토파일럿",
+            "enableDesc": "검증 통과까지 무인 반복",
+            "keepOrRevertShort": "개선 유지 · 악화 복원",
+            "reviewGateDesc": "독립 리뷰어가 변경 품질 검토",
+            "tracksDesc": "별도 worktree에서 아이디어 병렬 탐색"
         },
         "runs": {
             "emptyTitle": "아직 오토파일럿 실행이 없습니다",
@@ -7553,6 +7565,20 @@
                 "idle": "유휴"
             },
             "keptOfTotal": "유지 / 전체"
+        },
+        "dlg": {
+            "tabGeneral": "일반",
+            "basics": "기본",
+            "defaults": "기본값",
+            "storage": "저장 및 보관",
+            "scheduling": "자동 실행",
+            "autoRunDesc": "할 일 카드를 자동으로 시작",
+            "pauseDesc": "피크 시간대 자동 시작 일시 중지",
+            "followDesc": "진행 상황을 추적하고 보고",
+            "worktreesDesc": "병렬 편집을 별도 브랜치로 격리",
+            "worktreeBase": "기준 참조",
+            "worktreeBaseDesc": "새 worktree의 시작 참조",
+            "sync": "동기화"
         }
     },
     "liveTranslate": {

@@ -7440,13 +7440,25 @@
             "metric": "目標指標（任意）",
             "targetVal": "目標値",
             "frozen": "変更禁止パス",
-            "sectionTitle": "検証とオートパイロット"
+            "sectionTitle": "検証とオートパイロット",
+            "groupTitle": "確定的な検証",
+            "commandDesc": "ホストが直接実行して各試行を判定",
+            "metricShort": "目標指標",
+            "metricDesc": "任意のベンチマーク指標と目標値",
+            "frozenShort": "凍結パス",
+            "frozenDesc": "エージェントが編集できないファイル"
         },
         "autopilot": {
             "enable": "オートパイロット（検証通過まで反復）",
             "keepOrRevert": "改善を保持し、後退を元に戻す",
             "reviewGate": "ゼロコンテキスト審査ゲート",
-            "tracks": "並列トラック"
+            "tracks": "並列トラック",
+            "groupTitle": "オートパイロット方針",
+            "enableShort": "オートパイロット",
+            "enableDesc": "検証に通るまで自動で反復",
+            "keepOrRevertShort": "改善を保持・悪化を戻す",
+            "reviewGateDesc": "独立レビュアーが差分を検査",
+            "tracksDesc": "別々の worktree で並行探索"
         },
         "runs": {
             "emptyTitle": "オートパイロットの実行はまだありません",
@@ -7506,6 +7518,20 @@
                 "idle": "待機"
             },
             "keptOfTotal": "採用 / 総試行"
+        },
+        "dlg": {
+            "tabGeneral": "一般",
+            "basics": "基本",
+            "defaults": "デフォルト",
+            "storage": "保存とアーカイブ",
+            "scheduling": "自動実行",
+            "autoRunDesc": "To do カードを自動で開始",
+            "pauseDesc": "ピーク時間帯は自動開始を停止",
+            "followDesc": "進捗を追跡してレポート",
+            "worktreesDesc": "並列編集を別ブランチに分離",
+            "worktreeBase": "ベース参照",
+            "worktreeBaseDesc": "新しい worktree の起点",
+            "sync": "同期"
         }
     },
     "liveTranslate": {

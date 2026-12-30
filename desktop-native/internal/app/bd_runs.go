@@ -1674,96 +1674,88 @@ func bdFormAutopilotPolicy(f *bdForm) *bdAutopilotPolicy {
 	return pol
 }
 
-// bdVerifyAutopilotFields renders the framed Verify + Autopilot settings card inside Board/Card dialogs.
-func (a *App) bdVerifyAutopilotFields(c *ui.Context, p *theme.Palette, st *bdState, f *bdForm, keyPrefix string, dir, boardID string) {
+// bdVerifyAutopilotGroups renders standard Alma Settings sGroup / sRow cards
+// for Deterministic Verification and Autopilot Policy (used in Board Settings
+// Autopilot tab and Card Details Advanced).
+func (a *App) bdVerifyAutopilotGroups(c *ui.Context, p *theme.Palette, st *bdState, f *bdForm, keyPrefix string, dir, boardID string) {
 	a.bdFetchVerifyPresets(st, f, dir, boardID)
-	ui.Column(c.Key(keyPrefix+"-verify-sec")).FillWidth().Padding(12).Radius(10).Background(p.CodeBlockBg).Border(1, p.CodeBlockEdge).Gap(10).Children(func() {
-		ui.Text(c, i18n.T("board.verify.sectionTitle", "Verification & Autopilot")).FontSize(12).FontWeight(600).TextColor(p.Foreground)
-		ui.Column(c).Gap(4.875).Children(func() {
-			bdFieldLabel(c, p, i18n.T("board.verify.command", "Verification command"))
-			g3Input(c.Key(keyPrefix+"-verify-cmd"), p, &f.verifyCmd, i18n.T("board.verify.commandPh", "e.g. go test ./... or pnpm test"))
-			if len(f.verifyPresets) > 0 && strings.TrimSpace(f.verifyCmd) == "" {
-				ui.Row(c).Gap(4.875).Wrap().Children(func() {
-					for _, pr := range f.verifyPresets {
-						pr := pr
-						pb := ui.ButtonBase(c.Key(keyPrefix+"-pr:"+pr.ID)).Height(22).Padding(0, 8).Radius(6).Background(p.Card).Border(1, p.Border).AlignItems(ui.Center).Label(pr.Label)
-						pb.Children(func() {
-							ui.Text(c, pr.Label).Font(theme.FontMono).FontSize(10.5).TextColor(p.MutedForeground).NoWrap()
-						})
-						if pb.Clicked() {
-							f.verifyCmd = pr.Verify.Command
-							f.simplicityBias = pr.Verify.SimplicityBias
-							f.frozenPaths = strings.Join(pr.Verify.FrozenPaths, ", ")
-							if pr.Verify.Metric != nil {
-								f.metricName = pr.Verify.Metric.Name
-								f.metricUnit = pr.Verify.Metric.Unit
-								f.metricParser = pr.Verify.Metric.Parser
-								f.metricPattern = pr.Verify.Metric.Pattern
-								f.metricDir = pr.Verify.Metric.Direction
+
+	sGroup(c, p, i18n.T("board.verify.groupTitle", "Deterministic verification"), func() {
+		sRowOf(c, p, sRowSpec{
+			title: i18n.T("board.verify.command", "Verification command"),
+			desc:  i18n.T("board.verify.commandDesc", "Executed directly by the host to judge each attempt"),
+			below: func() {
+				in := g3Input(c.Key(keyPrefix+"-verify-cmd"), p, &f.verifyCmd, i18n.T("board.verify.commandPh", "e.g. go test ./... or pnpm test"))
+				in.Font(theme.FontMono)
+				if len(f.verifyPresets) > 0 && strings.TrimSpace(f.verifyCmd) == "" {
+					ui.Row(c).Gap(6).Wrap().Margin(4, 0, 0, 0).Children(func() {
+						for _, pr := range f.verifyPresets {
+							pr := pr
+							pb := ui.ButtonBase(c.Key(keyPrefix+"-pr:"+pr.ID)).Height(22).Padding(0, 8).Radius(6).
+								Background(p.Secondary).Border(1, p.Border).AlignItems(ui.Center).Label(pr.Label)
+							pb.Children(func() {
+								ui.Text(c, pr.Label).Font(theme.FontMono).FontSize(10.5).TextColor(p.SecondaryFg).NoWrap()
+							})
+							if pb.Clicked() {
+								f.verifyCmd = pr.Verify.Command
+								f.simplicityBias = pr.Verify.SimplicityBias
+								f.frozenPaths = strings.Join(pr.Verify.FrozenPaths, ", ")
+								if pr.Verify.Metric != nil {
+									f.metricName = pr.Verify.Metric.Name
+									f.metricUnit = pr.Verify.Metric.Unit
+									f.metricParser = pr.Verify.Metric.Parser
+									f.metricPattern = pr.Verify.Metric.Pattern
+									f.metricDir = pr.Verify.Metric.Direction
+								}
 							}
 						}
-					}
-				})
+					})
+				}
+			},
+		})
+		sRow(c, p, i18n.T("board.verify.metricShort", "Target metric"), i18n.T("board.verify.metricDesc", "Optional benchmark metric and goal"), func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+				in1 := g3Input(c.Key(keyPrefix+"-m-name"), p, &f.metricName, "p99_ms")
+				in1.Font(theme.FontMono).Width(116)
+				in2 := g3Input(c.Key(keyPrefix+"-m-tgt"), p, &f.metricTarget, "40")
+				in2.Font(theme.FontMono).Width(68)
+			})
+		})
+		sRow(c, p, i18n.T("board.verify.frozenShort", "Frozen paths"), i18n.T("board.verify.frozenDesc", "Files agents must not edit"), func() {
+			in := g3Input(c.Key(keyPrefix+"-frozen"), p, &f.frozenPaths, "*_test.go, go.mod")
+			in.Font(theme.FontMono).Width(190)
+		})
+	})
+
+	sGroup(c, p, i18n.T("board.autopilot.groupTitle", "Autopilot policy"), func() {
+		apLabel := i18n.T("board.autopilot.enableShort", "Autopilot")
+		sRow(c, p, apLabel, i18n.T("board.autopilot.enableDesc", "Iterate unattended until verification passes"), func() {
+			if cmpSwitch(c, p, apLabel, f.autopilotOn, false) {
+				f.autopilotOn = !f.autopilotOn
+				if f.tracksCount <= 0 {
+					f.tracksCount = 1
+				}
 			}
 		})
-		if strings.TrimSpace(f.verifyCmd) != "" {
-			ui.Box(c).Height(1).FillWidth().Background(p.Border.Alpha(.55))
-			ui.Row(c.Key(keyPrefix+"-ap-on")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
-				label := i18n.T("board.autopilot.enable", "Autopilot (iterate until verified)")
-				ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-				if cmpSwitch(c, p, label, f.autopilotOn, false) {
-					f.autopilotOn = !f.autopilotOn
-					if f.tracksCount <= 0 {
-						f.tracksCount = 1
-					}
+		if f.autopilotOn {
+			korLabel := i18n.T("board.autopilot.keepOrRevertShort", "Keep or revert")
+			sRow(c, p, korLabel, i18n.T("board.autopilot.keepOrRevert", "Keep improvements, undo regressions"), func() {
+				if cmpSwitch(c, p, korLabel, f.keepOrRevert, false) {
+					f.keepOrRevert = !f.keepOrRevert
 				}
 			})
-			if f.autopilotOn {
-				ui.Row(c).FillWidth().Gap(8).Children(func() {
-					ui.Column(c).Grow(1).Gap(4).Children(func() {
-						bdFieldLabel(c, p, i18n.T("board.verify.metric", "Target metric (optional)"))
-						g3Input(c.Key(keyPrefix+"-m-name"), p, &f.metricName, "val_bpb / ns/op")
-					})
-					ui.Column(c).Width(96).Gap(4).Children(func() {
-						bdFieldLabel(c, p, i18n.T("board.verify.targetVal", "Target"))
-						g3Input(c.Key(keyPrefix+"-m-tgt"), p, &f.metricTarget, "0.95")
-					})
-				})
-				ui.Row(c.Key(keyPrefix+"-kor")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
-					label := i18n.T("board.autopilot.keepOrRevert", "Keep improvements, undo regressions")
-					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-					if cmpSwitch(c, p, label, f.keepOrRevert, false) {
-						f.keepOrRevert = !f.keepOrRevert
-					}
-				})
-				ui.Row(c.Key(keyPrefix+"-rg")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
-					label := i18n.T("board.autopilot.reviewGate", "Zero-context review gate")
-					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-					if cmpSwitch(c, p, label, f.reviewGate, false) {
-						f.reviewGate = !f.reviewGate
-					}
-				})
-				ui.Column(c).Gap(4).Children(func() {
-					bdFieldLabel(c, p, i18n.T("board.verify.frozen", "Frozen paths (immutable)"))
-					g3Input(c.Key(keyPrefix+"-frozen"), p, &f.frozenPaths, "*_test.go, eval/**")
-				})
-				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, i18n.T("board.autopilot.tracks", "Parallel tracks")).Grow(1).FontSize(textSm).TextColor(p.Foreground)
-					if f.tracksCount < 1 {
-						f.tracksCount = 1
-					}
-					g := ghostIcon{w: 24, radius: radiusMd, icon: 12, fg: p.MutedForeground, hoverFg: p.Foreground}
-					g.disabled = f.tracksCount <= 1
-					if g.build(c.Key(keyPrefix+"-tr-dec"), p, bdIMinus, "Fewer").Clicked() && f.tracksCount > 1 {
-						f.tracksCount--
-					}
-					ui.Text(c, strconv.Itoa(f.tracksCount)).Width(22).FontSize(textSm).TextColor(p.Foreground).TextAlign(ui.Center).FontFeatures("tnum")
-					g.disabled = f.tracksCount >= 8
-					if g.build(c.Key(keyPrefix+"-tr-inc"), p, bdIPlus, "More").Clicked() && f.tracksCount < 8 {
-						f.tracksCount++
-					}
-				})
-			}
+			rgLabel := i18n.T("board.autopilot.reviewGate", "Zero-context review gate")
+			sRow(c, p, rgLabel, i18n.T("board.autopilot.reviewGateDesc", "Independent reviewer checks each diff"), func() {
+				if cmpSwitch(c, p, rgLabel, f.reviewGate, false) {
+					f.reviewGate = !f.reviewGate
+				}
+			})
+			sRow(c, p, i18n.T("board.autopilot.tracks", "Parallel tracks"), i18n.T("board.autopilot.tracksDesc", "Explore ideas simultaneously in separate worktrees"), func() {
+				if f.tracksCount < 1 {
+					f.tracksCount = 1
+				}
+				bdStepper(c, p, keyPrefix+"-tr", &f.tracksCount, 1, 8)
+			})
 		}
 	})
 }

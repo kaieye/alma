@@ -791,7 +791,7 @@ func bdFieldLabel(c *ui.Context, p *theme.Palette, s string) {
 // bdPlaceField is "Workspace or folder": a Select of the herdr workspaces
 // on the board's computer, then the folders its chats run in, then (on
 // this computer) Choose folder…. A card's empty value is the board's place.
-func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+func (a *App) bdPlaceControl(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool, width float32) {
 	const pick = "\x01pick"
 	st := a.bdSt()
 	var snap herdr.Snapshot
@@ -809,18 +809,22 @@ func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 		items = append(items, tcSelItem{value: pick, label: i18n.T("board.placePick", "Choose folder…"), mt: 3.25})
 	}
 	ph := i18n.T("board.placePh", "Choose a workspace")
+	v, ok := tcSelect(c.Key(key), p, &f.placeSel, bdPlaceNow(snap, f.place), ph, width, items)
+	if !ok {
+		return
+	}
+	f.placeSel.open = false
+	if v == pick {
+		a.bdPickFolder(&f.place)
+		return
+	}
+	f.place = v
+}
+
+func (a *App) bdPlaceField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, i18n.T("board.place", "Workspace or folder"))
-		v, ok := tcSelect(c.Key("sel"), p, &f.placeSel, bdPlaceNow(snap, f.place), ph, -1, items)
-		if !ok {
-			return
-		}
-		f.placeSel.open = false
-		if v == pick {
-			a.bdPickFolder(&f.place)
-			return
-		}
-		f.place = v
+		a.bdPlaceControl(c, p, "sel", f, card, -1)
 	})
 }
 
@@ -983,35 +987,73 @@ func (a *App) bdClampEffort(st *bdState, f *bdForm, card bool) {
 	}
 }
 
-func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+func (a *App) bdModelControl(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool, width float32) {
 	T := i18n.T
 	st := a.bdSt()
 	agent := bdEffectiveAgent(st, f, card)
 	models := a.bdAgentModels(st, a.bdPlaceCwd(f, card), agent)
-	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
-		bdFieldLabel(c, p, T("board.model", "Model"))
-		if len(models) == 0 {
-			prev := f.model
-			g3Input(c.Key(key+"-in"), p, &f.model, T("board.modelPh", "Default · e.g. opus"))
-			if card && f.model != prev {
-				a.bdClampEffort(st, f, true)
-			}
-			return
+	if len(models) == 0 {
+		prev := f.model
+		in := g3Input(c.Key(key+"-in"), p, &f.model, T("board.modelPh", "Default · e.g. opus"))
+		if width > 0 {
+			in.Width(width)
 		}
-		if st.modelPick == nil {
-			st.modelPick = map[string]*chModelPick{}
+		if card && f.model != prev {
+			a.bdClampEffort(st, f, true)
 		}
-		pk := st.modelPick[key]
-		if pk == nil {
-			pk = &chModelPick{}
-			st.modelPick[key] = pk
-		}
+		return
+	}
+	if st.modelPick == nil {
+		st.modelPick = map[string]*chModelPick{}
+	}
+	pk := st.modelPick[key]
+	if pk == nil {
+		pk = &chModelPick{}
+		st.modelPick[key] = pk
+	}
+	wrap := ui.Box(c.Key(key + "-w"))
+	if width > 0 {
+		wrap.Width(width)
+	} else {
+		wrap.FillWidth()
+	}
+	wrap.Children(func() {
 		a.agentModelSelect(c, p, key, pk, agent, f.model, models, func(v string) {
 			f.model = v
 			if card {
 				a.bdClampEffort(st, f, true)
 			}
 		})
+	})
+}
+
+func (a *App) bdAgentSelectControl(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool, width float32) {
+	kinds := bdBoardKinds(a.bdInstalled(f, card), f.agent)
+	defLabel := i18n.T("board.agentDefault", "Default")
+	items := make([]tcSelItem, 0, len(kinds)+1)
+	items = append(items, tcSelItem{value: "\x00default", label: defLabel})
+	for _, k := range kinds {
+		items = append(items, tcSelItem{value: string(k.Kind), label: k.Title})
+	}
+	cur := f.agent
+	if cur == "" {
+		cur = "\x00default"
+	}
+	v, ok := tcSelect(c.Key(key), p, &f.agentSel, cur, defLabel, width, items)
+	if !ok {
+		return
+	}
+	f.agentSel.open = false
+	if v == "\x00default" {
+		v = ""
+	}
+	f.agent = v
+}
+
+func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdForm, card bool) {
+	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
+		bdFieldLabel(c, p, i18n.T("board.model", "Model"))
+		a.bdModelControl(c, p, key, f, card, 0)
 	})
 }
 
