@@ -94,6 +94,8 @@ type cardShareState struct {
 	cfgURL     string
 	cfgToken   string
 	cfgErr     string
+	urlDraft   sDraft // Settings' fields for cfgURL and cfgToken
+	tokenDraft sDraft
 }
 
 var cardShareStates = map[*App]*cardShareState{}
@@ -889,7 +891,7 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 		}
 	}
 
-	ui.Column(c.Key("card-" + key)).Margin(9.75, 0).Radius(12).
+	ui.Column(c.Key("card-"+key)).Margin(9.75, 0).Radius(12).
 		Border(1, p.Border.Alpha(0.75)).Background(p.Card).Clip().Children(func() {
 		// ── Header Bar ──────────────────────────────────────────────
 		ui.Row(c.Key("hdr")).Height(38).Padding(0, 10, 0, 14).Gap(8).
@@ -1019,7 +1021,7 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 						})
 						ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 							if meta.herdrBase == "" {
-								if bpCardMiniBtn(c.Key("err-settings"), p, siDataSettings, T("cards.openShareSettings", "Share settings"), false).Clicked() {
+								if bpCardMiniBtn(c.Key("err-settings"), p, siSettings, T("cards.openShareSettings", "Share settings"), false).Clicked() {
 									a.openSettingsTab("data", dataSharedPagesAnchor)
 								}
 							}
