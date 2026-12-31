@@ -1,5 +1,5 @@
 import { ReplyTo } from './MessageReply';
-import { VoiceSend } from './VoiceNote';
+import { VoiceSend } from '../networking/AlmaApi';
 
 /** The recoverable portion of a send, scoped by the caller to a host and thread. */
 export class OutboxEntry {

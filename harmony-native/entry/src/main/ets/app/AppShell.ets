@@ -9,7 +9,7 @@ import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
-import { AlmaApi, ThreadPage, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo, ThreadLabel, TrashedThread, ProjectThreadOrder, ProviderTestResult, UpdateCheckResult } from '../core/networking/AlmaApi';
+import { AlmaApi, ThreadPage, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo, ThreadLabel, TrashedThread, ProjectThreadOrder, ProviderTestResult, UpdateCheckResult, VoiceUploadResult } from '../core/networking/AlmaApi';
 import { ThreadGrouping, GroupableThread, WorkspaceRef } from '../core/threads/ThreadGrouping';
 import { ChatListSort } from '../core/threads/ChatSort';
 import { ThreadListView, BackgroundSessionsView } from '../features/threads/ThreadListView';
@@ -47,7 +47,6 @@ import { PersonalHomeView } from '../features/personal/PersonalHomeView';
 import { PersonalBot, BotRoom, PersonalOverview } from '../core/personal/PersonalModels';
 import { ThreadHome, ThreadHomeBack } from '../core/threads/ThreadHome';
 import { ThreadHomeFace } from '../core/threads/ThreadHomeBots';
-import { VoiceUploadResult } from '../core/chat/VoiceNote';
 
 const CHAT_SIDEBAR_WIDTH: number = 310;
 

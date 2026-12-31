@@ -622,8 +622,10 @@ healthy ≥5s session.
       `POST /api/voice-notes`,
       carries duration and waveform metadata through the chat socket and
       recoverable outbox, fetches clips over the paired transport, and plays
-      them with tap/drag waveform seeking (`platform/VoiceNoteRecorder.ets`,
-      `VoiceNotePlayback.ets`, `features/chat/VoiceNoteCapsule.ets`). While
+      them with tap/drag waveform seeking (`VoiceNoteRecorder`,
+      `VoiceNotePlayback` and `VoiceNoteCapsule` in `features/chat/ChatView.ets`,
+      with the voice-note payload and upload result in
+      `core/networking/AlmaApi.ets`). While
       holding the microphone, Cancel discards the recording, Edit puts the
       recognized words in the composer, and Polish calls
       `POST /api/dictation/polish` before putting the result in the composer.
@@ -632,14 +634,15 @@ healthy ≥5s session.
       working (`core/networking/AlmaApi.ets`, `features/chat/ChatView.ets`). A
       host returning 404 for voice upload receives the recognized text alone.
       Device checks remain for drag-target coordinates, keyboard focus, and
-      Harmony Core Speech/Audio service availability. The latest
-      `assembleHap` attempt found no compile errors in the changed chat, API,
-      shell, settings, or speech files. The full build still fails on untouched
-      workspace files: the missing `SafeText` import, unsupported `IconButton`
-      `immersive` arguments, a number/string argument mismatch, and calls to
-      `.then` / `.trim` on `void` in `features/workspace/WorkspaceScreenView.ets`,
-      plus the unsupported `TextAttribute.accessibilityHidden` call in
-      `features/workspace/WorkspaceScreenDock.ets`.
+      Harmony Core Speech/Audio service availability. This pass reran
+      `assembleHap --mode module -p product=default` with the installed DevEco
+      SDK. The compiler reported no errors in the changed chat, API, socket,
+      outbox, or shell files. The full build remains blocked by untouched
+      workspace files: `WorkspaceScreenView.ets` imports missing `SafeText`,
+      passes unsupported `immersive` arguments to `IconButton`, and has number /
+      string and `void` `.then` / `.trim` diagnostics; `WorkspaceScreenDock.ets`
+      calls the unsupported `TextAttribute.accessibilityHidden`. Tests were not
+      run.
 - [x] `ChatMessageDto.sendKey()` — the row identity across the
       optimistic → server swap (postmortem/364) — and the chat `ForEach` now
       keys rows by it instead of the raw id (`ChatView.ets`).

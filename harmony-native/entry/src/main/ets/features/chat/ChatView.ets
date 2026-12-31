@@ -1,10 +1,12 @@
 import { common } from '@kit.AbilityKit';
+import { audio } from '@kit.AudioKit';
+import { speechRecognizer } from '@kit.CoreSpeechKit';
+import { media } from '@kit.MediaKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
-import { ChatMessageDto, ThreadPage, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage, ToolCallPart, UploadedImage } from '../../core/networking/AlmaApi';
-import { VoiceSend, VoiceUploadResult } from '../../core/chat/VoiceNote';
+import { ChatMessageDto, ThreadPage, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage, ToolCallPart, UploadedImage, VoiceNote, VoiceSend, VoiceUploadResult } from '../../core/networking/AlmaApi';
 import { ComposerMarks, ReplyTo, Cite, EXCERPT_MAX } from '../../core/chat/MessageReply';
 import { OutboxEntry, SendAttempt, SendDecision } from '../../core/chat/SendOutbox';
 import { ChatTextStream, StreamTextPart } from '../../core/chat/ChatTextStream';
@@ -19,8 +21,6 @@ import { systemDark } from '../settings/SettingsTheme';
 import { Logger } from '../../platform/Logger';
 import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
-import { VoiceNoteRecorder } from '../../platform/VoiceNoteRecorder';
-import { VoiceNotePlayback } from '../../platform/VoiceNotePlayback';
 import { SpeechText } from '../../core/speech/SpeechText';
 import { Haptics } from '../../platform/Haptics';
 import { IconButton } from '../../design/Controls';
@@ -35,7 +35,6 @@ import { ChatOutboxStore } from './ChatOutboxStore';
 import { ChatRows } from './ChatRows';
 import { LeadChild, LeadLinkRef, LeadLinks, LeadOpen } from '../../core/lead/LeadModels';
 import { LeadClient } from '../../core/networking/LeadClient';
-import { VoiceNoteCapsule } from './VoiceNoteCapsule';
 
 class ChatSend {
   readonly entry: OutboxEntry;
@@ -3388,5 +3387,748 @@ export struct ChatView {
       return false;
     }
     return systemDark(context);
+  }
+}
+
+export class VoiceRecording {
+  readonly path: string;
+  readonly transcript: string;
+  readonly durationMs: number;
+  readonly waveform: number[];
+
+  constructor(path: string, transcript: string, durationMs: number, waveform: number[]) {
+    this.path = path;
+    this.transcript = transcript;
+    this.durationMs = durationMs;
+    this.waveform = waveform;
+  }
+}
+
+/** Captures the same PCM stream used for on-device speech recognition. */
+export class VoiceNoteRecorder {
+  private static readonly RATE: number = 16000;
+  private static readonly WAVE_WINDOW: number = 800;
+  private readonly context: common.UIAbilityContext | undefined;
+  private readonly onTranscript: (text: string) => void;
+  private engine: speechRecognizer.SpeechRecognitionEngine | undefined = undefined;
+  private capturer: audio.AudioCapturer | undefined = undefined;
+  private file: fileIo.File | undefined = undefined;
+  private filePath: string = '';
+  private pcmPath: string = '';
+  private sessionId: string = '';
+  private active: boolean = false;
+  private samples: number = 0;
+  private waveformLevels: number[] = [];
+  private waveformEnergy: number = 0;
+  private waveformSamples: number = 0;
+  private transcript: string = '';
+  private recognitionError: string = '';
+  private recognitionDone: Promise<string> | undefined = undefined;
+  private resolveRecognition: ((text: string) => void) | undefined = undefined;
+  private asrCarry: Uint8Array = new Uint8Array(0);
+  private readonly readListener: (data: ArrayBuffer) => void = (data: ArrayBuffer): void => {
+    this.onAudio(data);
+  };
+
+  constructor(context: common.UIAbilityContext | undefined, onTranscript: (text: string) => void) {
+    this.context = context;
+    this.onTranscript = onTranscript;
+  }
+
+  async start(): Promise<boolean> {
+    if (!(await SpeechRecognizeSession.ensureMicrophone(this.context))) {
+      this.recognitionError = 'Microphone access is off. Allow it in Settings to dictate.';
+      return false;
+    }
+    if (this.context === undefined) {
+      this.recognitionError = 'Voice recording is unavailable in this preview.';
+      return false;
+    }
+    try {
+      const directory = `${this.context.filesDir}/voice-notes`;
+      if (!fileIo.accessSync(directory)) {
+        fileIo.mkdirSync(directory, true);
+      }
+      this.filePath = `${directory}/voice-${util.generateRandomUUID()}.wav`;
+      this.pcmPath = `${this.filePath}.pcm`;
+      this.file = fileIo.openSync(this.pcmPath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.TRUNC);
+
+      this.sessionId = `alma-voice-${Date.now()}`;
+      const params: speechRecognizer.CreateEngineParams = {
+        language: 'zh-CN',
+        online: 1,
+        extraParams: {}
+      };
+      this.engine = await speechRecognizer.createEngine(params);
+      this.recognitionDone = new Promise<string>((resolve: (text: string) => void) => {
+        this.resolveRecognition = resolve;
+      });
+      this.engine.setListener({
+        onStart: (): void => {},
+        onEvent: (): void => {},
+        onResult: (_id: string, result: speechRecognizer.SpeechRecognitionResult): void => {
+          this.transcript = result.result;
+          this.onTranscript(this.transcript);
+        },
+        onComplete: (): void => { this.resolveRecognition?.(this.transcript); },
+        onError: (_id: string, code: number, message: string): void => {
+          this.recognitionError = message.length > 0 ? message : `Speech error ${code}`;
+          this.resolveRecognition?.(this.transcript);
+        }
+      });
+      this.engine.startListening({
+        sessionId: this.sessionId,
+        audioInfo: { audioType: 'pcm', sampleRate: VoiceNoteRecorder.RATE, soundChannel: 1, sampleBit: 16 },
+        extraParams: { recognitionMode: 1, locate: 'CN', recognizerMode: 'short' }
+      });
+
+      this.capturer = await audio.createAudioCapturer({
+        streamInfo: {
+          samplingRate: audio.AudioSamplingRate.SAMPLE_RATE_16000,
+          channels: audio.AudioChannel.CHANNEL_1,
+          sampleFormat: audio.AudioSampleFormat.SAMPLE_FORMAT_S16LE,
+          encodingType: audio.AudioEncodingType.ENCODING_TYPE_RAW
+        },
+        capturerInfo: {
+          source: audio.SourceType.SOURCE_TYPE_VOICE_RECOGNITION,
+          capturerFlags: 0
+        }
+      });
+      this.capturer.on('readData', this.readListener);
+      this.active = true;
+      await this.capturer.start();
+      return true;
+    } catch (e) {
+      Logger.warn(`voice: recorder could not start ${JSON.stringify(e)}`);
+      await this.releaseCapture();
+      this.closeAndDelete();
+      this.recognitionError = 'Speech recognition is unavailable on this device.';
+      return false;
+    }
+  }
+
+  async finish(): Promise<VoiceRecording | undefined> {
+    if (this.file === undefined) {
+      return undefined;
+    }
+    this.active = false;
+    await this.releaseCapture();
+    try {
+      if (this.asrCarry.byteLength >= 640) {
+        this.engine?.writeAudio(this.sessionId, this.asrCarry.slice(0, 640));
+      }
+      this.asrCarry = new Uint8Array(0);
+      this.engine?.finish(this.sessionId);
+    } catch (e) {
+      Logger.warn('voice: recognition finish failed');
+    }
+    const transcript = await this.waitForRecognition();
+    try {
+      this.engine?.shutdown();
+    } catch (e) {
+      Logger.warn('voice: speech engine release failed');
+    }
+    this.engine = undefined;
+    const recorded = this.samples * 2;
+    this.closeFile();
+    if (recorded <= 0 || !this.finalizeWav(recorded)) {
+      this.closeAndDelete();
+      return undefined;
+    }
+    this.removePcmFile();
+    return new VoiceRecording(this.filePath, transcript.trim(),
+      Math.floor(this.samples * 1000 / VoiceNoteRecorder.RATE), this.waveform());
+  }
+
+  async cancel(): Promise<void> {
+    this.active = false;
+    await this.releaseCapture();
+    try {
+      this.engine?.cancel(this.sessionId);
+      this.engine?.shutdown();
+    } catch (e) {
+      Logger.warn('voice: cancel failed');
+    }
+    this.engine = undefined;
+    this.closeAndDelete();
+  }
+
+  errorMessage(): string {
+    return this.recognitionError;
+  }
+
+  private onAudio(data: ArrayBuffer): void {
+    if (!this.active || this.file === undefined || data.byteLength === 0) {
+      return;
+    }
+    try {
+      const buffer = new Uint8Array(data);
+      const written = fileIo.writeSync(this.file.fd, data);
+      if (written !== data.byteLength) {
+        throw new Error('Incomplete voice recording write');
+      }
+      this.samples += Math.floor(buffer.byteLength / 2);
+      this.measure(buffer);
+      this.recognize(buffer);
+    } catch (e) {
+      this.recognitionError = 'Voice recording stopped because audio could not be saved.';
+      Logger.warn(`voice: capture write failed ${JSON.stringify(e)}`);
+      this.active = false;
+    }
+  }
+
+  private recognize(data: Uint8Array): void {
+    const engine = this.engine;
+    if (engine === undefined) {
+      return;
+    }
+    const merged = new Uint8Array(this.asrCarry.byteLength + data.byteLength);
+    merged.set(this.asrCarry);
+    merged.set(data, this.asrCarry.byteLength);
+    const chunkSize = 1280;
+    const completeLength = Math.floor(merged.byteLength / chunkSize) * chunkSize;
+    for (let offset = 0; offset < completeLength; offset += chunkSize) {
+      engine.writeAudio(this.sessionId, merged.slice(offset, offset + chunkSize));
+    }
+    this.asrCarry = merged.slice(completeLength);
+  }
+
+  private measure(data: Uint8Array): void {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const completeLength = data.byteLength - (data.byteLength % 2);
+    for (let offset = 0; offset < completeLength; offset += 2) {
+      const sample = view.getInt16(offset, true) / 32768;
+      this.waveformEnergy += sample * sample;
+      this.waveformSamples += 1;
+      if (this.waveformSamples === VoiceNoteRecorder.WAVE_WINDOW) {
+        this.flushWaveform();
+      }
+    }
+  }
+
+  private flushWaveform(): void {
+    const rms = Math.sqrt(this.waveformEnergy / Math.max(1, this.waveformSamples));
+    const decibels = rms <= 0 ? -45 : 20 * Math.log10(rms);
+    this.waveformLevels.push(Math.min(1, Math.max(0, (decibels + 45) / 35)));
+    this.waveformEnergy = 0;
+    this.waveformSamples = 0;
+  }
+
+  private waveform(): number[] {
+    if (this.waveformSamples >= VoiceNoteRecorder.WAVE_WINDOW / 4) {
+      this.flushWaveform();
+    }
+    if (this.waveformLevels.length <= 64) {
+      return this.waveformLevels.slice();
+    }
+    const out: number[] = [];
+    for (let index = 0; index < 64; index++) {
+      const start = Math.floor(index * this.waveformLevels.length / 64);
+      const end = Math.max(start + 1, Math.floor((index + 1) * this.waveformLevels.length / 64));
+      let peak = 0;
+      for (let i = start; i < Math.min(end, this.waveformLevels.length); i++) {
+        peak = Math.max(peak, this.waveformLevels[i]);
+      }
+      out.push(peak);
+    }
+    const highest = Math.max(...out);
+    return highest <= 0.02 ? out.map(() => 0) : out.map((level: number) => level / highest);
+  }
+
+  private async waitForRecognition(): Promise<string> {
+    const result = this.recognitionDone;
+    if (result === undefined) {
+      return this.transcript;
+    }
+    let timer = -1;
+    const fallback = new Promise<string>((resolve: (text: string) => void) => {
+      timer = setTimeout(() => resolve(this.transcript), 2000);
+    });
+    const text = await Promise.race([result, fallback]);
+    if (timer !== -1) {
+      clearTimeout(timer);
+    }
+    return text;
+  }
+
+  private wavHeader(dataLength: number): ArrayBuffer {
+    const header = new ArrayBuffer(44);
+    const bytes = new Uint8Array(header);
+    bytes.set([82, 73, 70, 70], 0);
+    bytes.set([87, 65, 86, 69], 8);
+    bytes.set([102, 109, 116, 32], 12);
+    bytes.set([100, 97, 116, 97], 36);
+    const view = new DataView(header);
+    view.setUint32(4, dataLength + 36, true);
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, VoiceNoteRecorder.RATE, true);
+    view.setUint32(28, VoiceNoteRecorder.RATE * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    view.setUint32(40, dataLength, true);
+    return header;
+  }
+
+  private finalizeWav(dataLength: number): boolean {
+    let source: fileIo.File | undefined = undefined;
+    let target: fileIo.File | undefined = undefined;
+    try {
+      source = fileIo.openSync(this.pcmPath, fileIo.OpenMode.READ_ONLY);
+      target = fileIo.openSync(this.filePath,
+        fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+      const header = this.wavHeader(dataLength);
+      if (fileIo.writeSync(target.fd, header) !== header.byteLength) {
+        throw new Error('Incomplete WAV header write');
+      }
+      let remaining = dataLength;
+      while (remaining > 0) {
+        const buffer = new ArrayBuffer(Math.min(64 * 1024, remaining));
+        const read = fileIo.readSync(source.fd, buffer);
+        if (read <= 0) {
+          throw new Error('Incomplete PCM recording');
+        }
+        if (fileIo.writeSync(target.fd, read === buffer.byteLength ? buffer : buffer.slice(0, read)) !== read) {
+          throw new Error('Incomplete WAV audio write');
+        }
+        remaining -= read;
+      }
+      fileIo.fsyncSync(target.fd);
+      return true;
+    } catch (e) {
+      Logger.warn(`voice: WAV finalization failed ${JSON.stringify(e)}`);
+      return false;
+    } finally {
+      if (source !== undefined) {
+        try {
+          fileIo.closeSync(source);
+        } catch (e) {
+          Logger.warn('voice: PCM file close failed');
+        }
+      }
+      if (target !== undefined) {
+        try {
+          fileIo.closeSync(target);
+        } catch (e) {
+          Logger.warn('voice: WAV file close failed');
+        }
+      }
+    }
+  }
+
+  private removePcmFile(): void {
+    if (this.pcmPath.length === 0) {
+      return;
+    }
+    try {
+      if (fileIo.accessSync(this.pcmPath)) {
+        fileIo.unlinkSync(this.pcmPath);
+      }
+    } catch (e) {
+      Logger.warn('voice: PCM file cleanup failed');
+    }
+    this.pcmPath = '';
+  }
+
+  private async releaseCapture(): Promise<void> {
+    const capturer = this.capturer;
+    this.capturer = undefined;
+    if (capturer === undefined) {
+      return;
+    }
+    try {
+      capturer.off('readData', this.readListener);
+      if (capturer.state === audio.AudioState.STATE_RUNNING) {
+        await capturer.stop();
+      }
+    } catch (e) {
+      Logger.warn('voice: capture stop failed');
+    }
+    try {
+      await capturer.release();
+    } catch (e) {
+      Logger.warn('voice: capture release failed');
+    }
+  }
+
+  private closeFile(): void {
+    const file = this.file;
+    this.file = undefined;
+    if (file !== undefined) {
+      try {
+        fileIo.closeSync(file);
+      } catch (e) {
+        Logger.warn('voice: file close failed');
+      }
+    }
+  }
+
+  private closeAndDelete(): void {
+    this.closeFile();
+    if (this.filePath.length > 0) {
+      try {
+        if (fileIo.accessSync(this.filePath)) {
+          fileIo.unlinkSync(this.filePath);
+        }
+      } catch (e) {
+        Logger.warn('voice: incomplete recording cleanup failed');
+      }
+      this.filePath = '';
+    }
+    this.removePcmFile();
+  }
+}
+
+export class VoicePlaybackState {
+  loading: boolean = false;
+  playing: boolean = false;
+  error: string = '';
+  positionMs: number = 0;
+  durationMs: number = 0;
+
+  progress(): number {
+    return this.durationMs <= 0 ? 0 : Math.min(1, Math.max(0, this.positionMs / this.durationMs));
+  }
+}
+
+/** One clip plays at a time, matching the iOS and Android voice capsules. */
+export class VoiceNotePlayback {
+  private static player: media.AVPlayer | undefined = undefined;
+  private static activeUrl: string = '';
+  private static loading: boolean = false;
+  private static playing: boolean = false;
+  private static error: string = '';
+  private static positionMs: number = 0;
+  private static durationMs: number = 0;
+  private static pendingSeekMs: number = -1;
+  private static readonly listeners: Set<() => void> = new Set<() => void>();
+
+  static subscribe(listener: () => void): () => void {
+    VoiceNotePlayback.listeners.add(listener);
+    return () => { VoiceNotePlayback.listeners.delete(listener); };
+  }
+
+  static state(url: string, durationMs: number = 0): VoicePlaybackState {
+    const state = new VoicePlaybackState();
+    state.durationMs = durationMs;
+    if (VoiceNotePlayback.activeUrl === url) {
+      state.loading = VoiceNotePlayback.loading;
+      state.playing = VoiceNotePlayback.playing;
+      state.error = VoiceNotePlayback.error;
+      state.positionMs = VoiceNotePlayback.positionMs;
+      state.durationMs = VoiceNotePlayback.durationMs > 0 ? VoiceNotePlayback.durationMs : durationMs;
+    }
+    return state;
+  }
+
+  static async toggle(note: VoiceNote, load: ((url: string) => Promise<Uint8Array | undefined>) | undefined,
+    context: common.UIAbilityContext | undefined): Promise<void> {
+    if (VoiceNotePlayback.activeUrl === note.url && VoiceNotePlayback.error.length === 0) {
+      if (VoiceNotePlayback.loading) {
+        VoiceNotePlayback.stop();
+      } else if (VoiceNotePlayback.playing) {
+        try {
+          VoiceNotePlayback.player?.pause();
+          VoiceNotePlayback.playing = false;
+          VoiceNotePlayback.changed();
+        } catch (e) {
+          VoiceNotePlayback.stop();
+        }
+      } else if (VoiceNotePlayback.player !== undefined) {
+        try {
+          if (VoiceNotePlayback.durationMs > 0 && VoiceNotePlayback.positionMs >= VoiceNotePlayback.durationMs) {
+            VoiceNotePlayback.player.seek(0);
+            VoiceNotePlayback.positionMs = 0;
+          }
+          await VoiceNotePlayback.player.play();
+          VoiceNotePlayback.playing = true;
+          VoiceNotePlayback.changed();
+        } catch (e) {
+          VoiceNotePlayback.stop();
+        }
+      }
+      return;
+    }
+
+    await VoiceNotePlayback.start(note, load, context, 0);
+  }
+
+  static async seek(note: VoiceNote, load: ((url: string) => Promise<Uint8Array | undefined>) | undefined,
+    context: common.UIAbilityContext | undefined, fraction: number): Promise<void> {
+    const duration = note.durationMs > 0 ? note.durationMs : VoiceNotePlayback.durationMs;
+    if (duration <= 0) {
+      return;
+    }
+    const target = Math.round(Math.min(1, Math.max(0, fraction)) * duration);
+    if (VoiceNotePlayback.activeUrl === note.url && VoiceNotePlayback.error.length === 0) {
+      if (VoiceNotePlayback.loading) {
+        VoiceNotePlayback.pendingSeekMs = target;
+        return;
+      }
+      const player = VoiceNotePlayback.player;
+      if (player === undefined) {
+        return;
+      }
+      try {
+        player.seek(target);
+        VoiceNotePlayback.positionMs = target;
+        if (!VoiceNotePlayback.playing) {
+          await player.play();
+          VoiceNotePlayback.playing = true;
+        }
+        VoiceNotePlayback.changed();
+      } catch (e) {
+        Logger.warn('voice: seek failed');
+      }
+      return;
+    }
+    await VoiceNotePlayback.start(note, load, context, target);
+  }
+
+  static stop(): void {
+    const player = VoiceNotePlayback.player;
+    VoiceNotePlayback.player = undefined;
+    VoiceNotePlayback.activeUrl = '';
+    VoiceNotePlayback.loading = false;
+    VoiceNotePlayback.playing = false;
+    VoiceNotePlayback.error = '';
+    VoiceNotePlayback.positionMs = 0;
+    VoiceNotePlayback.durationMs = 0;
+    VoiceNotePlayback.pendingSeekMs = -1;
+    if (player !== undefined) {
+      try {
+        player.stop();
+      } catch (e) {
+        Logger.warn('voice: player stop failed');
+      }
+      player.release().catch(() => {});
+    }
+    VoiceNotePlayback.changed();
+  }
+
+  private static onPlayerState(player: media.AVPlayer, state: media.AVPlayerState): void {
+    if (player !== VoiceNotePlayback.player) {
+      return;
+    }
+    if (state === 'initialized') {
+      player.prepare().catch(() => {
+        VoiceNotePlayback.error = 'Could not play this voice message.';
+        VoiceNotePlayback.loading = false;
+        VoiceNotePlayback.changed();
+      });
+    } else if (state === 'prepared') {
+      if (VoiceNotePlayback.pendingSeekMs >= 0) {
+        try {
+          player.seek(VoiceNotePlayback.pendingSeekMs);
+          VoiceNotePlayback.positionMs = VoiceNotePlayback.pendingSeekMs;
+        } catch (e) {
+          Logger.warn('voice: initial seek failed');
+        }
+        VoiceNotePlayback.pendingSeekMs = -1;
+      }
+      player.play().catch(() => {
+        VoiceNotePlayback.error = 'Could not play this voice message.';
+        VoiceNotePlayback.loading = false;
+        VoiceNotePlayback.changed();
+      });
+    } else if (state === 'playing') {
+      VoiceNotePlayback.loading = false;
+      VoiceNotePlayback.playing = true;
+      VoiceNotePlayback.changed();
+    } else if (state === 'paused') {
+      VoiceNotePlayback.loading = false;
+      VoiceNotePlayback.playing = false;
+      VoiceNotePlayback.changed();
+    } else if (state === 'completed') {
+      VoiceNotePlayback.loading = false;
+      VoiceNotePlayback.playing = false;
+      VoiceNotePlayback.positionMs = VoiceNotePlayback.durationMs;
+      VoiceNotePlayback.changed();
+    }
+  }
+
+  private static async start(note: VoiceNote,
+    load: ((url: string) => Promise<Uint8Array | undefined>) | undefined,
+    context: common.UIAbilityContext | undefined, positionMs: number): Promise<void> {
+    VoiceNotePlayback.stop();
+    VoiceNotePlayback.activeUrl = note.url;
+    VoiceNotePlayback.durationMs = note.durationMs;
+    VoiceNotePlayback.pendingSeekMs = positionMs;
+    VoiceNotePlayback.loading = true;
+    VoiceNotePlayback.changed();
+    try {
+      const path = await VoiceNotePlayback.pathFor(note, load, context);
+      if (VoiceNotePlayback.activeUrl !== note.url) {
+        return;
+      }
+      const player = await media.createAVPlayer();
+      if (VoiceNotePlayback.activeUrl !== note.url) {
+        await player.release();
+        return;
+      }
+      VoiceNotePlayback.player = player;
+      player.on('stateChange', (state: media.AVPlayerState): void => {
+        VoiceNotePlayback.onPlayerState(player, state);
+      });
+      player.on('timeUpdate', (timeMs: number): void => {
+        if (player !== VoiceNotePlayback.player) {
+          return;
+        }
+        VoiceNotePlayback.positionMs = Math.max(0, timeMs);
+        VoiceNotePlayback.changed();
+      });
+      player.on('error', (_error: Object): void => {
+        VoiceNotePlayback.error = 'Could not play this voice message.';
+        VoiceNotePlayback.loading = false;
+        VoiceNotePlayback.playing = false;
+        VoiceNotePlayback.changed();
+      });
+      player.url = `file://${path}`;
+    } catch (e) {
+      Logger.warn(`voice: playback could not start ${JSON.stringify(e)}`);
+      if (VoiceNotePlayback.activeUrl === note.url) {
+        VoiceNotePlayback.error = 'Could not play this voice message.';
+        VoiceNotePlayback.loading = false;
+        VoiceNotePlayback.playing = false;
+        VoiceNotePlayback.changed();
+      }
+    }
+  }
+
+  private static async pathFor(note: VoiceNote,
+    load: ((url: string) => Promise<Uint8Array | undefined>) | undefined,
+    context: common.UIAbilityContext | undefined): Promise<string> {
+    const local = VoiceNote.localPath(note.url);
+    if (local !== undefined) {
+      return local;
+    }
+    if (load === undefined || context === undefined) {
+      throw new Error('Voice data is unavailable');
+    }
+    const data = await load(note.url);
+    if (data === undefined || data.byteLength === 0) {
+      throw new Error('Voice data is unavailable');
+    }
+    const folder = `${context.cacheDir}/voice-notes`;
+    if (!fileIo.accessSync(folder)) {
+      fileIo.mkdirSync(folder, true);
+    }
+    const extension = note.mediaType.includes('wav') ? 'wav' : 'm4a';
+    const path = `${folder}/voice-${util.generateRandomUUID()}.${extension}`;
+    const file = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.TRUNC);
+    try {
+      const copy = new Uint8Array(data.byteLength);
+      copy.set(data);
+      if (fileIo.writeSync(file.fd, copy.buffer) !== copy.byteLength) {
+        throw new Error('Incomplete voice cache write');
+      }
+      fileIo.fsyncSync(file.fd);
+    } finally {
+      fileIo.closeSync(file);
+    }
+    return path;
+  }
+
+  private static changed(): void {
+    for (const listener of VoiceNotePlayback.listeners) {
+      listener();
+    }
+  }
+}
+
+@Component
+export struct VoiceNoteCapsule {
+  note: VoiceNote = new VoiceNote('', 'audio/mp4', 0, []);
+  dark: boolean = false;
+  onLoad: ((url: string) => Promise<Uint8Array | undefined>) | undefined = undefined;
+  @State private refresh: number = 0;
+  @State private waveformWidth: number = 0;
+  private unsubscribe: (() => void) | undefined = undefined;
+
+  aboutToAppear(): void {
+    this.unsubscribe = VoiceNotePlayback.subscribe(() => { this.refresh += 1; });
+  }
+
+  aboutToDisappear(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
+  }
+
+  build() {
+    Column() {
+      Row({ space: 8 }) {
+        Button(this.playbackState().playing ? 'Ⅱ' : '▶')
+          .width(36).height(36).borderRadius(18).fontSize(Tokens.textCaption)
+          .fontColor(this.dark ? Palette.primaryForegroundDark : Palette.primaryForeground)
+          .backgroundColor(this.dark ? Palette.primaryDark : Palette.primary)
+          .onClick(() => {
+            VoiceNotePlayback.toggle(this.note, this.onLoad,
+              this.getUIContext().getHostContext() as common.UIAbilityContext | undefined);
+          })
+        Row({ space: 2 }) {
+          ForEach(this.bars(), (level: number, index: number) => {
+            Column()
+              .width(2)
+              .height(4 + level * 18)
+              .borderRadius(2)
+              .backgroundColor(index / Math.max(1, this.bars().length) <= this.playbackState().progress()
+                ? (this.dark ? Palette.primaryDark : Palette.primary)
+                : (this.dark ? Palette.mutedForegroundDark : Palette.mutedForeground))
+          }, (_level: number, index: number) => `${index}`)
+        }
+        .height(24)
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+        .onAreaChange((_before: Area, after: Area) => { this.waveformWidth = Number(after.width); })
+        .gesture(GestureGroup(GestureMode.Exclusive,
+          TapGesture().onAction((event: GestureEvent) => { this.seek(event); }),
+          PanGesture({ fingers: 1, distance: 1 })
+            .onActionStart((event: GestureEvent) => { this.seek(event); })
+            .onActionUpdate((event: GestureEvent) => { this.seek(event); })
+            .onActionEnd((event: GestureEvent) => { this.seek(event); })
+        ))
+        Text(VoiceNote.clock(this.displayPositionMs()))
+          .fontSize(Tokens.textCaption)
+          .fontColor(this.dark ? Palette.mutedForegroundDark : Palette.mutedForeground)
+        if (this.playbackState().loading) {
+          LoadingProgress().width(14).height(14)
+        }
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 44 })
+      .padding({ left: 6, right: 8, top: 4, bottom: 4 })
+      .borderRadius(12)
+      .backgroundColor(this.dark ? '#27272d' : '#f1f1f4')
+      .accessibilityDescription(this.playbackState().error)
+    }.width('100%')
+  }
+
+  private bars(): number[] {
+    this.refresh;
+    if (this.note.waveform.length > 0) {
+      return this.note.waveform;
+    }
+    return new Array<number>(32).fill(0.12);
+  }
+
+  private playbackState(): VoicePlaybackState {
+    this.refresh;
+    return VoiceNotePlayback.state(this.note.url, this.note.durationMs);
+  }
+
+  private displayPositionMs(): number {
+    const state = this.playbackState();
+    return state.playing || state.positionMs > 0 ? state.positionMs : state.durationMs;
+  }
+
+  private seek(event: GestureEvent): void {
+    if (this.waveformWidth <= 0 || event.fingerList.length === 0) {
+      return;
+    }
+    const fraction = event.fingerList[0].localX / this.waveformWidth;
+    VoiceNotePlayback.seek(this.note, this.onLoad,
+      this.getUIContext().getHostContext() as common.UIAbilityContext | undefined, fraction);
   }
 }

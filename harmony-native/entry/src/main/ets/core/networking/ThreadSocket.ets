@@ -1,7 +1,6 @@
 import { HostTransport, SocketLike } from './HostTransport';
-import { MessageAttachment } from './AlmaApi';
+import { MessageAttachment, VoiceNote } from './AlmaApi';
 import { ReplyTo } from '../chat/MessageReply';
-import { VoiceNote } from '../chat/VoiceNote';
 import { Logger } from '../../platform/Logger';
 
 /** The thread socket's own lane in the connection log. */
