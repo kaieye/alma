@@ -120,8 +120,9 @@ export struct SettingsView {
   // --- forget confirmation dialog state --------------------------------
   @State private forgetTarget: Pairing | undefined = undefined;
   @State private zh: boolean = false;
-  /** Voice prefs (read replies aloud / dictation), mirrored for the toggles. */
+  /** Voice prefs, mirrored for the Settings toggles. */
   @State private readReplies: boolean = SpeechPrefs.readReplies;
+  @State private phoneVoiceFirst: boolean = SpeechPrefs.phoneFirst;
   @State private dictationEnabled: boolean = SpeechPrefs.dictationEnabled;
 
   private appearanceUnsub: (() => void) | undefined = undefined;
@@ -787,6 +788,18 @@ export struct SettingsView {
               onToggle: (on: boolean) => {
                 this.readReplies = on;
                 SpeechPrefs.readReplies = on;
+              }
+            })
+          }
+          ListItem() {
+            SettingsToggleRow({
+              title: this.zh ? '用手机自带的声音朗读' : "Read with the phone's voice",
+              subtitle: this.zh ? '优先使用手机语音朗读。' : 'Use this device’s voice before the computer’s voice.',
+              checked: this.phoneVoiceFirst,
+              dark: this.dark(),
+              onToggle: (on: boolean) => {
+                this.phoneVoiceFirst = on;
+                SpeechPrefs.phoneFirst = on;
               }
             })
           }

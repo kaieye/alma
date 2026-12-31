@@ -592,16 +592,28 @@ healthy ≥5s session.
       `platform/Speech.ets` + `core/speech/SpeechText.ets`): the composer's
       🎤 opens `speechRecognizer` (offline zh-CN PCM) and streams partials
       into the draft (the final result stays; tapping ⏹ cancels); a message's
-      long-press menu has Read aloud / Stop reading, and
-      `SpeechPrefs.readReplies` reads the last Alma reply when a turn
-      completes. `SpeechText` ports Android/iOS `SpeechText.spoken` /
+      long-press menu has Read aloud / Stop reading. Read-aloud uses the
+      paired host's `POST /api/tts/generate` audio by default and plays each
+      `SpeechText` chunk through `media.AVPlayer`. Failed or timed-out host
+      audio switches the rest of that reply to Core Speech Kit's local voice;
+      requests use a 12-second piece timeout when a local engine is available,
+      60 seconds when it is not, prefetch up to two later chunks, and pause
+      host requests for two minutes after a failure. Settings → Voice can
+      prefer the phone voice. Automatic reading is scoped to a composer send:
+      Harmony records the assistant ids already present, waits up to 15
+      minutes for a new assistant reply, then reads its new visible replies
+      after a 400 ms settle delay. Reset broadcasts, unrelated completed turns,
+      optimistic rows, no-output replies, hidden repeats, and compaction
+      summaries do not trigger reading. Dictation and voice recording stop an
+      active read. `SpeechText` ports Android/iOS `SpeechText.spoken` /
       `sentences` / `chunks` / `language` (markdown stripped, sentence split
       that keeps "3.14", Han/Latin chunk limits, punctuation-only pieces
       riding the prior sentence) with 10 local cases
-      (`entry/src/test/speech/SpeechTextTest.ets`). The engine calls are
-      guarded: a device without the speech service says so instead of
-      throwing. The Settings → Voice toggles (`Read Alma's replies aloud`,
-      `Dictation`) are in `features/settings/SettingsView.ets`.
+      (`entry/src/test/speech/SpeechTextTest.ets`). Speech and MediaKit calls
+      are guarded; a device without the local speech service can still use
+      host TTS, and local fallback reports unavailable if neither voice path
+      works. A Harmony device check remains for host WAV playback and local
+      Core Speech Kit availability.
 - [~] Voice messages (iOS `Chat/VoiceNoteRecorder.swift`, `HoldToTalk.swift`,
       `ComposerView.swift` and `Networking/AlmaAPI.swift:592`; Android
       `chat/VoiceRecorder.kt`, `HoldToTalk.kt`, `ComposerView.kt` and
@@ -621,11 +633,12 @@ healthy ≥5s session.
       host returning 404 for voice upload receives the recognized text alone.
       Device checks remain for drag-target coordinates, keyboard focus, and
       Harmony Core Speech/Audio service availability. The latest
-      `assembleHap` attempt found no diagnostics in the changed chat or API
-      files, but the full build fails on untouched workspace files: the
-      `SafeText` import and `IconButton`/type errors in
-      `features/workspace/WorkspaceScreenView.ets`, and the unsupported
-      `TextAttribute.accessibilityHidden` call in
+      `assembleHap` attempt found no compile errors in the changed chat, API,
+      shell, settings, or speech files. The full build still fails on untouched
+      workspace files: the missing `SafeText` import, unsupported `IconButton`
+      `immersive` arguments, a number/string argument mismatch, and calls to
+      `.then` / `.trim` on `void` in `features/workspace/WorkspaceScreenView.ets`,
+      plus the unsupported `TextAttribute.accessibilityHidden` call in
       `features/workspace/WorkspaceScreenDock.ets`.
 - [x] `ChatMessageDto.sendKey()` — the row identity across the
       optimistic → server swap (postmortem/364) — and the chat `ForEach` now
@@ -736,12 +749,12 @@ healthy ≥5s session.
       - [x] API surface for the remaining composer/prompts routes: `/api/prompts`,
             `/api/plugins/commands`, `/api/refs/kinds`, `POST /api/prompt/optimize`,
             `/api/update/status|check|download|install`
-      - [x] Voice section in Settings (`Read Alma's replies aloud`, `Dictation`)
-            backed by `SpeechPrefs`; the dictation engine is Core Speech Kit's
-            `speechRecognizer` (see the Voice bullet above), so the older
-            "placeholder row / no engine" note no longer applies. The desktop's
-            own TTS voice remains unported because it is a computer-side
-            `POST /api/tts/generate` service, not the mobile voice-message path.
+      - [x] Voice section in Settings (`Read Alma's replies aloud`, `Read with
+            the phone's voice`, `Dictation`) backed by `SpeechPrefs`; dictation
+            uses Core Speech Kit's `speechRecognizer`, and read-aloud uses the
+            mobile clients' host-TTS request with local Core Speech Kit fallback
+            (see the Voice bullet above). The older "placeholder row / no
+            engine" note no longer applies.
       - [—] Push notifications / notification prefs: remote push is blocked on
             the server (it registers only ios/android, see the Local
             notifications bullet); local notifications work and have no

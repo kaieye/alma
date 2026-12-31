@@ -568,6 +568,10 @@ export struct AppShell {
             const api = this.api;
             return api === undefined ? Promise.resolve(undefined) : api.polishDictation(text);
           },
+          onGenerateTts: (text: string) => {
+            const api = this.api;
+            return api === undefined ? Promise.resolve(undefined) : api.ttsAudio(text);
+          },
           pendingQuestions: this.pendingQuestions,
           pendingApprovals: this.pendingApprovals,
           onAnswerQuestion: (requestId: string, action: string, answers: QuestionAnswer[] | undefined) => {

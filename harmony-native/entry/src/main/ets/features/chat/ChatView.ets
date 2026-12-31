@@ -20,6 +20,8 @@ import { Logger } from '../../platform/Logger';
 import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
 import { VoiceNoteRecorder } from '../../platform/VoiceNoteRecorder';
+import { VoiceNotePlayback } from '../../platform/VoiceNotePlayback';
+import { SpeechText } from '../../core/speech/SpeechText';
 import { Haptics } from '../../platform/Haptics';
 import { IconButton } from '../../design/Controls';
 import { FloatingActionSurface, floatingEffects } from '../../design/Glass';
@@ -45,6 +47,18 @@ class ChatSend {
   constructor(entry: OutboxEntry) {
     this.entry = entry;
     this.voice = entry.voice;
+  }
+}
+
+class SpeechReplyWait {
+  readonly threadId: string;
+  readonly knownAssistantIds: Set<string>;
+  readonly since: number;
+
+  constructor(threadId: string, knownAssistantIds: Set<string>) {
+    this.threadId = threadId;
+    this.knownAssistantIds = knownAssistantIds;
+    this.since = Date.now();
   }
 }
 
@@ -98,6 +112,8 @@ export struct ChatView {
   onLoadVoice: ((src: string) => Promise<Uint8Array | undefined>) | undefined = undefined;
   /** Cleans up a hold-to-talk transcript through the paired host. */
   onPolishDictation: ((text: string) => Promise<string | undefined>) | undefined = undefined;
+  /** Generates one sentence with the host voice (`POST /api/tts/generate`). */
+  onGenerateTts: ((text: string) => Promise<Uint8Array | undefined>) | undefined = undefined;
   leadClient: LeadClient | undefined = undefined;
   onOpenLeadTarget: ((open: LeadOpen) => void) | undefined = undefined;
   /** Pending AskUserQuestion requests; the shell pushes them down. */
@@ -173,6 +189,9 @@ export struct ChatView {
   private unsubscribeConnected: (() => void) | undefined = undefined;
   /** Reads replies aloud (one engine reused while the chat is open). */
   private readonly reader: SpeechReader = new SpeechReader();
+  /** The outgoing composer send whose new assistant reply may be read aloud. */
+  private awaitingSpeechReply: SpeechReplyWait | undefined = undefined;
+  private speechRevision: number = 0;
   /** The dictation session while the microphone is open. */
   private dictation: SpeechRecognizeSession | undefined = undefined;
   private voiceRecorder: VoiceNoteRecorder | undefined = undefined;
@@ -242,7 +261,10 @@ export struct ChatView {
     this.unsubscribeConnected = undefined;
     this.stopDictation();
     this.cancelVoiceHold();
+    this.awaitingSpeechReply = undefined;
     this.reader.release();
+    this.speakingId = '';
+    this.speechRevision += 1;
     this.leadRequest++;
     if (this.leadPollTimer !== -1) {
       clearInterval(this.leadPollTimer);
@@ -258,6 +280,10 @@ export struct ChatView {
     this.navigation += 1;
     this.stopDictation();
     this.cancelVoiceHold();
+    this.awaitingSpeechReply = undefined;
+    this.reader.stop();
+    this.speakingId = '';
+    this.speechRevision += 1;
     this.cancelPin();
     this.cancelSendWatch();
     this.resetStreams();
@@ -1420,6 +1446,7 @@ export struct ChatView {
       this.stopDictation();
       return;
     }
+    this.stopSpeechForMicrophone();
     this.dictationBase = this.draft;
     const session = new SpeechRecognizeSession(
       (partial: string): void => {
@@ -1469,6 +1496,7 @@ export struct ChatView {
     if (this.sending || this.loading || this.voicePolishing || !SpeechPrefs.dictationEnabled) {
       return;
     }
+    this.stopSpeechForMicrophone();
     const context = this.getUIContext().getHostContext();
     const recorder = new VoiceNoteRecorder(context as common.UIAbilityContext | undefined,
       (text: string) => { this.voiceTranscript = text; });
@@ -1663,36 +1691,101 @@ export struct ChatView {
     }
   }
 
-  /** Reads the last Alma reply aloud (the speaker button / auto-read). */
-  private readLastReply(): void {
-    let last: ChatMessageDto | undefined = undefined;
-    for (let i = this.messages.length - 1; i >= 0; i--) {
-      if (this.messages[i].role !== 'user' && this.messages[i].text.length > 0) {
-        last = this.messages[i];
-        break;
+  /** Remembers the assistant rows already present before a composer send. */
+  private expectSpeechReply(threadId: string): void {
+    const known = new Set<string>();
+    for (const message of this.messages) {
+      if (message.role === 'assistant') {
+        known.add(message.id);
       }
     }
-    if (last === undefined) {
+    this.awaitingSpeechReply = new SpeechReplyWait(threadId, known);
+  }
+
+  /** Waits for the final streamed words before checking the reply ledger. */
+  private scheduleExpectedReplyRead(): void {
+    const wait = this.awaitingSpeechReply;
+    const threadId = this.thread?.id;
+    if (wait === undefined || threadId === undefined || wait.threadId !== threadId) {
       return;
     }
-    this.speakMessage(last);
+    const revision = this.generationRevision;
+    setTimeout(() => {
+      if (this.thread?.id !== threadId || revision !== this.generationRevision || this.generating) {
+        return;
+      }
+      if (this.streamGaps.size > 0) {
+        this.load(false, '', true);
+        return;
+      }
+      this.readExpectedReply();
+    }, 400);
+  }
+
+  /** Reads only assistant messages added after the current composer send. */
+  private readExpectedReply(): void {
+    const wait = this.awaitingSpeechReply;
+    if (wait === undefined || wait.threadId !== this.thread?.id) {
+      return;
+    }
+    if (Date.now() - wait.since >= 15 * 60 * 1000) {
+      this.awaitingSpeechReply = undefined;
+      return;
+    }
+    const replies = this.messages.filter((message: ChatMessageDto) =>
+      message.role === 'assistant' && !wait.knownAssistantIds.has(message.id)
+        && !message.id.startsWith('optimistic-') && !message.isSilentReply
+        && !message.isHiddenRepeat && !message.isCompactionSummary
+        && SpeechText.hasContent(message.text));
+    if (replies.length === 0) {
+      return;
+    }
+    this.awaitingSpeechReply = undefined;
+    if (!SpeechPrefs.readReplies) {
+      return;
+    }
+    const last = replies[replies.length - 1];
+    this.speakText(last.sendKey(), replies.map((message: ChatMessageDto) => message.text).join('\n'));
   }
 
   /** Reads one message aloud; tapping again stops it. */
   private speakMessage(message: ChatMessageDto): void {
-    const key = message.sendKey();
+    this.speakText(message.sendKey(), message.text);
+  }
+
+  private speakText(key: string, text: string): void {
+    if (this.dictating || this.voiceHolding) {
+      return;
+    }
     if (this.speakingId === key) {
       this.reader.stop();
       this.speakingId = '';
+      this.speechRevision += 1;
       return;
     }
     this.speakingId = key;
-    this.reader.speak(message.text).then((ok: boolean) => {
+    this.speechRevision += 1;
+    const revision = this.speechRevision;
+    VoiceNotePlayback.stop();
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    this.reader.speak(text, this.onGenerateTts, context).then((ok: boolean) => {
+      if (revision !== this.speechRevision) {
+        return;
+      }
+      this.speakingId = '';
       if (!ok) {
-        this.speakingId = '';
         this.error = 'Text to speech is unavailable on this device.';
       }
     });
+  }
+
+  private stopSpeechForMicrophone(): void {
+    if (this.speakingId.length === 0) {
+      return;
+    }
+    this.reader.stop();
+    this.speakingId = '';
+    this.speechRevision += 1;
   }
 
   /** Stops the running turn: `stop_generation` over the thread socket. */
@@ -1972,7 +2065,7 @@ export struct ChatView {
         }
         this.settleSends(id, result.messages, requestedAt, requestSession, retryId);
         if (readReply && this.generationRevision === generationRevision && !this.generating) {
-          this.readLastReply();
+          this.readExpectedReply();
         }
         this.jumpToInitialMessage();
         this.requestPin();
@@ -2117,6 +2210,7 @@ export struct ChatView {
     if (replacing !== undefined && replacing.length > 0) {
       // An edit lands as a sibling of the old message: the server's row takes
       // its place, so no bubble is added now.
+      this.expectSpeechReply(id);
       const sent = this.socket?.sendMessage(id, unsent.trim(), undefined, model, [], this.effort, replacing, reply) ?? false;
       if (!sent) {
         // The edit has no bubble of its own: its words go back into the field,
@@ -2127,6 +2221,7 @@ export struct ChatView {
         this.marks.beginEdit(replacing, unsent, reply);
         this.editingId = replacing;
         this.replying = reply;
+        this.awaitingSpeechReply = undefined;
         return;
       }
       Haptics.medium();
@@ -2139,9 +2234,11 @@ export struct ChatView {
     }
 
     if (delivery === undefined) {
+      this.awaitingSpeechReply = undefined;
       return;
     }
     const send = delivery;
+    this.expectSpeechReply(id);
     this.drafts.save('');
     this.drafts.flush();
     const optimistic = this.optimisticRow(id, send.entry);
@@ -2463,6 +2560,9 @@ export struct ChatView {
     }
     if (event.type === 'message_added' || event.type === 'message_updated' || event.type === 'message_streaming') {
       this.upsertFromEvent(event);
+      if (!this.generating) {
+        this.scheduleExpectedReplyRead();
+      }
       return;
     }
     if (event.type === 'message_delta') {
@@ -2474,12 +2574,9 @@ export struct ChatView {
       // message, as the other clients do.
       this.generationRevision += 1;
       this.generating = false;
-      if (event.type === 'generation_completed' && event.raw['reason'] !== 'reset') {
-        if (this.streamGaps.size > 0) {
-          this.load(false, '', SpeechPrefs.readReplies);
-        } else if (SpeechPrefs.readReplies) {
-          this.readLastReply();
-        }
+      if ((event.type === 'generation_completed' && event.raw['reason'] !== 'reset')
+        || event.type === 'generation_error') {
+        this.scheduleExpectedReplyRead();
       }
       if (event.type === 'generation_error') {
         const message = event.raw['error'];

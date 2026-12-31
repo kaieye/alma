@@ -396,6 +396,35 @@ export class AlmaApi {
     }
   }
 
+  /** `POST /api/tts/generate` — the host's voice as playable audio bytes. */
+  async ttsAudio(text: string): Promise<Uint8Array | undefined> {
+    const headers = new Map<string, string>();
+    headers.set('accept', 'audio/*');
+    headers.set('content-type', 'application/json');
+    this.device?.apply(headers);
+    const body = new util.TextEncoder().encodeInto(JSON.stringify({ text: text }));
+    try {
+      const response = await this.client.fetch('POST', '/api/tts/generate', headers, body);
+      this.inspect(response);
+      if (response.status < 200 || response.status > 299 || response.body.byteLength === 0) {
+        return undefined;
+      }
+      let contentType = '';
+      response.headers.forEach((value: string, key: string) => {
+        if (key.toLowerCase() === 'content-type') {
+          contentType = value.toLowerCase();
+        }
+      });
+      if (contentType.length > 0 && !contentType.startsWith('audio/')) {
+        return undefined;
+      }
+      return response.body;
+    } catch (e) {
+      Logger.warn('host TTS request failed');
+      return undefined;
+    }
+  }
+
   /**
    * Fetches the bytes an image src names (`imageData` on Android/iOS): a
    * `data:` base64 URL, a host-local URL (`http://localhost:23001/api/…`) or
@@ -2098,6 +2127,14 @@ export class ChatMessageDto {
   toolName: string = '';
   /** Whether the message has any tool part. */
   hasTool: boolean = false;
+  /** The host marked the message as a repeat, so readers leave it hidden. */
+  isHiddenRepeat: boolean = false;
+  /** A context-only summary row created by conversation compaction. */
+  isCompactionSummary: boolean = false;
+  /** A completed assistant reply containing only the no-output sentinel. */
+  isSilentReply: boolean = false;
+  /** The message carries a handoff resource alongside its text. */
+  hasEndResources: boolean = false;
   /** The tool call's state: 'input-streaming' | 'output-available' | 'error'... */
   toolState: string = '';
   /** Every tool part the message carries, for the expandable call cards. */
@@ -2209,11 +2246,17 @@ export class ChatMessageDto {
       dto.replyTo = ReplyTo.from(objectAt(meta, 'replyTo'));
       dto.voice = VoiceNote.from(meta['voice']);
       dto.streamEpoch = AlmaApi.stringField(meta, 'streamEpoch') ?? '';
+      dto.isHiddenRepeat = (AlmaApi.stringField(meta, 'personalDuplicateOf') ?? '').length > 0;
+      dto.isCompactionSummary = AlmaApi.boolField(meta, 'isCompactionSummary') ?? false;
+      const endResources = meta['endResources'];
+      dto.hasEndResources = Array.isArray(endResources) && (endResources as Object[]).length > 0;
       const sequence = AlmaApi.numberField(meta, 'streamSeq');
       if (sequence !== undefined && Number.isInteger(sequence) && sequence >= 0) {
         dto.streamSeq = sequence;
       }
     }
+    dto.isSilentReply = dto.role === 'assistant' && !dto.hasTool && dto.attachments.length === 0
+      && !dto.hasEndResources && isNoOutputSentinel(dto.text);
     // The server's row also carries `slotId`/`depth` at the top level on
     // some builds; both clients read either place (`ThreadModel.swift:1290`, row
     // decoding). Metadata wins when both are present.
@@ -2233,6 +2276,18 @@ export class ChatMessageDto {
     part.text = text;
     this.textParts.push(part);
   }
+}
+
+const NO_OUTPUT_WORDS = '(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)';
+const NO_OUTPUT_BARE = new RegExp("^[\\s\"'`*_“”「」『』]*" + NO_OUTPUT_WORDS
+  + "[\\s\"'`*_“”「」『』。.]*$", 'i');
+const NO_OUTPUT_TAIL = new RegExp("[(（]\\s*" + NO_OUTPUT_WORDS + "\\s*[)）][\\s\"'`*_“”「」『』。.]*$", 'i');
+const NO_OUTPUT_STRAY = new RegExp("^[\\s\"'`*_“”「」『』]*[(（]\\s*" + NO_OUTPUT_WORDS
+  + "[^()（）\\n]{0,16}[)）][\\s\"'`*_“”「」『』。.]*$", 'i');
+
+function isNoOutputSentinel(raw: string): boolean {
+  const text = raw.trim();
+  return text.length > 0 && (NO_OUTPUT_BARE.test(text) || NO_OUTPUT_STRAY.test(text) || NO_OUTPUT_TAIL.test(text));
 }
 
 function objectAt(raw: Record<string, Object>, key: string): Record<string, Object> | undefined {
