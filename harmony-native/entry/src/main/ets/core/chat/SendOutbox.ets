@@ -1,4 +1,5 @@
 import { ReplyTo } from './MessageReply';
+import { VoiceSend } from './VoiceNote';
 
 /** The recoverable portion of a send, scoped by the caller to a host and thread. */
 export class OutboxEntry {
@@ -8,14 +9,17 @@ export class OutboxEntry {
   readonly model: string;
   readonly effort: string;
   readonly reply: ReplyTo | undefined;
+  voice: VoiceSend | undefined;
 
-  constructor(id: string, text: string, at: number, model: string, effort: string, reply: ReplyTo | undefined) {
+  constructor(id: string, text: string, at: number, model: string, effort: string,
+    reply: ReplyTo | undefined, voice: VoiceSend | undefined = undefined) {
     this.id = id;
     this.text = text;
     this.at = at;
     this.model = model;
     this.effort = effort;
     this.reply = reply;
+    this.voice = voice;
   }
 }
 
@@ -23,7 +27,7 @@ export class SendOutbox {
   private static readonly MAX_AGE_MS: number = 7 * 24 * 60 * 60 * 1000;
 
   static encode(entries: OutboxEntry[]): string {
-    return JSON.stringify(entries.filter((entry: OutboxEntry) => entry.text.trim().length > 0));
+    return JSON.stringify(entries.filter((entry: OutboxEntry) => entry.text.trim().length > 0 || entry.voice !== undefined));
   }
 
   static decode(value: string, now: number = Date.now()): OutboxEntry[] {
@@ -46,16 +50,20 @@ export class SendOutbox {
       const text = row['text'];
       const at = row['at'];
       if (typeof id !== 'string' || !id.startsWith('optimistic-') || typeof text !== 'string'
-        || text.trim().length === 0 || typeof at !== 'number' || !Number.isFinite(at)
+        || typeof at !== 'number' || !Number.isFinite(at)
         || at <= now - SendOutbox.MAX_AGE_MS) {
         continue;
       }
       const model = row['model'];
       const effort = row['effort'];
       const reply = row['reply'];
+      const voice = VoiceSend.from(row['voice']);
+      if (text.trim().length === 0 && voice === undefined) {
+        continue;
+      }
       entries.set(id, new OutboxEntry(id, text, at, typeof model === 'string' ? model : '',
         typeof effort === 'string' ? effort : '', reply !== null && typeof reply === 'object'
-          ? ReplyTo.from(reply as Record<string, Object>) : undefined));
+          ? ReplyTo.from(reply as Record<string, Object>) : undefined, voice));
     }
     return Array.from(entries.values());
   }

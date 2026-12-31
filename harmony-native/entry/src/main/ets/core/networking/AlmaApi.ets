@@ -4,6 +4,7 @@ import { PendingQuestion, QuestionAnswer } from './HandoffQuestions';
 import { PendingApproval } from './HandoffApprovals';
 import { ReplyTo } from '../chat/MessageReply';
 import { StreamTextPart } from '../chat/ChatTextStream';
+import { VoiceNote, VoiceUploadResult } from '../chat/VoiceNote';
 import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
 import { Base64 } from '../images/Base64';
@@ -147,6 +148,27 @@ export class AlmaApi {
         }
       }
       return result;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** The page before `before` on the active path (`GET /api/threads/:id?before=…&limit=…`). */
+  async threadPage(id: string, before: string, limit: number = 200): Promise<ThreadPage | undefined> {
+    const body = await this.getText(`/api/threads/${encodeURIComponent(id)}?before=${encodeURIComponent(before)}&limit=${limit}`);
+    if (body === undefined) { return undefined; }
+    try {
+      const response = JSON.parse(body) as Record<string, Object>;
+      const page = new ThreadPage();
+      page.offset = AlmaApi.numberField(response, 'messagesOffset');
+      const messages = AlmaApi.arrayField(response, 'messages');
+      if (messages !== undefined) {
+        for (const raw of messages) {
+          const message = ChatMessageDto.from(raw);
+          if (message !== undefined) { page.messages.push(message); }
+        }
+      }
+      return page;
     } catch (e) {
       return undefined;
     }
@@ -318,6 +340,57 @@ export class AlmaApi {
       uploaded.mediaType = AlmaApi.stringField(parsed, 'mediaType') ?? mediaType;
       uploaded.filePath = AlmaApi.stringField(parsed, 'filePath');
       return uploaded;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** Uploads a voice recording. A 404 means the host predates voice notes. */
+  async uploadVoiceNote(data: Uint8Array, mediaType: string): Promise<VoiceUploadResult> {
+    const result = new VoiceUploadResult();
+    if (data.byteLength === 0) {
+      result.error = 'The recording is empty.';
+      return result;
+    }
+    const headers = new Map<string, string>();
+    headers.set('accept', 'application/json');
+    headers.set('content-type', mediaType);
+    headers.set('x-alma-filename', mediaType.includes('wav') ? 'voice.wav' : 'voice.m4a');
+    try {
+      const response = await this.client.fetch('POST', '/api/voice-notes', headers, data);
+      this.inspect(response);
+      if (response.status === 404) {
+        result.unsupported = true;
+        return result;
+      }
+      if (response.status < 200 || response.status > 299) {
+        result.error = `Voice upload failed (HTTP ${response.status}).`;
+        return result;
+      }
+      const parsed = JSON.parse(decodeUtf8(response.body)) as Record<string, Object>;
+      const url = AlmaApi.stringField(parsed, 'url');
+      if (url === undefined || url.length === 0) {
+        result.error = 'The host returned no voice URL.';
+        return result;
+      }
+      result.note = new VoiceNote(url, AlmaApi.stringField(parsed, 'mediaType') ?? mediaType, 0, []);
+      return result;
+    } catch (e) {
+      result.error = 'Could not upload the voice message.';
+      return result;
+    }
+  }
+
+  /** Cleans up a hold-to-talk transcript through the paired host. */
+  async polishDictation(text: string): Promise<string | undefined> {
+    const body = await this.request('POST', '/api/dictation/polish', JSON.stringify({ text: text }));
+    if (body === undefined) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(body) as Record<string, Object>;
+      const polished = AlmaApi.stringField(parsed, 'text');
+      return polished === undefined || polished.trim().length === 0 ? undefined : polished;
     } catch (e) {
       return undefined;
     }
@@ -1047,26 +1120,6 @@ export class AlmaApi {
     return text !== undefined;
   }
 
-  /**
-   * `PUT /api/settings` — the per-project drag order
-   * (`ui.projectThreadOrder = {projectId: [threadId, ...]}`).
-   */
-  async setProjectThreadOrder(order: ProjectThreadOrder): Promise<boolean> {
-    const map: Record<string, Object> = {};
-    for (const projectId of order.projectIds()) {
-      const ids = order.idsFor(projectId);
-      if (ids.length > 0) {
-        map[projectId] = ids;
-      }
-    }
-    const ui: Record<string, Object> = {};
-    ui['projectThreadOrder'] = map;
-    const body: Record<string, Object> = {};
-    body['ui'] = ui;
-    const text = await this.request('PUT', '/api/settings', JSON.stringify(body));
-    return text !== undefined;
-  }
-
   /** `PUT /api/providers/:id` — patch fields (enabled, apiKey, baseURL, apiFormat...). */
   async updateProvider(id: string, patch: Record<string, Object>): Promise<boolean> {
     const text = await this.request('PUT', `/api/providers/${encodeURIComponent(id)}`, JSON.stringify(patch));
@@ -1708,6 +1761,8 @@ export class ThreadSummary {
   id: string = '';
   title: string = '';
   isGenerating: boolean = false;
+  /** A dispatched or herdr follow-up conversation (`metadata.personalRun`). */
+  isBackgroundRun: boolean = false;
   isFavorited: boolean = false;
   workspaceId: string | undefined = undefined;
   updatedAt: string = '';
@@ -1736,6 +1791,7 @@ export class ThreadSummary {
     copy.id = this.id;
     copy.title = this.title;
     copy.isGenerating = this.isGenerating;
+    copy.isBackgroundRun = this.isBackgroundRun;
     copy.isFavorited = this.isFavorited;
     copy.workspaceId = this.workspaceId;
     copy.updatedAt = this.updatedAt;
@@ -1774,6 +1830,8 @@ export class ThreadSummary {
     const metadata = raw['metadata'];
     if (metadata !== undefined && typeof metadata === 'object') {
       const meta = metadata as Record<string, Object>;
+      const personalRun = meta['personalRun'];
+      thread.isBackgroundRun = personalRun !== undefined && personalRun !== null;
       thread.gtdStatus = AlmaApi.stringField(meta, 'gtdStatus') ?? '';
       const labels = AlmaApi.arrayField(meta, 'labelIds');
       if (labels !== undefined) {
@@ -1936,6 +1994,11 @@ export class ThreadWithMessages {
   activePath: string[] = [];
 }
 
+export class ThreadPage {
+  messages: ChatMessageDto[] = [];
+  offset: number | undefined = undefined;
+}
+
 /**
  * The wire shape of one message as the host sends it.
  *
@@ -2043,6 +2106,8 @@ export class ChatMessageDto {
   attachments: MessageAttachment[] = [];
   /** The message this one answers (`metadata.replyTo`), for the quote strip. */
   replyTo: ReplyTo | undefined = undefined;
+  /** A recorded user message in `metadata.voice`. */
+  voice: VoiceNote | undefined = undefined;
   createdAt: string = '';
 
   /**
@@ -2142,6 +2207,7 @@ export class ChatMessageDto {
       dto.optimisticId = AlmaApi.stringField(meta, 'optimisticId');
       dto.depth = AlmaApi.numberField(meta, 'depth');
       dto.replyTo = ReplyTo.from(objectAt(meta, 'replyTo'));
+      dto.voice = VoiceNote.from(meta['voice']);
       dto.streamEpoch = AlmaApi.stringField(meta, 'streamEpoch') ?? '';
       const sequence = AlmaApi.numberField(meta, 'streamSeq');
       if (sequence !== undefined && Number.isInteger(sequence) && sequence >= 0) {

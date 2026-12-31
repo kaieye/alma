@@ -7,7 +7,14 @@ import {
   BotAvatarExprs,
   BotAvatarShapes,
   BotAvatarSpec,
+  BotChannelBinding,
+  BotGroupMembership,
+  GroupTarget,
   BotPastChat,
+  BotGoal,
+  BotGoalTask,
+  BotRoom,
+  BotRoomMember,
   BotProfileDraft,
   PersonalBot
 } from '../../core/personal/PersonalModels';
@@ -49,6 +56,21 @@ export struct BotDetailView {
   @State private error: string = '';
   @State private message: string = '';
   @State private showPastChats: boolean = false;
+  @State private detailLoaded: boolean = false;
+  @State private soul: string = '';
+  @State private userText: string = '';
+  @State private hasUser: boolean = false;
+  @State private showUser: boolean = false;
+  @State private channels: BotChannelBinding[] = [];
+  @State private groups: BotGroupMembership[] = [];
+  @State private targets: GroupTarget[] = [];
+  @State private groupMode: string = 'on_mention';
+  @State private channelPlatform: string = 'feishu';
+  @State private channelId: string = '';
+  @State private channelName: string = '';
+  @State private groupPlatform: string = 'telegram';
+  @State private groupId: string = '';
+  @State private groupName: string = '';
   private zh: boolean = false;
   private modeChosen: boolean = false;
 
@@ -56,6 +78,7 @@ export struct BotDetailView {
     this.zh = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
     this.current = this.bot;
     this.resetFrom(this.bot);
+    this.loadDetail();
   }
 
   private resetFrom(bot: PersonalBot): void {
@@ -133,6 +156,12 @@ export struct BotDetailView {
           BotRoutinesSection({ bot: this.current, client: this.client, models: this.models, dark: this.dark, zh: this.zh })
           this.avatarSection()
           this.profileSection()
+          this.soulSection()
+          if (this.detailLoaded && this.hasUser) {
+            this.userSection()
+          }
+          this.channelsSection()
+          this.groupsSection()
 
           if (!this.current.isDefault) {
             Button(this.zh ? '删除 Bot' : 'Delete Bot')
@@ -321,6 +350,281 @@ export struct BotDetailView {
         .onClick(() => { this.saveProfile(); })
     }
     .width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+  }
+
+  @Builder
+  private soulSection() {
+    Column({ space: Tokens.spaceSm }) {
+      Text('SOUL.md').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.color_()).width('100%')
+      if (!this.detailLoaded) {
+        LoadingProgress().width(20).height(20)
+      } else {
+        TextArea({ placeholder: this.zh ? 'Bot 身份与规则' : 'Bot Identity & Rules', text: this.soul })
+          .width('100%').height(150).borderRadius(10).fontSize(Tokens.textBody)
+          .fontColor(this.color_()).backgroundColor(this.surface()).enabled(!this.busy)
+          .onChange((value: string) => { this.soul = value; })
+        Button(this.busy ? (this.zh ? '保存中…' : 'Saving…') : (this.zh ? '保存 SOUL' : 'Save SOUL'))
+          .width('100%').height(42).borderRadius(10).fontSize(Tokens.textBody)
+          .fontColor(this.color_()).backgroundColor(this.surface()).enabled(!this.busy)
+          .onClick(() => { this.saveSoul(); })
+      }
+    }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+  }
+
+  @Builder
+  private userSection() {
+    Column({ space: Tokens.spaceSm }) {
+      Row() {
+        Text('Who it talks with (USER.md)').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium)
+          .fontColor(this.color_()).layoutWeight(1)
+        Button(this.showUser ? '⌃' : '⌄').width(32).height(32).backgroundColor(Color.Transparent)
+          .fontColor(this.secondary()).onClick(() => { this.showUser = !this.showUser; })
+      }.width('100%')
+      if (this.showUser) {
+        TextArea({ placeholder: 'Their name, how to address them… Empty: your own profile.', text: this.userText })
+          .width('100%').height(92).borderRadius(10).fontSize(Tokens.textBody)
+          .fontColor(this.color_()).backgroundColor(this.surface()).enabled(!this.busy)
+          .onChange((value: string) => { this.userText = value; })
+        Button(this.busy ? (this.zh ? '保存中…' : 'Saving…') : (this.zh ? '保存' : 'Save'))
+          .width('100%').height(42).borderRadius(10).fontSize(Tokens.textBody)
+          .fontColor(this.color_()).backgroundColor(this.surface()).enabled(!this.busy)
+          .onClick(() => { this.saveUser(); })
+      }
+    }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+  }
+
+  @Builder
+  private channelsSection() {
+    Column({ space: Tokens.spaceSm }) {
+      Text(this.zh ? '频道' : 'Channels').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium)
+        .fontColor(this.color_()).width('100%')
+      Text(this.zh ? '这里的聊天会继续使用此 Bot 在 Alma 中的对话。' : "Chats here continue this bot's conversation in Alma — one context everywhere.")
+        .fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      ForEach(this.channels, (channel: BotChannelBinding) => {
+        Row({ space: Tokens.spaceSm }) {
+          Column({ space: 2 }) {
+            Text(channel.name.length > 0 ? channel.name : channel.chatId).fontSize(Tokens.textBody)
+              .fontColor(this.color_()).maxLines(1).layoutWeight(1)
+            Text(channel.platform).fontSize(Tokens.textCaption).fontColor(this.secondary())
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Button(this.zh ? '解绑' : 'Unbind').fontSize(Tokens.textCaption).fontColor(this.dark ? Palette.destructiveDark : Palette.destructive)
+            .backgroundColor(Color.Transparent).enabled(!this.busy)
+            .onClick(() => { this.unbindChannel(channel); })
+        }.width('100%').constraintSize({ minHeight: 44 })
+      }, (channel: BotChannelBinding) => channel.id)
+      if (this.bindableTargets().length === 0) {
+        Text(this.zh ? '没有可绑定的已知聊天。' : 'No known chats to bind.')
+          .fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      } else {
+        ForEach(this.bindableTargets(), (target: GroupTarget) => {
+          Button(`${this.zh ? '绑定' : 'Bind'} · ${target.targetName} · ${target.platform}`)
+            .width('100%').height(40).fontSize(Tokens.textCaption).fontColor(this.color_())
+            .backgroundColor(this.surface()).enabled(!this.busy)
+            .onClick(() => { this.bindChannel(target); })
+        }, (target: GroupTarget) => target.id)
+      }
+      Text(this.zh ? '按聊天 ID 添加' : 'Add by chat ID…').fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      this.platformChoices(['telegram', 'discord', 'feishu', 'lark', 'weixin'], this.channelPlatform, (platform: string) => {
+        this.channelPlatform = platform;
+      })
+      TextInput({ placeholder: this.zh ? '聊天 ID' : 'Chat ID', text: this.channelId })
+        .width('100%').height(40).borderRadius(10).fontColor(this.color_()).backgroundColor(this.surface())
+        .enabled(!this.busy).onChange((value: string) => { this.channelId = value; })
+      TextInput({ placeholder: this.zh ? '显示名称（可选）' : 'Display name (optional)', text: this.channelName })
+        .width('100%').height(40).borderRadius(10).fontColor(this.color_()).backgroundColor(this.surface())
+        .enabled(!this.busy).onChange((value: string) => { this.channelName = value; })
+      Button(this.zh ? '绑定聊天' : 'Bind a Chat').width('100%').height(40).fontSize(Tokens.textCaption)
+        .fontColor(this.color_()).backgroundColor(this.surface())
+        .enabled(!this.busy && this.channelId.trim().length > 0).onClick(() => { this.bindManualChannel(); })
+    }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+  }
+
+  @Builder
+  private groupsSection() {
+    Column({ space: Tokens.spaceSm }) {
+      Text(this.zh ? '群聊成员关系' : 'Group Chat Memberships').fontSize(Tokens.textBody)
+        .fontWeight(FontWeight.Medium).fontColor(this.color_()).width('100%')
+      Text(this.zh ? '加入 Alma Team 频道或外部群聊。' : 'Join Alma Team channels or external group chats.')
+        .fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      Row({ space: Tokens.spaceXs }) {
+        this.groupModeButton('on_mention', this.zh ? '@提及时' : 'On @mention')
+        this.groupModeButton('active', this.zh ? '主动' : 'Active')
+        this.groupModeButton('silent', this.zh ? '静默' : 'Silent')
+      }.width('100%')
+      if (this.groups.length === 0) {
+        Text(this.zh ? '尚未加入群聊。' : 'Not joined to any group chats.')
+          .fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      }
+      ForEach(this.groups, (membership: BotGroupMembership) => {
+        Row({ space: Tokens.spaceSm }) {
+          Column({ space: 2 }) {
+            Text(membership.targetName).fontSize(Tokens.textBody).fontColor(this.color_()).maxLines(1)
+            Text(`${membership.platform} · ${membership.mode}`).fontSize(Tokens.textCaption).fontColor(this.secondary())
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Button(this.zh ? '退出' : 'Leave').fontSize(Tokens.textCaption)
+            .fontColor(this.dark ? Palette.destructiveDark : Palette.destructive).backgroundColor(Color.Transparent)
+            .enabled(!this.busy).onClick(() => { this.leaveGroup(membership); })
+        }.width('100%').constraintSize({ minHeight: 44 })
+      }, (membership: BotGroupMembership) => membership.id)
+      ForEach(this.joinableTargets(), (target: GroupTarget) => {
+        Button(`${this.zh ? '加入' : 'Join'} · ${target.targetName} · ${target.platform}`)
+          .width('100%').height(40).fontSize(Tokens.textCaption).fontColor(this.color_())
+          .backgroundColor(this.surface()).enabled(!this.busy)
+          .onClick(() => { this.joinGroup(target); })
+      }, (target: GroupTarget) => target.id)
+      Text(this.zh ? '按 ID 加入外部群聊' : 'External Group by ID').fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      this.platformChoices(['telegram', 'discord', 'feishu', 'weixin'], this.groupPlatform, (platform: string) => {
+        this.groupPlatform = platform;
+      })
+      TextInput({ placeholder: this.zh ? '聊天或频道 ID' : 'Chat / Channel ID', text: this.groupId })
+        .width('100%').height(40).borderRadius(10).fontColor(this.color_()).backgroundColor(this.surface())
+        .enabled(!this.busy).onChange((value: string) => { this.groupId = value; })
+      TextInput({ placeholder: this.zh ? '显示名称（可选）' : 'Display name (optional)', text: this.groupName })
+        .width('100%').height(40).borderRadius(10).fontColor(this.color_()).backgroundColor(this.surface())
+        .enabled(!this.busy).onChange((value: string) => { this.groupName = value; })
+      Button(this.zh ? '加入群聊' : 'Join Group').width('100%').height(40).fontSize(Tokens.textCaption)
+        .fontColor(this.color_()).backgroundColor(this.surface())
+        .enabled(!this.busy && this.groupId.trim().length > 0).onClick(() => { this.joinManualGroup(); })
+    }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+  }
+
+  @Builder
+  private groupModeButton(mode: string, label: string) {
+    Button(label).layoutWeight(1).height(34).borderRadius(9).fontSize(Tokens.textCaption)
+      .fontColor(this.groupMode === mode ? Palette.primaryForeground : this.color_())
+      .backgroundColor(this.groupMode === mode ? (this.dark ? Palette.primaryDark : Palette.primary) : this.surface())
+      .enabled(!this.busy).onClick(() => { this.groupMode = mode; })
+  }
+
+  @Builder
+  private platformChoices(platforms: string[], selected: string, choose: (platform: string) => void) {
+    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(6), cross: LengthMetrics.vp(6) } }) {
+      ForEach(platforms, (platform: string) => {
+        Button(platform).height(32).borderRadius(9).fontSize(Tokens.textCaption)
+          .fontColor(selected === platform ? Palette.primaryForeground : this.color_())
+          .backgroundColor(selected === platform ? (this.dark ? Palette.primaryDark : Palette.primary) : this.surface())
+          .enabled(!this.busy).onClick(() => { choose(platform); })
+      }, (platform: string) => platform)
+    }.width('100%')
+  }
+
+  private loadDetail(): void {
+    const client = this.client;
+    if (client === undefined) { return; }
+    client.botDetail(this.current.id).then((detail) => {
+      this.current = detail.bot;
+      this.soul = detail.soul;
+      this.userText = detail.user ?? '';
+      this.hasUser = detail.user !== undefined && detail.user.length > 0;
+      this.groups = detail.groups;
+      this.channels = detail.bot.channels;
+      this.detailLoaded = true;
+    }).catch((error: Error) => {
+      this.error = error.message;
+      this.detailLoaded = true;
+    });
+    client.groupTargets().then((targets) => { this.targets = targets.targets; }).catch(() => { this.targets = []; });
+  }
+
+  private bindableTargets(): GroupTarget[] {
+    return this.targets.filter((target: GroupTarget) => target.platform !== 'team' && target.targetKind !== 'team_channel'
+      && !this.channels.some((channel: BotChannelBinding) => channel.platform === target.platform && channel.chatId === target.targetId));
+  }
+
+  private joinableTargets(): GroupTarget[] {
+    return this.targets.filter((target: GroupTarget) => !this.groups.some((group: BotGroupMembership) =>
+      group.platform === target.platform && group.targetId === target.targetId));
+  }
+
+  private saveSoul(): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    client.updateBotSoul(this.current.id, this.soul).then(() => {
+      this.message = this.zh ? 'SOUL 已保存' : 'SOUL saved';
+      this.busy = false;
+    }).catch((error: Error) => { this.error = error.message; this.busy = false; });
+  }
+
+  private saveUser(): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    client.updateBotUser(this.current.id, this.userText).then(() => {
+      this.hasUser = true;
+      this.message = this.zh ? '已保存' : 'Saved';
+      this.busy = false;
+    }).catch((error: Error) => { this.error = error.message; this.busy = false; });
+  }
+
+  private bindManualChannel(): void {
+    const client = this.client;
+    const id = this.channelId.trim();
+    if (client === undefined || this.busy || id.length === 0) { return; }
+    this.busy = true;
+    client.bindBotChannel(this.current.id, this.channelPlatform, id, this.channelName.trim()).then((bot: PersonalBot) => {
+      this.current = bot;
+      this.channels = bot.channels;
+      this.channelId = '';
+      this.channelName = '';
+      this.onUpdated?.(bot);
+      this.busy = false;
+    }).catch((error: Error) => { this.error = error.message; this.busy = false; });
+  }
+
+  private unbindChannel(channel: BotChannelBinding): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    client.unbindBotChannel(this.current.id, channel.platform, channel.chatId).then(() => {
+      this.channels = this.channels.filter((item: BotChannelBinding) => item.id !== channel.id);
+      this.current.channels = this.channels;
+      this.onUpdated?.(this.current);
+      this.busy = false;
+    }).catch((error: Error) => { this.error = error.message; this.busy = false; });
+  }
+
+  private bindChannel(target: GroupTarget): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    client.bindBotChannel(this.current.id, target.platform, target.targetId, target.targetName).then((bot: PersonalBot) => {
+      this.current = bot;
+      this.channels = bot.channels;
+      this.onUpdated?.(bot);
+      this.busy = false;
+    }).catch((error: Error) => { this.error = error.message; this.busy = false; });
+  }
+
+  private joinGroup(target: GroupTarget): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    client.joinBotGroup(this.current.id, target, this.groupMode).then((membership: BotGroupMembership) => {
+      this.groups = this.groups.filter((item: BotGroupMembership) => item.id !== membership.id).concat(membership);
+      this.busy = false;
+    }).catch((error: Error) => { this.error = error.message; this.busy = false; });
+  }
+
+  private joinManualGroup(): void {
+    const target = new GroupTarget();
+    target.targetId = this.groupId.trim();
+    target.targetName = this.groupName.trim() || target.targetId;
+    target.targetKind = 'external_group';
+    target.platform = this.groupPlatform;
+    this.joinGroup(target);
+    this.groupId = '';
+    this.groupName = '';
+  }
+
+  private leaveGroup(membership: BotGroupMembership): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    client.leaveBotGroup(this.current.id, membership.id).then(() => {
+      this.groups = this.groups.filter((item: BotGroupMembership) => item.id !== membership.id);
+      this.busy = false;
+    }).catch((error: Error) => { this.error = error.message; this.busy = false; });
   }
 
   @Builder
@@ -547,5 +851,380 @@ export struct BotDetailView {
 
   private surface(): string {
     return this.dark ? Palette.pillDark : Palette.pill;
+  }
+}
+@Component
+export struct BotRoomDetailView {
+  room: BotRoom = new BotRoom();
+  bots: PersonalBot[] = [];
+  client: BotsClient | undefined = undefined;
+  dark: boolean = false;
+  zh: boolean = false;
+  @Link busy: boolean;
+  onClose: () => void = () => {};
+  onChanged: (room: BotRoom) => void = () => {};
+
+  @State private current: BotRoom = new BotRoom();
+  @State private addRole: string = 'member';
+  @State private goalTitle: string = '';
+  @State private objective: string = '';
+  @State private criteria: string = '';
+  @State private taskTitle: string = '';
+  @State private taskDescription: string = '';
+  @State private taskOwnerBotId: string = '';
+  @State private addingTask: boolean = false;
+  @State private error: string = '';
+  @State private notice: string = '';
+
+  aboutToAppear(): void {
+    this.current = this.room;
+    this.resetFields(this.room);
+  }
+
+  build() {
+    Column() {
+      Row({ space: Tokens.spaceSm }) {
+        Button(this.zh ? '完成' : 'Done').fontColor(this.ink()).backgroundColor(Color.Transparent)
+          .enabled(!this.busy).onClick(() => { this.onClose(); })
+        Text(this.zh ? '房间设置' : 'Room Settings').fontSize(Tokens.textBody)
+          .fontWeight(FontWeight.Medium).fontColor(this.ink()).layoutWeight(1).textAlign(TextAlign.Center)
+      }.width('100%').padding(Tokens.spaceSm)
+
+      Scroll() {
+        Column({ space: Tokens.spaceMd }) {
+          if (this.error.length > 0) {
+            Text(this.error).fontSize(Tokens.textCaption).fontColor(this.dark ? Palette.destructiveDark : Palette.destructive)
+          }
+          if (this.notice.length > 0) {
+            Text(this.notice).fontSize(Tokens.textCaption).fontColor(this.secondary())
+          }
+
+          Column({ space: Tokens.spaceSm }) {
+            Text(this.current.title).fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.ink())
+            if (this.current.description.length > 0) {
+              Text(this.current.description).fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+            }
+            Button(this.current.paused ? (this.zh ? '继续' : 'Resume') : (this.zh ? '暂停' : 'Pause'))
+              .width('100%').height(42).borderRadius(10).fontSize(Tokens.textBody)
+              .fontColor(this.ink()).backgroundColor(this.surface()).enabled(!this.busy)
+              .onClick(() => { this.setPaused(!this.current.paused); })
+          }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+
+          Column({ space: Tokens.spaceSm }) {
+            Text(this.current.goal === undefined ? (this.zh ? '设置共享目标' : 'Set Shared Goal') : (this.zh ? '编辑共享目标' : 'Edit Shared Goal'))
+              .fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.ink()).width('100%')
+            this.field(this.zh ? '标题' : 'Title', this.goalTitle, (value: string) => { this.goalTitle = value; })
+            TextArea({ placeholder: this.zh ? '成员共同要达成什么' : 'What the bots should achieve together', text: this.objective })
+              .width('100%').height(76).borderRadius(10).fontSize(Tokens.textBody).fontColor(this.ink())
+              .backgroundColor(this.surface()).enabled(!this.busy).onChange((value: string) => { this.objective = value; })
+            TextArea({ placeholder: this.zh ? '验收标准（每行一项）' : 'Acceptance Criteria (one per line)', text: this.criteria })
+              .width('100%').height(92).borderRadius(10).fontSize(Tokens.textBody).fontColor(this.ink())
+              .backgroundColor(this.surface()).enabled(!this.busy).onChange((value: string) => { this.criteria = value; })
+            Button(this.zh ? '保存目标' : 'Save Goal').width('100%').height(42).borderRadius(10)
+              .fontSize(Tokens.textBody).fontColor(this.ink()).backgroundColor(this.surface())
+              .enabled(!this.busy && this.goalTitle.trim().length > 0).onClick(() => { this.saveGoal(); })
+            if (this.current.goal !== undefined) {
+              this.goalDetails(this.current.goal)
+            }
+          }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+
+          Column({ space: Tokens.spaceSm }) {
+            Text(this.zh ? '成员' : 'Members').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium)
+              .fontColor(this.ink()).width('100%')
+            if (this.current.mode !== 'group') {
+              Row({ space: Tokens.spaceXs }) {
+                this.roleButton('member', this.zh ? '成员' : 'Member')
+                this.roleButton('lead', this.zh ? '负责人' : 'Lead')
+                this.roleButton('reviewer', this.zh ? '审阅者' : 'Reviewer')
+              }.width('100%')
+            }
+            ForEach(this.current.members, (member: BotRoomMember) => {
+              Row({ space: Tokens.spaceSm }) {
+                Text(member.name).fontSize(Tokens.textBody).fontColor(this.ink()).layoutWeight(1).maxLines(1)
+                if (this.current.members.length > 1) {
+                  Button(this.zh ? '移除' : 'Remove').fontSize(Tokens.textCaption)
+                    .fontColor(this.dark ? Palette.destructiveDark : Palette.destructive).backgroundColor(Color.Transparent)
+                    .enabled(!this.busy).onClick(() => { this.removeMember(member); })
+                }
+              }.width('100%').constraintSize({ minHeight: 42 })
+            }, (member: BotRoomMember) => member.botId)
+            ForEach(this.availableBots(), (bot: PersonalBot) => {
+              Button(`${this.zh ? '添加' : 'Add'} · ${bot.name}`).width('100%').height(40)
+                .fontSize(Tokens.textCaption).fontColor(this.ink()).backgroundColor(this.surface())
+                .enabled(!this.busy).onClick(() => { this.addMember(bot); })
+            }, (bot: PersonalBot) => bot.id)
+          }.width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+        }.width('100%').alignItems(HorizontalAlign.Start)
+          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceLg })
+      }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+    }.width('100%').height('100%').backgroundColor(this.dark ? Palette.backgroundDark : Palette.background)
+  }
+
+  @Builder
+  private roleButton(role: string, label: string) {
+    Button(label).layoutWeight(1).height(34).borderRadius(9).fontSize(Tokens.textCaption)
+      .fontColor(this.addRole === role ? Palette.primaryForeground : this.ink())
+      .backgroundColor(this.addRole === role ? (this.dark ? Palette.primaryDark : Palette.primary) : this.surface())
+      .enabled(!this.busy).onClick(() => { this.addRole = role; })
+  }
+
+  @Builder
+  private goalDetails(goal: BotGoal) {
+    Column({ space: Tokens.spaceSm }) {
+      Text(`${this.zh ? '状态' : 'Status'} · ${this.goalStatus(goal.status)}`)
+        .fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      if (goal.objective.length > 0) {
+        Text(goal.objective).fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+      }
+      if (goal.decisions.length > 0) {
+        Text(this.zh ? '最近决定' : 'Recent Decisions').fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium)
+          .fontColor(this.secondary()).width('100%')
+        ForEach(goal.decisions.slice(-3), (decision: string, index: number) => {
+          Text(`• ${decision}`).fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%').maxLines(2)
+        }, (_decision: string, index: number) => `${index}`)
+      }
+      if (goal.tasks.length > 0) {
+        Text(`${this.zh ? '任务' : 'Tasks'} (${goal.tasks.filter((task: BotGoalTask) => task.status === 'done').length}/${goal.tasks.length})`)
+          .fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium).fontColor(this.secondary()).width('100%')
+        ForEach(goal.tasks, (task: BotGoalTask) => {
+          Row({ space: Tokens.spaceSm }) {
+            Column({ space: 2 }) {
+              Text(task.title).fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium).fontColor(this.ink()).maxLines(2)
+              Text(`${this.taskOwner(task)} · ${this.goalStatus(task.status)}${task.resultSummary.length > 0 ? ` · ${task.resultSummary}` : ''}`)
+                .fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(2)
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+            if (task.status !== 'done') {
+              Button(this.zh ? '完成' : 'Done').fontSize(Tokens.textCaption).fontColor(this.ink())
+                .backgroundColor(Color.Transparent).enabled(!this.busy).onClick(() => { this.completeTask(task); })
+            }
+          }.width('100%').constraintSize({ minHeight: 42 })
+        }, (task: BotGoalTask) => task.id)
+      }
+      if (this.addingTask) {
+        TextInput({ placeholder: this.zh ? '任务标题' : 'Task Title', text: this.taskTitle })
+          .width('100%').height(40).borderRadius(10).fontColor(this.ink()).backgroundColor(this.surface())
+          .enabled(!this.busy).onChange((value: string) => { this.taskTitle = value; })
+        TextArea({ placeholder: this.zh ? '任务说明（可选）' : 'Details (optional)', text: this.taskDescription })
+          .width('100%').height(72).borderRadius(10).fontSize(Tokens.textBody).fontColor(this.ink())
+          .backgroundColor(this.surface()).enabled(!this.busy).onChange((value: string) => { this.taskDescription = value; })
+        ForEach(this.current.members, (member: BotRoomMember) => {
+          Button(`${this.taskOwnerBotId === member.botId ? '✓ ' : ''}${member.name}`)
+            .height(34).borderRadius(9).fontSize(Tokens.textCaption).fontColor(this.ink())
+            .backgroundColor(this.taskOwnerBotId === member.botId ? (this.dark ? Palette.primaryDark : Palette.primary) : this.surface())
+            .enabled(!this.busy).onClick(() => { this.taskOwnerBotId = member.botId; })
+        }, (member: BotRoomMember) => member.botId)
+        Row({ space: Tokens.spaceSm }) {
+          Button(this.zh ? '取消' : 'Cancel').fontSize(Tokens.textCaption).fontColor(this.secondary())
+            .backgroundColor(Color.Transparent).enabled(!this.busy).onClick(() => { this.addingTask = false; })
+          Button(this.zh ? '添加任务' : 'Add Task').fontSize(Tokens.textCaption).fontColor(this.ink())
+            .backgroundColor(this.surface()).enabled(!this.busy && this.taskTitle.trim().length > 0 && this.taskOwnerBotId.length > 0)
+            .onClick(() => { this.addGoalTask(); })
+        }.width('100%')
+      } else {
+        Row({ space: Tokens.spaceSm }) {
+          Button(this.zh ? '+ 任务' : '+ Task').fontSize(Tokens.textCaption).fontColor(this.ink())
+            .backgroundColor(this.surface()).enabled(!this.busy && this.current.members.length > 0)
+            .onClick(() => {
+              this.taskOwnerBotId = this.current.members[0]?.botId ?? '';
+              this.taskTitle = '';
+              this.taskDescription = '';
+              this.addingTask = true;
+            })
+          if (goal.status === 'planning' || goal.status === 'awaiting_plan_ok') {
+            Button(this.zh ? '启动目标' : 'Start Goal').fontSize(Tokens.textCaption).fontColor(this.ink())
+              .backgroundColor(this.surface()).enabled(!this.busy).onClick(() => { this.startGoal(); })
+          } else if (goal.status !== 'done' && goal.status !== 'cancelled') {
+            Button(this.zh ? '标记完成' : 'Mark Done').fontSize(Tokens.textCaption).fontColor(this.ink())
+              .backgroundColor(this.surface()).enabled(!this.busy).onClick(() => { this.finishGoal(); })
+          }
+        }.width('100%')
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  private resetFields(room: BotRoom): void {
+    const goal: BotGoal | undefined = room.goal;
+    this.goalTitle = goal?.title ?? '';
+    this.objective = goal?.objective ?? '';
+    this.criteria = goal?.acceptanceCriteria.join('\n') ?? '';
+    if (this.taskOwnerBotId.length === 0 && room.members.length > 0) {
+      this.taskOwnerBotId = room.members[0].botId;
+    }
+  }
+
+  private availableBots(): PersonalBot[] {
+    return this.bots.filter((bot: PersonalBot) => bot.enabled
+      && !this.current.members.some((member: BotRoomMember) => member.botId === bot.id));
+  }
+
+  private saveGoal(): void {
+    const client = this.client;
+    if (client === undefined || this.busy || this.goalTitle.trim().length === 0) { return; }
+    this.busy = true;
+    this.error = '';
+    const criteria = this.criteria.split('\n').map((line: string) => line.trim()).filter((line: string) => line.length > 0);
+    client.setRoomGoal(this.current.threadId, this.goalTitle.trim(), this.objective.trim(), criteria)
+      .then((goal: BotGoal) => {
+        this.setGoal(goal);
+        this.notice = this.zh ? '目标已保存' : 'Goal saved';
+      }).catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private startGoal(): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    this.error = '';
+    client.startRoomGoal(this.current.threadId).then((goal: BotGoal) => { this.setGoal(goal); })
+      .catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private finishGoal(): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    this.error = '';
+    client.updateRoomGoalStatus(this.current.threadId, 'done').then((goal: BotGoal) => { this.setGoal(goal); })
+      .catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private addGoalTask(): void {
+    const client = this.client;
+    if (client === undefined || this.busy || this.taskTitle.trim().length === 0 || this.taskOwnerBotId.length === 0) { return; }
+    this.busy = true;
+    this.error = '';
+    client.addRoomGoalTask(this.current.threadId, this.taskTitle.trim(), this.taskDescription.trim(), this.taskOwnerBotId)
+      .then((task: BotGoalTask) => {
+        const goal = this.current.goal;
+        if (goal !== undefined) {
+          const next = this.copyGoal(goal);
+          next.tasks = next.tasks.concat([task]);
+          this.setGoal(next);
+        }
+        this.taskTitle = '';
+        this.taskDescription = '';
+        this.addingTask = false;
+      }).catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private completeTask(task: BotGoalTask): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    this.error = '';
+    client.updateRoomGoalTask(this.current.threadId, task.id, 'done').then((updated: BotGoalTask) => {
+      const goal = this.current.goal;
+      if (goal !== undefined) {
+        const next = this.copyGoal(goal);
+        next.tasks = next.tasks.map((item: BotGoalTask) => item.id === updated.id ? updated : item);
+        this.setGoal(next);
+      }
+    }).catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private copyGoal(goal: BotGoal): BotGoal {
+    const copy = new BotGoal();
+    copy.id = goal.id;
+    copy.title = goal.title;
+    copy.objective = goal.objective;
+    copy.acceptanceCriteria = goal.acceptanceCriteria.slice();
+    copy.decisions = goal.decisions.slice();
+    copy.status = goal.status;
+    copy.tasks = goal.tasks.slice();
+    return copy;
+  }
+
+  private setGoal(goal: BotGoal): void {
+    const room = new BotRoom();
+    room.threadId = this.current.threadId;
+    room.title = this.current.title;
+    room.description = this.current.description;
+    room.mode = this.current.mode;
+    room.maxConsecutiveTurns = this.current.maxConsecutiveTurns;
+    room.paused = this.current.paused;
+    room.members = this.current.members;
+    room.memberNames = this.current.memberNames;
+    room.goal = goal;
+    this.setCurrent(room);
+  }
+
+  private setPaused(paused: boolean): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    this.error = '';
+    const request = paused ? client.pauseRoom(this.current.threadId) : client.resumeRoom(this.current.threadId);
+    request.then((room: BotRoom) => { this.setCurrent(room); })
+      .catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private addMember(bot: PersonalBot): void {
+    const client = this.client;
+    if (client === undefined || this.busy) { return; }
+    this.busy = true;
+    this.error = '';
+    client.addRoomMember(this.current.threadId, bot.id, this.addRole).then((room: BotRoom) => { this.setCurrent(room); })
+      .catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private removeMember(member: BotRoomMember): void {
+    const client = this.client;
+    if (client === undefined || this.busy || this.current.members.length <= 1) { return; }
+    this.busy = true;
+    this.error = '';
+    client.removeRoomMember(this.current.threadId, member.botId).then((room: BotRoom) => { this.setCurrent(room); })
+      .catch((error: Error) => { this.error = error.message; })
+      .finally(() => { this.busy = false; });
+  }
+
+  private setCurrent(room: BotRoom): void {
+    this.current = room;
+    this.resetFields(room);
+    this.onChanged(room);
+  }
+
+  @Builder
+  private field(label: string, value: string, onChange: (value: string) => void) {
+    Column({ space: 4 }) {
+      Text(label).fontSize(Tokens.textCaption).fontColor(this.secondary())
+      TextInput({ placeholder: label, text: value })
+        .width('100%').height(40).borderRadius(10)
+        .type(InputType.Normal)
+        .fontSize(Tokens.textBody).fontColor(this.ink()).backgroundColor(this.surface())
+        .enabled(!this.busy)
+        .onChange((next: string) => { onChange(next); })
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  private ink(): string { return this.dark ? Palette.foregroundDark : Palette.foreground; }
+  private secondary(): string { return this.dark ? Palette.mutedForegroundDark : Palette.mutedForeground; }
+  private surface(): string { return this.dark ? Palette.pillDark : Palette.pill; }
+  private card(): string { return this.dark ? '#242429' : '#f6f6f8'; }
+
+  private goalStatus(status: string): string {
+    const labels: Record<string, string> = {
+      'planning': this.zh ? '规划中' : 'Planning',
+      'awaiting_plan_ok': this.zh ? '等待确认' : 'Awaiting approval',
+      'running': this.zh ? '进行中' : 'Running',
+      'done': this.zh ? '完成' : 'Done',
+      'cancelled': this.zh ? '已取消' : 'Cancelled',
+      'todo': this.zh ? '待办' : 'To do',
+      'failed': this.zh ? '失败' : 'Failed',
+      'blocked': this.zh ? '受阻' : 'Blocked',
+      'waiting_approval': this.zh ? '等待批准' : 'Waiting for approval'
+    };
+    return labels[status] ?? status;
+  }
+
+  private taskOwner(task: BotGoalTask): string {
+    const member = this.current.members.find((item: BotRoomMember) => item.botId === task.ownerBotId);
+    return member?.name ?? task.ownerBotId;
   }
 }

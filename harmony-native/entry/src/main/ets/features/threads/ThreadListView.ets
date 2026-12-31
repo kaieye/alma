@@ -83,6 +83,8 @@ export struct ThreadListView {
   @Prop projectThreadOrder: ProjectThreadOrder = new ProjectThreadOrder();
   /** The host's `ui.projectSidebarOrder`. */
   @Prop projectOrder: string[] = [];
+  /** This phone's override, absent while it follows the computer's order. */
+  @Prop phoneProjectOrder: string[] | undefined = undefined;
 
   /** Persisted choices, loaded before the first frame (ListPrefs). */
   initialLayout: string = 'recents';
@@ -100,9 +102,11 @@ export struct ThreadListView {
   onProjectsSortPicked: ((raw: string) => void) | undefined = undefined;
   onGtdSortPicked: ((raw: string) => void) | undefined = undefined;
   onMacSortPicked: ((mode: string) => void) | undefined = undefined;
+  onProjectOrderPicked: ((ids: string[] | undefined) => void) | undefined = undefined;
   onCollapsedChanged: ((ids: string[]) => void) | undefined = undefined;
   onOpenTrash: (() => void) | undefined = undefined;
   onOpenArchived: (() => void) | undefined = undefined;
+  onOpenSessions: (() => void) | undefined = undefined;
   onFace: ((face: ThreadHomeFace) => void) | undefined = undefined;
 
   @State private layout: ThreadsLayout = ThreadsLayout.Recents;
@@ -275,6 +279,8 @@ export struct ThreadListView {
             this.onOpenArchived?.();
           } else if (line.key === '#trash') {
             this.onOpenTrash?.();
+          } else if (line.key === '#sessions') {
+            this.onOpenSessions?.();
           }
         })
     } else if (line.kind === 'more') {
@@ -366,6 +372,12 @@ export struct ThreadListView {
           }
         });
       }
+      if (this.projectIds().length > 1) {
+        sheets.push({
+          title: this.zh() ? '排列项目…' : 'Reorder Projects…',
+          action: () => { this.openProjectOrderMenu(); }
+        });
+      }
     } else {
       for (const s of ChatListSorts.options(ThreadsLayout.Gtd, true)) {
         const on = s === this.gtdSort;
@@ -389,6 +401,80 @@ export struct ThreadListView {
       },
       sheets: sheets
     });
+  }
+
+  /** Project sidebar order is device-local, like iOS and Android's sheet. */
+  private openProjectOrderMenu(): void {
+    const ids = this.projectIds();
+    const sheets: SheetInfo[] = [];
+    for (let index = 0; index < ids.length; index++) {
+      const id = ids[index];
+      const name = this.projectName(id);
+      if (index > 0) {
+        sheets.push({
+          title: this.zh() ? `上移 ${name}` : `Move ${name} up`,
+          action: () => { this.moveProject(ids, index, -1); }
+        });
+      }
+      if (index + 1 < ids.length) {
+        sheets.push({
+          title: this.zh() ? `下移 ${name}` : `Move ${name} down`,
+          action: () => { this.moveProject(ids, index, 1); }
+        });
+      }
+    }
+    if (this.phoneProjectOrder !== undefined) {
+      sheets.push({
+        title: this.zh() ? '恢复电脑顺序' : 'Restore Computer Order',
+        action: () => { this.onProjectOrderPicked?.(undefined); }
+      });
+    }
+    this.getUIContext().showActionSheet({
+      title: this.zh() ? '项目顺序' : 'Projects',
+      message: this.phoneProjectOrder === undefined
+        ? (this.zh() ? '当前跟随电脑顺序。调整后仅影响此设备。' : 'Following your computer. Changes apply to this device only.')
+        : (this.zh() ? '此设备使用自己的项目顺序。' : 'This device keeps its own project order.'),
+      autoCancel: true,
+      confirm: { value: this.zh() ? '取消' : 'Cancel', action: () => {} },
+      sheets: sheets
+    });
+  }
+
+  private projectIds(): string[] {
+    const ids: string[] = [];
+    for (const workspace of this.workspaces) {
+      if ((workspace.parentWorkspaceId === undefined || workspace.parentWorkspaceId.length === 0) && !workspace.isTemporary) {
+        ids.push(workspace.id);
+      }
+    }
+    const rank = new Map<string, number>();
+    for (let index = 0; index < this.projectOrder.length; index++) {
+      rank.set(this.projectOrder[index], index);
+    }
+    ids.sort((left: string, right: string) => {
+      const leftRank = rank.get(left);
+      const rightRank = rank.get(right);
+      if (leftRank !== undefined && rightRank !== undefined) { return leftRank - rightRank; }
+      if (leftRank !== undefined) { return -1; }
+      if (rightRank !== undefined) { return 1; }
+      return this.projectName(left).toLowerCase().localeCompare(this.projectName(right).toLowerCase());
+    });
+    return ids;
+  }
+
+  private projectName(id: string): string {
+    const workspace = this.workspaces.find((item: Workspace) => item.id === id);
+    return workspace?.displayName() ?? id;
+  }
+
+  private moveProject(ids: string[], index: number, delta: number): void {
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) { return; }
+    const moved = ids.slice();
+    const current = moved[index];
+    moved[index] = moved[target];
+    moved[target] = current;
+    this.onProjectOrderPicked?.(moved);
   }
 
   /** Picking a Projects sort, as both clients apply it. */
@@ -443,7 +529,11 @@ export struct ThreadListView {
     }
     const cards = ThreadHomeBots.cardIds(this.bots, this.rooms);
     return rows.filter((t: ThreadSummary) => (this.layout === ThreadsLayout.Gtd || !t.isArchived())
-      && (!this.personalFace || t.id !== this.personalThreadId) && !cards.has(t.id));
+      && (!this.personalFace || t.id !== this.personalThreadId) && !cards.has(t.id) && !this.isTuckedSession(t));
+  }
+
+  private isTuckedSession(thread: ThreadSummary): boolean {
+    return thread.isBackgroundRun && !thread.isFavorited && thread.sidebarPinSlot === undefined;
   }
 
   /**
@@ -480,6 +570,14 @@ export struct ThreadListView {
         link.kind = 'foot';
         link.key = '#archive';
         link.title = `Archived (${archived})`;
+        out.push(link);
+      }
+      const sessions = this.threads.filter((thread: ThreadSummary) => this.isTuckedSession(thread)).length;
+      if (sessions > 0) {
+        const link = new ListLine();
+        link.kind = 'foot';
+        link.key = '#sessions';
+        link.title = `${this.language.toLowerCase().startsWith('zh') ? '后台会话' : 'Background sessions'} (${sessions})`;
         out.push(link);
       }
       const trash = new ListLine();
@@ -705,6 +803,10 @@ export struct ThreadListView {
     return this.dark() ? Palette.foregroundDark : Palette.foreground;
   }
 
+  private zh(): boolean {
+    return this.language.toLowerCase().startsWith('zh');
+  }
+
   private secondary(): string {
     return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground;
   }
@@ -713,4 +815,97 @@ export struct ThreadListView {
     const context = this.getUIContext().getHostContext();
     return this.themeMode === 'dark' || (this.themeMode !== 'light' && systemDark(context as common.Context | undefined));
   }
+}
+@Component
+export struct BackgroundSessionsView {
+  threads: ThreadSummary[] = [];
+  workspaces: Workspace[] = [];
+  themeMode: string = 'system';
+  language: string = 'en';
+  onClose: (() => void) | undefined = undefined;
+  onOpen: ((thread: ThreadSummary) => void) | undefined = undefined;
+  onThreadActions: ((thread: ThreadSummary) => void) | undefined = undefined;
+  onToggleFavorite: ((thread: ThreadSummary) => void) | undefined = undefined;
+
+  @State private query: string = '';
+
+  build() {
+    Column() {
+      Row({ space: Tokens.spaceSm }) {
+        Button('‹').fontSize(22).width(36).height(36).borderRadius(18)
+          .fontColor(this.fg()).backgroundColor(Color.Transparent).onClick(() => { this.onClose?.(); })
+        Text(this.zh() ? '后台会话' : 'Background Sessions').fontSize(Tokens.textBody)
+          .fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
+      }.width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+
+      TextInput({ placeholder: this.zh() ? '搜索' : 'Search', text: this.query })
+        .width('100%').height(42).borderRadius(11).fontSize(Tokens.textBody)
+        .fontColor(this.fg()).backgroundColor(this.surface())
+        .margin({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceSm })
+        .onChange((value: string) => { this.query = value; })
+
+      if (this.filtered().length === 0) {
+        Column({ space: Tokens.spaceSm }) {
+          Text(this.query.trim().length > 0 ? (this.zh() ? '没有搜索结果' : 'No results')
+            : (this.zh() ? '没有后台会话' : 'No background sessions'))
+            .fontSize(Tokens.textBody).fontColor(this.secondary())
+          if (this.query.trim().length === 0) {
+            Text(this.zh() ? '为后台任务启动的聊天会显示在这里。' : 'Chats Alma starts for background tasks show up here.')
+              .fontSize(Tokens.textCaption).fontColor(this.secondary()).textAlign(TextAlign.Center)
+          }
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center).padding(Tokens.spaceLg)
+      } else {
+        List() {
+          ForEach(this.filtered(), (thread: ThreadSummary) => {
+            ListItem() {
+              Row({ space: Tokens.spaceSm }) {
+                Column({ space: 3 }) {
+                  Text(thread.title.trim().length > 0 ? thread.title : (this.zh() ? '新聊天' : 'New Chat'))
+                    .fontSize(Tokens.textBody).fontColor(this.fg()).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(thread.isGenerating ? (this.zh() ? '正在工作…' : 'Working…') : this.projectName(thread))
+                    .fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                Button('☆').fontSize(20).width(36).height(36).borderRadius(18)
+                  .fontColor(this.secondary()).backgroundColor(Color.Transparent)
+                  .onClick(() => { this.onToggleFavorite?.(thread); })
+              }.width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: 9, bottom: 9 })
+                .onClick(() => { this.onOpen?.(thread); })
+                .gesture(LongPressGesture().onAction(() => { this.onThreadActions?.(thread); }))
+            }
+          }, (thread: ThreadSummary) => thread.id)
+          ListItem() {
+            Text(this.zh() ? 'Alma 为后台任务和 herdr 跟进启动的聊天会显示在这里。收藏后会保留在主列表中。'
+              : 'Chats Alma started for background tasks and herdr follow-ups. Favorite one to keep it on the main list.')
+              .fontSize(Tokens.textCaption).fontColor(this.secondary()).width('100%')
+              .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceMd })
+          }
+        }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+      }
+    }.width('100%').height('100%').backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
+  }
+
+  private filtered(): ThreadSummary[] {
+    const query = this.query.trim().toLowerCase();
+    return this.threads.filter((thread: ThreadSummary) => thread.isBackgroundRun && !thread.isFavorited && thread.sidebarPinSlot === undefined)
+      .filter((thread: ThreadSummary) => query.length === 0 || thread.title.toLowerCase().includes(query)
+        || this.projectName(thread).toLowerCase().includes(query))
+      .sort((a: ThreadSummary, b: ThreadSummary) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  }
+
+  private projectName(thread: ThreadSummary): string {
+    if (thread.workspaceId === undefined) { return ''; }
+    const workspace = this.workspaces.find((item: Workspace) => item.id === thread.workspaceId);
+    return workspace !== undefined ? workspace.displayName() : '';
+  }
+
+  private zh(): boolean { return this.language.toLowerCase().startsWith('zh'); }
+  private dark(): boolean {
+    const context = this.getUIContext().getHostContext();
+    return this.themeMode === 'dark' || (this.themeMode !== 'light' && systemDark(context as common.Context | undefined));
+  }
+  private fg(): string { return this.dark() ? Palette.foregroundDark : Palette.foreground; }
+  private secondary(): string { return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground; }
+  private surface(): string { return this.dark() ? Palette.pillDark : Palette.pill; }
 }

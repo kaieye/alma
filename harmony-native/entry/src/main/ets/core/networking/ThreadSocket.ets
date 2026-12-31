@@ -1,6 +1,7 @@
 import { HostTransport, SocketLike } from './HostTransport';
 import { MessageAttachment } from './AlmaApi';
 import { ReplyTo } from '../chat/MessageReply';
+import { VoiceNote } from '../chat/VoiceNote';
 import { Logger } from '../../platform/Logger';
 
 /** The thread socket's own lane in the connection log. */
@@ -175,7 +176,7 @@ export class ThreadSocket {
    */
   sendMessage(threadId: string, text: string, optimisticId: string | undefined, model?: string,
     attachments?: MessageAttachment[], reasoningEffort?: string,
-    replaceMessageId?: string, replyTo?: ReplyTo): boolean {
+    replaceMessageId?: string, replyTo?: ReplyTo, voice?: VoiceNote): boolean {
     const socket = this.socket;
     if (socket === undefined || socket.state() !== 1) {
       SOCKET_LOG.error('Send failed: no open thread socket');
@@ -212,6 +213,9 @@ export class ThreadSocket {
       if (cite !== undefined) {
         metadata['cite'] = cite.json();
       }
+    }
+    if (voice !== undefined) {
+      metadata['voice'] = voice.json();
     }
 
     const data: Record<string, Object> = {};

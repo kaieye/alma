@@ -42,6 +42,7 @@ export struct AgentChatView {
   @Prop terminalNotice: TerminalNotice = TerminalNotice.none();
   @Prop showDockGit: boolean = true;
   @Prop showDockTerminal: boolean = true;
+  @Prop showDockOutputs: boolean = true;
   @Prop themeMode: string = 'system';
   onBack: (() => void) | undefined = undefined;
 
@@ -413,6 +414,7 @@ export struct AgentChatView {
           transport: this.transport,
           showGit: this.showDockGit,
           showTerminal: this.showDockTerminal,
+          showOutputs: this.showDockOutputs,
           themeMode: this.themeMode,
           notice: this.terminalNotice,
           dark: this.dark(),

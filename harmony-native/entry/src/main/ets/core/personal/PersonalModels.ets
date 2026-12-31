@@ -99,6 +99,58 @@ export class BotChannelBinding {
   }
 }
 
+export class BotGroupMembership {
+  id: string = '';
+  botId: string = '';
+  targetKind: string = 'external_group';
+  platform: string = 'telegram';
+  targetId: string = '';
+  targetName: string = '';
+  mode: string = 'on_mention';
+  enabled: boolean = true;
+
+  get label(): string {
+    return `${this.targetName || this.targetId} · ${this.platform}`;
+  }
+
+  static from(raw: Record<string, Object>): BotGroupMembership | undefined {
+    const id = nonempty(raw, 'id');
+    if (id.length === 0) { return undefined; }
+    const membership = new BotGroupMembership();
+    membership.id = id;
+    membership.botId = nonempty(raw, 'botId');
+    membership.targetKind = nonempty(raw, 'targetKind') || 'external_group';
+    membership.platform = nonempty(raw, 'platform') || 'telegram';
+    membership.targetId = nonempty(raw, 'targetId');
+    membership.targetName = nonempty(raw, 'targetName') || membership.targetId;
+    membership.mode = nonempty(raw, 'mode') || 'on_mention';
+    membership.enabled = Wire.bool(raw, 'enabled') ?? true;
+    return membership;
+  }
+}
+
+export class GroupTarget {
+  targetKind: string = 'external_group';
+  platform: string = 'team';
+  targetId: string = '';
+  targetName: string = '';
+
+  get id(): string {
+    return `${this.targetKind}:${this.platform}:${this.targetId}`;
+  }
+
+  static from(raw: Record<string, Object>): GroupTarget | undefined {
+    const id = nonempty(raw, 'targetId');
+    if (id.length === 0) { return undefined; }
+    const target = new GroupTarget();
+    target.targetId = id;
+    target.targetKind = nonempty(raw, 'targetKind') || 'external_group';
+    target.platform = nonempty(raw, 'platform') || 'team';
+    target.targetName = nonempty(raw, 'targetName') || id;
+    return target;
+  }
+}
+
 /** A prior Alma or bot conversation, listed newest first by the host. */
 export class BotPastChat {
   static readonly LIMIT: number = 20;
@@ -215,6 +267,12 @@ export class BotTemplate {
 export class BotRoom {
   threadId: string = '';
   title: string = '';
+  description: string = '';
+  mode: string = 'lead';
+  maxConsecutiveTurns: number = 8;
+  paused: boolean = false;
+  goal: BotGoal | undefined = undefined;
+  members: BotRoomMember[] = [];
   memberNames: string[] = [];
 
   static list(raw: Record<string, Object>): BotRoom[] {
@@ -232,11 +290,88 @@ export class BotRoom {
     const room = new BotRoom();
     room.threadId = id;
     room.title = nonempty(raw, 'title') || 'Room';
+    room.description = nonempty(raw, 'description');
+    room.mode = nonempty(raw, 'mode') || 'lead';
+    room.maxConsecutiveTurns = Wire.num(raw, 'maxConsecutiveTurns') ?? 8;
+    room.paused = Wire.bool(raw, 'paused') ?? false;
+    room.goal = BotGoal.from(Wire.obj(raw, 'goal') ?? Wire.obj(raw, 'activeGoal'));
     for (const member of Wire.list(raw, 'members')) {
-      const name = nonempty(member, 'name') || nonempty(member, 'slug');
-      if (name.length > 0) { room.memberNames.push(name); }
+      const parsed = BotRoomMember.from(member);
+      if (parsed !== undefined) {
+        room.members.push(parsed);
+        room.memberNames.push(parsed.name);
+      }
     }
     return room;
+  }
+}
+
+export class BotRoomMember {
+  botId: string = '';
+  slug: string = '';
+  name: string = '';
+  role: string = 'member';
+
+  static from(raw: Record<string, Object>): BotRoomMember | undefined {
+    const botId = nonempty(raw, 'botId');
+    if (botId.length === 0) { return undefined; }
+    const member = new BotRoomMember();
+    member.botId = botId;
+    member.slug = nonempty(raw, 'slug') || botId;
+    member.name = nonempty(raw, 'name') || member.slug;
+    member.role = nonempty(raw, 'role') || 'member';
+    return member;
+  }
+}
+
+export class BotGoalTask {
+  id: string = '';
+  title: string = '';
+  description: string = '';
+  ownerBotId: string = '';
+  status: string = 'todo';
+  resultSummary: string = '';
+
+  static from(raw: Record<string, Object>): BotGoalTask | undefined {
+    const id = nonempty(raw, 'id');
+    if (id.length === 0) { return undefined; }
+    const task = new BotGoalTask();
+    task.id = id;
+    task.title = nonempty(raw, 'title');
+    task.description = nonempty(raw, 'description');
+    task.ownerBotId = nonempty(raw, 'ownerBotId');
+    task.status = nonempty(raw, 'status') || 'todo';
+    task.resultSummary = nonempty(raw, 'resultSummary');
+    return task;
+  }
+}
+
+export class BotGoal {
+  id: string = '';
+  title: string = '';
+  objective: string = '';
+  acceptanceCriteria: string[] = [];
+  decisions: string[] = [];
+  status: string = 'planning';
+  tasks: BotGoalTask[] = [];
+
+  static from(raw: Record<string, Object> | undefined): BotGoal | undefined {
+    if (raw === undefined) { return undefined; }
+    const goal = new BotGoal();
+    goal.id = nonempty(raw, 'id');
+    goal.title = nonempty(raw, 'title');
+    goal.objective = nonempty(raw, 'objective');
+    goal.acceptanceCriteria = Wire.strings(raw, 'acceptanceCriteria') ?? [];
+    goal.status = nonempty(raw, 'status') || 'planning';
+    for (const row of Wire.list(raw, 'decisions')) {
+      const text = nonempty(row, 'text');
+      if (text.length > 0) { goal.decisions.push(text); }
+    }
+    for (const row of Wire.list(raw, 'tasks')) {
+      const task = BotGoalTask.from(row);
+      if (task !== undefined) { goal.tasks.push(task); }
+    }
+    return goal.title.length > 0 || goal.objective.length > 0 || goal.tasks.length > 0 ? goal : undefined;
   }
 }
 

@@ -82,6 +82,18 @@ export class ListPrefs {
     }
   }
 
+  lastAgentPageFor(id: string): string {
+    try {
+      return String(this.store?.getSync(`launch.lastAgentPage.${id}`, '') ?? '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  async setLastAgentPage(context: common.Context, id: string, page: string): Promise<void> {
+    await this.put(context, `launch.lastAgentPage.${id}`, page);
+  }
+
   async setPhoneUse(context: common.Context, value: string): Promise<void> {
     this.phoneUse = value;
     await this.put(context, 'phone.use', value);
@@ -110,6 +122,33 @@ export class ListPrefs {
   async setCollapsed(context: common.Context, ids: string[]): Promise<void> {
     this.collapsed = ids.slice();
     await this.put(context, ListPrefs.COLLAPSED_KEY, ids.join(','));
+  }
+
+  phoneProjectOrderFor(hostId: string): string[] | undefined {
+    if (hostId.length === 0) {
+      return undefined;
+    }
+    try {
+      const raw = this.store?.getSync(`threads.projectOrder.${hostId}`, '');
+      if (typeof raw !== 'string' || raw.length === 0) {
+        return undefined;
+      }
+      const parsed = JSON.parse(raw) as Object;
+      if (!Array.isArray(parsed)) {
+        return undefined;
+      }
+      return (parsed as Object[]).filter((id: Object) => typeof id === 'string') as string[];
+    } catch (e) {
+      Logger.warn('project order preference unreadable');
+      return undefined;
+    }
+  }
+
+  async setPhoneProjectOrder(context: common.Context, hostId: string, ids: string[] | undefined): Promise<void> {
+    if (hostId.length === 0) {
+      return;
+    }
+    await this.put(context, `threads.projectOrder.${hostId}`, ids === undefined ? '' : JSON.stringify(ids));
   }
 
   private async put(context: common.Context, key: string, value: string): Promise<void> {

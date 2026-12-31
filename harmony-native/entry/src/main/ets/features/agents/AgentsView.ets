@@ -68,6 +68,9 @@ export struct AgentsView {
   @Prop terminalNotice: TerminalNotice = TerminalNotice.none();
   @Prop showGit: boolean = true;
   @Prop showTerminal: boolean = true;
+  @Prop showOutputs: boolean = true;
+  @Prop @Watch('initialPaneChanged') initialPaneID: string = '';
+  onPaneRoute: ((paneID: string) => void) | undefined = undefined;
   /** Boards REST client for the connected host. */
   boardsClient: BoardsClient | undefined = undefined;
   leadClient: LeadClient | undefined = undefined;
@@ -101,6 +104,9 @@ export struct AgentsView {
   private unsubscribePins: (() => void) | undefined = undefined;
 
   aboutToAppear(): void {
+    if (this.initialPaneID.length > 0) {
+      this.setOpenPane(this.initialPaneID);
+    }
     this.attachHerdr();
   }
 
@@ -142,7 +148,7 @@ export struct AgentsView {
       if (event.type === 'pins') {
         this.rebuildOrder();
       } else if (event.type === 'disposed') {
-        this.openPane = '';
+        this.setOpenPane('');
         this.snapshot = HerdrSnapshot.empty();
         this.sawSnapshot = false;
         this.loading = true;
@@ -198,9 +204,10 @@ export struct AgentsView {
           agentBack: this.agentBack,
           showDockGit: this.showGit,
           showDockTerminal: this.showTerminal,
+          showDockOutputs: this.showOutputs,
           themeMode: this.themeMode,
           onBack: () => {
-            this.openPane = '';
+            this.setOpenPane('');
           }
         })
       } else if (this.herdrAvailable === true) {
@@ -226,7 +233,7 @@ export struct AgentsView {
         .backgroundColor(Color.Transparent)
         .onClick(() => {
           if (this.openPane.length > 0) {
-            this.openPane = '';
+            this.setOpenPane('');
           } else if (this.detail !== undefined) {
             this.detail = undefined;
           } else {
@@ -444,7 +451,7 @@ export struct AgentsView {
     .width('100%')
     .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
     .onClick(() => {
-      this.openPane = row.pane.id;
+      this.setOpenPane(row.pane.id);
     })
   }
 
@@ -532,8 +539,22 @@ export struct AgentsView {
   private openTab(tab: HerdrTab): void {
     const lead = this.snapshot.leadPane(tab);
     if (lead !== undefined) {
-      this.openPane = lead.id;
+      this.setOpenPane(lead.id);
     }
+  }
+
+  private initialPaneChanged(): void {
+    if (this.openPane.length === 0 && this.initialPaneID.length > 0) {
+      this.setOpenPane(this.initialPaneID);
+    }
+  }
+
+  private setOpenPane(paneID: string): void {
+    if (this.openPane === paneID) {
+      return;
+    }
+    this.openPane = paneID;
+    this.onPaneRoute?.(paneID);
   }
 
   /** A small colored dot for one pane's status. */

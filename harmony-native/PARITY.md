@@ -294,7 +294,8 @@ healthy ≥5s session.
 - [x] Chat list parity with iOS/Android (`features/threads/ThreadListView.ets`, wired from `AppShell.ets`):
       Recents (chats by calendar day via `core/threads/ChatDays.ets` — Today/Yesterday/前天/date titles,
       hour/weekday/date row tails), Projects (sections per workspace, "No project" last, fold + Show all,
-      Pinned/Recent/Manual sort backed by `settings.ui.projectThreadSort` and `ui.projectThreadOrder`),
+      Pinned/Recent/Manual sort backed by `settings.ui.projectThreadSort` and `ui.projectThreadOrder`,
+      plus host project order with a per-pairing phone override),
       GTD (`Favorites`, statuses from `metadata.gtdStatus` with live `in_progress` via
       `ThreadGrouping.effectiveGtdStatus`, labels from `/api/thread-labels`); layout switch
       (Recents/Projects/GTD) and sort sheet at the top; per-phone picks persisted under
@@ -307,19 +308,19 @@ healthy ≥5s session.
       recents grouped by local date, GTD Archived, Use and Open at Launch preferences, list scroll
       retention, and wide-screen selection. Day grouping and launch choices have host test coverage.
       System back, wide-screen layout and avatar sizing still need device verification.
-      A herdr startup opens the Agents home. Reopening the last pane remains pending.
+      A herdr startup opens the Agents home. The last opened pane is persisted by pairing in
+      `ListPrefs` and passed back into `AgentsView` on the next Agents visit; this restore path
+      still needs a device check.
 - [x] `ThreadGrouping.ets` extended: `ChatListSort` (`core/threads/ChatSort.ets`), `dragOrdered` favorites bit,
       `pinned`, Lead `nested`/`foldLeads`, GTD `effectiveGtdStatus`/`gtdSections`; 20 new local cases
       (`entry/src/test/threads/ThreadGroupingTest.ets`, `ChatDaysTest.ets`, `ChatSortTest.ets`)
 - [x] Recently Deleted page (`features/threads/RecentlyDeletedView.ets`): `GET /api/trash/threads`, days-left
       per row, tap asks Restore / Delete Now (second confirm), reachable from the list's foot row
-- [~] Drag order — the manual order inside a project (`ui.projectThreadOrder`)
-      is parsed and applied (`ThreadGrouping.dragOrdered`, `ProjectThreadOrder`,
-      `api.setProjectThreadOrder`), and the thread action sheet has
-      **Move up / Move down** (`AppShell.moveThread`) that swaps the chat with
-      its neighbour in the project's manual order and saves the whole order to
-      the host. Not done: a drag gesture in the list (ArkUI List reorder) —
-      the action sheet is the reorder entry for now.
+- [x] Manual chat order inside a project reads and applies the host's
+      `ui.projectThreadOrder` when Projects uses Manual sort
+      (`ThreadGrouping.dragOrdered`, `ProjectThreadOrder`). iOS `ThreadsView.swift`
+      and Android `ThreadsView.kt` also read this field but do not write it from
+      the phone. Harmony therefore exposes no chat reorder controls.
 - [x] Switching hosts: `pair()` drops the previous transport/socket/threads
       when the link is a different host (otherwise the new pairing talked to
       the old host); `forget()` clears workspaces/models/search too
@@ -520,7 +521,10 @@ healthy ≥5s session.
         11 local cases (`entry/src/test/herdr/TerminalScreenTest.ets`); the
         Terminal button is in the agent chat header (shown on the emulator
         with the live pane)
-  - [~] Agent Dock (`Apps` in an agent chat) has Files, Git, and Terminal.
+  - [~] Agent Dock (`Apps` in an agent chat) has Files, Changes, Git, Terminal,
+        and Outputs, including the main pane/subagent picker, day grouping,
+        sent-file handling and file preview routing in `AgentDockView.ets` and
+        `core/herdr/AgentDockOutputs.ets`.
         Files reads one directory at a time from the pane's own folder and
         uses the shared file preview. Git resolves the repository from the
         pane's working directory, shows status, diffs and recent commits,
@@ -534,7 +538,7 @@ healthy ≥5s session.
         local checkouts and bare remotes. The installed Mac backend could not
         discard untracked files. The Go and Node handlers in this checkout
         now cover that operation with exact-path regression tests.
-        The dock's Changes tab reads the whole pane transcript
+      The dock's Changes tab reads the whole pane transcript
         (`/api/herdr/chat` pages) overlaid with the live tool calls and groups
         every Write/Edit/MultiEdit/apply_patch into per-file diffs with
         numbered operations, reusing the workspace Changes detail.
@@ -543,9 +547,10 @@ healthy ≥5s session.
         wrote or sent (`alma send file|photo|widget …` parsed out of Bash
         calls) by day with +/− counts, a subagent picker for `Agent`/`Task`
         tools, sent-file previews through `/api/herdr/sent` and an empty
-        state. The showOutputs prop still needs wiring from
-        `hiddenFeatures`/`Feature.Outputs` in AppShell. File quoting and
-        real-host commit-message generation still need verification.
+        state. AppShell now passes `showOutputs` from
+        `hiddenFeatures`/`Feature.Outputs` to `AgentsView` and the dock. File
+        quoting and real-host commit-message generation still need
+        verification.
   - [x] Pane terminal colours: `TerminalScreen.paint()` resolves each run's
         SGR style through the chosen `TerminalScheme` (default ink/paper,
         explicit background opaque, unset transparent, adjacent runs merged)
@@ -595,10 +600,33 @@ healthy ≥5s session.
       riding the prior sentence) with 10 local cases
       (`entry/src/test/speech/SpeechTextTest.ets`). The engine calls are
       guarded: a device without the speech service says so instead of
-      throwing. **Not done:** the desktop's own TTS voice
-      (`POST /api/tts/generate`) and voice notes (audio recording/upload) are
-      not ported; the Settings → Voice toggles (`Read Alma's replies aloud`,
-      `Dictation`) are in the `harmony/c` Settings root.
+      throwing. The Settings → Voice toggles (`Read Alma's replies aloud`,
+      `Dictation`) are in `features/settings/SettingsView.ets`.
+- [~] Voice messages (iOS `Chat/VoiceNoteRecorder.swift`, `HoldToTalk.swift`,
+      `ComposerView.swift` and `Networking/AlmaAPI.swift:592`; Android
+      `chat/VoiceRecorder.kt`, `HoldToTalk.kt`, `ComposerView.kt` and
+      `networking/AlmaApi.kt:570`): Harmony captures 16 kHz mono audio to a
+      local WAV, streams recognition text, uploads raw audio to
+      `POST /api/voice-notes`,
+      carries duration and waveform metadata through the chat socket and
+      recoverable outbox, fetches clips over the paired transport, and plays
+      them with tap/drag waveform seeking (`platform/VoiceNoteRecorder.ets`,
+      `VoiceNotePlayback.ets`, `features/chat/VoiceNoteCapsule.ets`). While
+      holding the microphone, Cancel discards the recording, Edit puts the
+      recognized words in the composer, and Polish calls
+      `POST /api/dictation/polish` before putting the result in the composer.
+      Polish falls back to the recognized words when the host call fails or
+      takes 20 seconds, and the user can choose the original words while it is
+      working (`core/networking/AlmaApi.ets`, `features/chat/ChatView.ets`). A
+      host returning 404 for voice upload receives the recognized text alone.
+      Device checks remain for drag-target coordinates, keyboard focus, and
+      Harmony Core Speech/Audio service availability. The latest
+      `assembleHap` attempt found no diagnostics in the changed chat or API
+      files, but the full build fails on untouched workspace files: the
+      `SafeText` import and `IconButton`/type errors in
+      `features/workspace/WorkspaceScreenView.ets`, and the unsupported
+      `TextAttribute.accessibilityHidden` call in
+      `features/workspace/WorkspaceScreenDock.ets`.
 - [x] `ChatMessageDto.sendKey()` — the row identity across the
       optimistic → server swap (postmortem/364) — and the chat `ForEach` now
       keys rows by it instead of the raw id (`ChatView.ets`).
@@ -711,8 +739,9 @@ healthy ≥5s session.
       - [x] Voice section in Settings (`Read Alma's replies aloud`, `Dictation`)
             backed by `SpeechPrefs`; the dictation engine is Core Speech Kit's
             `speechRecognizer` (see the Voice bullet above), so the older
-            "placeholder row / no engine" note no longer applies. Not ported:
-            voice notes (recording/upload) and the desktop's own TTS voice.
+            "placeholder row / no engine" note no longer applies. The desktop's
+            own TTS voice remains unported because it is a computer-side
+            `POST /api/tts/generate` service, not the mobile voice-message path.
       - [—] Push notifications / notification prefs: remote push is blocked on
             the server (it registers only ios/android, see the Local
             notifications bullet); local notifications work and have no
@@ -1144,11 +1173,13 @@ entry point, automated cases, and on-device evidence.
       returned room conversation through the shared chat route. The emulator
       verified the preselection, a second member, and the resulting chat
       against an isolated host. Two local cases cover routing and selection.
-- [~] Still to port from the plan: Today date ranges and
-      message-level result routing (the Today row opens its thread, not the
-      message anchor), session pages, room member/goal
-      management, and bot/group bindings (and the bot page has no SOUL.md /
-      USER.md editor).
+- [x] Today date ranges load Today, Yesterday and Earlier from the phone's
+      local-day boundaries, and a Today result with a message ID opens that
+      message after loading earlier active-path pages. Background sessions have
+      a separate list route. Rooms expose member and goal management, bot chat
+      bindings, and Bot detail exposes the `SOUL.md` / `USER.md` editor
+      (`PersonalHomeView.ets`, `BotDetailView.ets`, `BackgroundSessionsView` in
+      `ThreadListView.ets`, `core/networking/BotsClient.ets`).
 - [x] On the emulator (2026-12-27): `Personal` in the thread-list header opens
       the personal home against the real host — the Alma companion card, the
       Today / Routines / Bots tabs, Today ("Nothing yet today"), Bots (Alma,
@@ -1227,14 +1258,19 @@ References: `docs/lead.md`, `docs/legion.md`; Android
       (`entry/src/test/lead/LeadTest.ets`,
       `entry/src/test/legion/LegionTest.ets`, registered in
       `entry/src/test/List.test.ets`).
-- [~] Lead strip on a chat header, spawning/follow-up (`POST /api/lead/spawn`,
-      `/api/lead/send`), banners (`Led by`, `Continued from/in`), and
-      paired-computer thread navigation (the shell's `onOpenThread` opens Alma
-      threads only; herdr panes and remote computers would need a shell hook)
-      remain to port.
-- [~] Legion scaffold/roster editing, debrief (`POST /api/legion/debrief`),
-      the hex operation map, round controls and standalone operation history
-      remain to port; they have no iOS/Android phone UI to port from.
+- [x] Chat-header Lead strip and `Led by` / `Continued from/in` banners read
+      `GET /api/lead/links`; target navigation opens local Alma threads, herdr
+      panes, or switches to another paired computer through `AppShell.openLeadTarget`.
+- [—] Lead `POST /api/lead/spawn` and `/api/lead/send` are wrappers in iOS
+      `Networking/LeadAPI.swift` and Android `networking/LeadApi.kt`; neither
+      phone UI calls them. Harmony adds no spawn/follow-up surface or wrapper.
+- [x] Legion's hex operation map, Go/Confirm, pause/resume, ask answers,
+      squad/operation browsing and deployment are implemented in
+      `features/legion/LegionView.ets`, matching `ios-native/Alma/Legion/LegionViews.swift`
+      and Android `legion/LegionViews.kt`.
+- [—] Legion scaffold/roster editing, `POST /api/legion/debrief`, and a
+      standalone operation-history screen have no matching iOS or Android phone
+      UI. Harmony keeps the operations and controls exposed by the phone apps.
 - [x] On the emulator (2026-12-27): the Agents header shows `Boards`, `Lead`
       and `Legion` (wrapped onto a second line with `Spaces` / `Needs You
       First` so nothing clips); the Lead and Legion screens open from there.

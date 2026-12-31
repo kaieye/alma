@@ -9,10 +9,10 @@ import { HostPresence } from '../core/relay/HostProbe';
 import { RelayClient } from '../core/relay/RelayClient';
 import { DirectClient } from '../core/networking/DirectClient';
 import { HostTransport } from '../core/networking/HostTransport';
-import { AlmaApi, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo, ThreadLabel, TrashedThread, ProjectThreadOrder, ProviderTestResult, UpdateCheckResult } from '../core/networking/AlmaApi';
+import { AlmaApi, ThreadPage, ThreadSummary, ThreadWithMessages, Workspace, ModelInfo, AgentsInfo, ProviderConfig, AgentTaskDetail, SkillInfo, ContextUsage, ProviderModelRow, UploadedImage, HealthInfo, ThreadLabel, TrashedThread, ProjectThreadOrder, ProviderTestResult, UpdateCheckResult } from '../core/networking/AlmaApi';
 import { ThreadGrouping, GroupableThread, WorkspaceRef } from '../core/threads/ThreadGrouping';
 import { ChatListSort } from '../core/threads/ChatSort';
-import { ThreadListView } from '../features/threads/ThreadListView';
+import { ThreadListView, BackgroundSessionsView } from '../features/threads/ThreadListView';
 import { ListPrefs } from '../features/threads/ListPrefs';
 import { RecentlyDeletedView } from '../features/threads/RecentlyDeletedView';
 import { ThreadSocket, ThreadEvent } from '../core/networking/ThreadSocket';
@@ -35,6 +35,8 @@ import { TerminalNotice } from '../core/workspace/TerminalClient';
 import { WorkspaceView } from '../features/workspace/WorkspaceView';
 import { LeadClient } from '../core/networking/LeadClient';
 import { LegionClient } from '../core/networking/LegionClient';
+import { LeadOpen } from '../core/lead/LeadModels';
+import { Sha256 } from '../core/relay/Sha256';
 import { WindowChrome } from '../platform/WindowChrome';
 import { Logger } from '../platform/Logger';
 import { DeepLink } from '../platform/DeepLink';
@@ -45,6 +47,7 @@ import { PersonalHomeView } from '../features/personal/PersonalHomeView';
 import { PersonalBot, BotRoom, PersonalOverview } from '../core/personal/PersonalModels';
 import { ThreadHome, ThreadHomeBack } from '../core/threads/ThreadHome';
 import { ThreadHomeFace } from '../core/threads/ThreadHomeBots';
+import { VoiceUploadResult } from '../core/chat/VoiceNote';
 
 const CHAT_SIDEBAR_WIDTH: number = 310;
 
@@ -82,6 +85,9 @@ export struct AppShell {
   @State private providers: ProviderConfig[] = [];
   @State private skills: SkillInfo[] = [];
   @State private showAgents: boolean = false;
+  @State private initialAgentPage: string = '';
+  @State private pendingMessageId: string = '';
+  private pendingLeadOpen: LeadOpen | undefined = undefined;
   @State private showPersonal: boolean = false;
   private returnToPersonal: boolean = false;
   private returnToAgents: boolean = false;
@@ -126,6 +132,7 @@ export struct AppShell {
   @State private showSettings: boolean = false;
   @State private addingDevice: boolean = false;
   @State private showTrash: boolean = false;
+  @State private showSessions: boolean = false;
   @State private pairings: Pairing[] = [];
   /** The host's labels (`GET /api/thread-labels`), for the GTD layout. */
   @State private labels: ThreadLabel[] = [];
@@ -133,6 +140,8 @@ export struct AppShell {
   @State private projectThreadSort: string = 'recent';
   @State private projectThreadOrder: ProjectThreadOrder = new ProjectThreadOrder();
   @State private projectOrder: string[] = [];
+  /** This phone's project order, or undefined while it follows the computer. */
+  @State private phoneProjectOrder: string[] | undefined = undefined;
   /** This phone's list choices, loaded from preferences before the first list. */
   private listPrefs: ListPrefs = new ListPrefs();
   @State private listPrefsLoaded: boolean = false;
@@ -220,6 +229,7 @@ export struct AppShell {
         this.phoneUse = this.listPrefs.phoneUse;
         this.launchPage = this.listPrefs.launchPage;
         this.personalHome = this.listPrefs.personalHome;
+        this.phoneProjectOrder = this.listPrefs.phoneProjectOrderFor(this.pairing?.id ?? '');
         this.listPrefsLoaded = true;
         this.updateHome();
       });
@@ -407,6 +417,21 @@ export struct AppShell {
             this.showTrash = false;
           }
         })
+      } else if (this.showSessions) {
+        BackgroundSessionsView({
+          threads: this.threads,
+          workspaces: this.workspaces,
+          themeMode: this.themeMode,
+          language: this.getUIContext().getHostContext()?.resourceManager.getConfigurationSync().locale ?? 'en',
+          onClose: () => { this.showSessions = false; },
+          onOpen: (thread: ThreadSummary) => {
+            this.showSessions = false;
+            this.showPersonal = false;
+            this.openThread = thread;
+          },
+          onThreadActions: (thread: ThreadSummary) => this.threadActions(thread),
+          onToggleFavorite: (thread: ThreadSummary) => this.toggleFavorite(thread)
+        })
       } else if (this.showSettings) {
         SettingsView({
           pairings: this.pairings,
@@ -447,6 +472,8 @@ export struct AppShell {
           connected: this.connState === 'online',
           models: this.models,
           onOpenThreadId: (id: string, title?: string) => this.openThreadId(id, title),
+          onOpenThreadMessage: (id: string, messageId: string, title?: string) => this.openThreadId(id, title, messageId),
+          onOpenAgentPane: (paneID: string) => this.openPersonalAgentPane(paneID),
           onClose: () => { this.showPersonal = false; }
         })
       } else if (this.showAgents) {
@@ -472,6 +499,16 @@ export struct AppShell {
               agentBack: this.agentBack,
               showGit: Feature.shows(this.settings.hiddenFeatures, Feature.Git.id),
               showTerminal: Feature.shows(this.settings.hiddenFeatures, Feature.Terminal.id),
+              showOutputs: Feature.shows(this.settings.hiddenFeatures, Feature.Outputs.id),
+              initialPaneID: this.initialAgentPage,
+              onPaneRoute: (paneID: string) => {
+                const context = this.getUIContext().getHostContext();
+                const hostID = this.pairing?.id ?? '';
+                this.initialAgentPage = '';
+                if (paneID.length > 0 && context !== undefined && hostID.length > 0) {
+                  this.listPrefs.setLastAgentPage(context as common.Context, hostID, paneID);
+                }
+              },
               boardsClient: this.boardsClient,
               leadClient: this.leadClient,
               legionClient: this.legionClient,
@@ -481,6 +518,10 @@ export struct AppShell {
               onClose: () => {
                 if (this.homeMode !== 'herdr') {
                   this.showAgents = false;
+                  if (this.returnToPersonal) {
+                    this.showPersonal = true;
+                    this.returnToPersonal = false;
+                  }
                 }
               }
             })
@@ -495,10 +536,19 @@ export struct AppShell {
         // ArkTS reuses the component instance across threads otherwise.
         ChatView({
           thread: this.openThread,
+          initialMessageId: this.pendingMessageId,
+          onMessageJumped: (messageId: string) => {
+            if (this.pendingMessageId === messageId) {
+              this.pendingMessageId = '';
+            }
+          },
+          leadClient: this.leadClient,
+          onOpenLeadTarget: (open: LeadOpen) => this.openLeadTarget(open),
           initialDraft: this.pendingDraft,
           draftHostId: this.pairing?.id ?? '',
           themeMode: this.themeMode,
           api: (id: string) => this.loadThread(id),
+          onLoadEarlierPage: (threadId: string, before: string, limit: number) => this.loadThreadPage(threadId, before, limit),
           onDeleteMessage: (id: string) => this.deleteMessage(id),
           onBranchThread: (threadId: string, messageId: string) => {
             this.branchThread(threadId, messageId);
@@ -512,6 +562,12 @@ export struct AppShell {
           onLoadUsage: (id: string, model: string) => this.loadUsage(id, model),
           onUploadImage: (data: Uint8Array, mediaType: string) => this.uploadImage(data, mediaType),
           onLoadImage: (src: string) => this.loadImage(src),
+          onUploadVoice: (data: Uint8Array, mediaType: string) => this.uploadVoice(data, mediaType),
+          onLoadVoice: (src: string) => this.loadImage(src),
+          onPolishDictation: (text: string) => {
+            const api = this.api;
+            return api === undefined ? Promise.resolve(undefined) : api.polishDictation(text);
+          },
           pendingQuestions: this.pendingQuestions,
           pendingApprovals: this.pendingApprovals,
           onAnswerQuestion: (requestId: string, action: string, answers: QuestionAnswer[] | undefined) => {
@@ -672,7 +728,8 @@ export struct AppShell {
       openThreadId: this.splitHome() ? this.openThread?.id : undefined,
       projectThreadSort: this.projectThreadSort,
       projectThreadOrder: this.projectThreadOrder,
-      projectOrder: this.projectOrder,
+      projectOrder: this.phoneProjectOrder ?? this.projectOrder,
+      phoneProjectOrder: this.phoneProjectOrder,
       initialLayout: this.listPrefs.layout,
       initialProjectsSort: this.listPrefs.projectsSort,
       initialGtdSort: this.listPrefs.gtdSort,
@@ -717,6 +774,14 @@ export struct AppShell {
         }
       },
       onMacSortPicked: (mode: string) => this.setProjectThreadSort(mode),
+      onProjectOrderPicked: (ids: string[] | undefined) => {
+        this.phoneProjectOrder = ids;
+        const context = this.getUIContext().getHostContext();
+        const hostId = this.pairing?.id ?? '';
+        if (context !== undefined && hostId.length > 0) {
+          this.listPrefs.setPhoneProjectOrder(context as common.Context, hostId, ids);
+        }
+      },
       onCollapsedChanged: (ids: string[]) => {
         const context = this.getUIContext().getHostContext();
         if (context !== undefined) {
@@ -724,18 +789,19 @@ export struct AppShell {
         }
       },
       onOpenArchived: () => this.openArchived(),
-      onOpenTrash: () => { this.showTrash = true; }
+      onOpenTrash: () => { this.showTrash = true; },
+      onOpenSessions: () => { this.showSessions = true; }
     })
   }
 
   private hasDetail(): boolean {
-    return this.addingDevice || this.showWorkspace || this.showTrash || this.showSettings ||
+    return this.addingDevice || this.showWorkspace || this.showTrash || this.showSessions || this.showSettings ||
       this.showPersonal || this.showAgents || this.openThread !== undefined;
   }
 
   private splitHome(): boolean {
     return this.regularWidth() && this.homeMode !== 'herdr' && !this.showAgents &&
-      !this.showSettings && !this.addingDevice && !this.showTrash && !this.showWorkspace &&
+      !this.showSettings && !this.addingDevice && !this.showTrash && !this.showSessions && !this.showWorkspace &&
       !this.returnToAgents;
   }
 
@@ -818,6 +884,9 @@ export struct AppShell {
     if (target === 'home' && this.personalAvailable) {
       this.showPersonal = true;
     } else if (target === 'herdr' && this.herdrAvailable === true) {
+      if (this.launchPage === 'herdr') {
+        this.initialAgentPage = this.listPrefs.lastAgentPageFor(pairing.id);
+      }
       this.showAgents = true;
     }
   }
@@ -836,6 +905,8 @@ export struct AppShell {
       }
     } else if (this.showTrash) {
       this.showTrash = false;
+    } else if (this.showSessions) {
+      this.showSessions = false;
     } else if (this.showSettings) {
       return this.settingsBack.handle?.() ?? false;
     } else if (this.openThread !== undefined) {
@@ -1249,6 +1320,7 @@ export struct AppShell {
           this.openThread = undefined;
         }
         this.pairing = row;
+        this.phoneProjectOrder = this.listPrefs.phoneProjectOrderFor(row.id);
         this.pairings = this.pairings.filter((p: Pairing) => p.id !== row.id).concat([row]);
         this.presence = HostPresence.Unknown;
         this.connect();
@@ -1325,6 +1397,7 @@ export struct AppShell {
             this.projectThreadOrder = listSettings.projectThreadOrder;
             this.projectOrder = listSettings.projectOrder;
           }
+          this.phoneProjectOrder = this.listPrefs.phoneProjectOrderFor(this.pairing?.id ?? '');
           this.models = models;
           this.providers = providers;
           this.skills = skills;
@@ -2306,6 +2379,16 @@ export struct AppShell {
     return api.uploadImage(data, mediaType);
   }
 
+  private uploadVoice(data: Uint8Array, mediaType: string): Promise<VoiceUploadResult> {
+    const api = this.api;
+    if (api === undefined) {
+      const result = new VoiceUploadResult();
+      result.error = 'Not connected to your computer.';
+      return Promise.resolve(result);
+    }
+    return api.uploadVoiceNote(data, mediaType);
+  }
+
   /** Adds or removes one emoji reaction on a message. */
   private react(messageId: string, emoji: string, add: boolean): void {
     const api = this.api;
@@ -2381,6 +2464,7 @@ export struct AppShell {
       if (herdr.available === false) {
         this.loadLegacyAgents();
       }
+      this.applyPendingLinks();
     }).catch(() => {
       Logger.warn('herdr start failed');
     });
@@ -2396,7 +2480,7 @@ export struct AppShell {
   }
 
   /** Opens a host thread from the Personal page through the existing ChatView. */
-  private openThreadId(id: string, title?: string): void {
+  private openThreadId(id: string, title?: string, messageId: string = ''): void {
     if (id.length === 0) {
       return;
     }
@@ -2407,8 +2491,19 @@ export struct AppShell {
       thread.title = title?.trim() || 'Chat';
     }
     this.returnToPersonal = true;
+    this.pendingMessageId = messageId;
     this.openThread = thread;
     this.showPersonal = false;
+  }
+
+  private openPersonalAgentPane(paneID: string): void {
+    if (paneID.length === 0) {
+      return;
+    }
+    this.returnToPersonal = true;
+    this.initialAgentPage = paneID;
+    this.showPersonal = false;
+    this.showAgents = true;
   }
 
   private hasLegacyAgents(): boolean {
@@ -2520,18 +2615,6 @@ export struct AppShell {
           }
         },
         {
-          title: 'Move up',
-          action: () => {
-            this.moveThread(thread, -1);
-          }
-        },
-        {
-          title: 'Move down',
-          action: () => {
-            this.moveThread(thread, 1);
-          }
-        },
-        {
           title: 'Delete',
           action: () => {
             this.deleteThread(thread);
@@ -2539,97 +2622,6 @@ export struct AppShell {
         }
       ]
     });
-  }
-
-  /**
-   * Manual order inside a project (the desktop's drag order,
-   * `settings.ui.projectThreadOrder`): swaps the chat with its neighbour in
-   * the project's current manual order and saves the whole order through
-   * `PUT /api/settings`. Only a chat filed under a project moves; "No
-   * project" has no drag order.
-   */
-  private moveThread(thread: ThreadSummary, delta: number): void {
-    const api = this.api;
-    if (api === undefined) {
-      return;
-    }
-    const projectId = thread.workspaceId;
-    if (projectId === undefined || projectId.length === 0) {
-      return;
-    }
-    // The threads in the same project (root workspace), with the fields the
-    // grouping reads.
-    const rows: GroupableThread[] = [];
-    for (const row of this.threads) {
-      if (row.id === thread.id) {
-        continue;
-      }
-      if (row.workspaceId !== projectId) {
-        continue;
-      }
-      const g = new GroupableThread();
-      g.id = row.id;
-      g.workspaceId = row.workspaceId;
-      g.isFavorited = row.isFavorited;
-      g.updatedAt = row.updatedAt;
-      g.createdAt = row.createdAt;
-      rows.push(g);
-    }
-    const self = new GroupableThread();
-    self.id = thread.id;
-    self.workspaceId = thread.workspaceId;
-    self.isFavorited = thread.isFavorited;
-    self.updatedAt = thread.updatedAt;
-    self.createdAt = thread.createdAt;
-    rows.push(self);
-
-    const refs: WorkspaceRef[] = [];
-    for (const w of this.workspaces) {
-      const ref = new WorkspaceRef();
-      ref.id = w.id;
-      ref.name = w.name;
-      ref.path = w.path;
-      ref.parentWorkspaceId = w.parentWorkspaceId;
-      refs.push(ref);
-    }
-    const order = this.projectThreadOrder;
-    const threadOrder = new Map<string, string[]>();
-    for (const pid of order.projectIds()) {
-      threadOrder.set(pid, order.idsFor(pid));
-    }
-    const groups = ThreadGrouping.groups(rows, refs, this.projectOrder, threadOrder,
-      this.projectThreadSort, ChatListSort.Manual);
-    let ordered: string[] = [];
-    for (const g of groups) {
-      if (g.id === projectId) {
-        for (const t of g.threads) {
-          ordered.push(t.id);
-        }
-        break;
-      }
-    }
-    if (ordered.length === 0) {
-      ordered = rows.map((r: GroupableThread) => r.id);
-    }
-    const at = ordered.indexOf(thread.id);
-    if (at < 0) {
-      return;
-    }
-    const to = at + delta;
-    if (to < 0 || to >= ordered.length) {
-      return;
-    }
-    const swapped = ordered.slice();
-    swapped[at] = ordered[to];
-    swapped[to] = ordered[at];
-    const next = order.clone();
-    next.put(projectId, swapped);
-    this.projectThreadOrder = next;
-    this.projectThreadSort = 'manual';
-    api.setProjectThreadOrder(next)
-      .catch(() => {
-        Logger.warn('could not save the thread order');
-      });
   }
 
   /** The GTD statuses a chat can be moved to (`metadata.gtdStatus`). */
@@ -3004,6 +2996,12 @@ export struct AppShell {
     return api.thread(id);
   }
 
+  private loadThreadPage(id: string, before: string, limit: number): Promise<ThreadPage | undefined> {
+    const api = this.api;
+    if (api === undefined) { return Promise.resolve(undefined); }
+    return api.threadPage(id, before, limit);
+  }
+
   /**
    * Opens the open chat's project workspace (Files / Changes). A chat with no
    * project has none; the view says so rather than showing an empty page.
@@ -3055,6 +3053,75 @@ export struct AppShell {
       this.pendingComposeText = undefined;
       this.openCompose(compose);
     }
+    const leadOpen = this.pendingLeadOpen;
+    if (leadOpen !== undefined) {
+      if (leadOpen.pane.length > 0 && this.herdrAvailable === undefined) {
+        return;
+      }
+      this.pendingLeadOpen = undefined;
+      this.openLeadTarget(leadOpen);
+    }
+  }
+
+  /** Opens a Lead conversation on this phone or a paired computer. */
+  private openLeadTarget(open: LeadOpen): void {
+    const computerId = open.computerId;
+    if (computerId.length > 0) {
+      const target = this.pairings.find((row: Pairing) => this.pairingPushKey(row) === computerId);
+      if (target === undefined) {
+        const label = open.computer.length > 0 ? open.computer : computerId;
+        this.getUIContext().showAlertDialog({
+          title: 'Could not open this conversation',
+          message: `Pair ${label} with this phone to open it.`,
+          autoCancel: true,
+          confirm: { value: 'OK', action: () => {} }
+        });
+        return;
+      }
+      if (target.id !== this.pairing?.id) {
+        this.pendingLeadOpen = open;
+        this.switchHost(target.id);
+        return;
+      }
+    }
+    if (open.pane.length > 0) {
+      if (this.herdrAvailable === undefined) {
+        this.pendingLeadOpen = open;
+        return;
+      }
+      if (this.herdrAvailable === false) {
+        this.showLeadOpenError(open.computer.length > 0 ? open.computer : 'this computer');
+        return;
+      }
+      this.homePending = false;
+      this.pendingMessageId = '';
+      this.openThread = undefined;
+      this.showPersonal = false;
+      this.showAgents = true;
+      this.returnToPersonal = false;
+      this.returnToAgents = false;
+      this.initialAgentPage = open.pane;
+      return;
+    }
+    if (open.threadId.length > 0) {
+      this.openThreadById(open.threadId);
+    }
+  }
+
+  private showLeadOpenError(computer: string): void {
+    this.getUIContext().showAlertDialog({
+      title: 'Could not open this conversation',
+      message: `Herdr is not available on ${computer}.`,
+      autoCancel: true,
+      confirm: { value: 'OK', action: () => {} }
+    });
+  }
+
+  private pairingPushKey(pairing: Pairing): string {
+    if (!pairing.link.e2e || pairing.link.code.length === 0) {
+      return '';
+    }
+    return Sha256.hexOf(pairing.link.code.trim()).substring(0, 16);
   }
 
   /** Opens a new chat whose composer starts with `text` (not sent). */

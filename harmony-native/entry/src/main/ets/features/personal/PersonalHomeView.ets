@@ -25,6 +25,7 @@ import { PersonalRunsView } from './PersonalRunsView';
 import { RoutineDetailView } from './RoutineDetailView';
 import { PastChatsView } from './PastChatsView';
 import { CreateBotRoomView } from './CreateBotRoomView';
+import { BotRoomDetailView } from './BotDetailView';
 
 /** Alma's personal home, with the companion chat, Today and Bots & Rooms. */
 @Component
@@ -35,6 +36,8 @@ export struct PersonalHomeView {
   @Prop @Watch('connectionChanged') connected: boolean = false;
   models: ModelInfo[] = [];
   onOpenThreadId: ((id: string, title?: string) => void) | undefined = undefined;
+  onOpenThreadMessage: ((id: string, messageId: string, title?: string) => void) | undefined = undefined;
+  onOpenAgentPane: ((paneID: string) => void) | undefined = undefined;
   onClose: (() => void) | undefined = undefined;
 
   @State private page: string = 'home';
@@ -49,14 +52,20 @@ export struct PersonalHomeView {
   @State private creatingRoom: boolean = false;
   @State private roomWrite: boolean = false;
   @State private roomPreselected: string = '';
+  @State private selectedRoom: BotRoom | undefined = undefined;
   @State private routineError: string = '';
   @State private overview: PersonalOverview = new PersonalOverview();
   @State private today: PersonalToday = new PersonalToday();
+  @State private todaySpan: string = 'today';
+  @State private todayYesterday: PersonalToday = new PersonalToday();
+  @State private todayEarlier: PersonalToday = new PersonalToday();
+  @State private todayLoadingSpan: string = '';
   @State private openBot: PersonalBot | undefined = undefined;
   @State private loading: boolean = true;
   @State private working: string = '';
   @State private error: string = '';
   private zh: boolean = false;
+  private loadedTodaySpans: string[] = ['today'];
 
   private connectionChanged(): void {
     if (this.connected) {
@@ -124,7 +133,7 @@ export struct PersonalHomeView {
       detents: this.creatingRoom ? [SheetSize.LARGE] : [SheetSize.MEDIUM, SheetSize.LARGE],
       showClose: !this.creatingRoom,
       backgroundColor: this.dark() ? Palette.backgroundDark : Palette.background,
-      onDisappear: () => { this.openRoutine = undefined; this.creatingRoom = false; },
+      onDisappear: () => { this.openRoutine = undefined; this.creatingRoom = false; this.selectedRoom = undefined; },
       onWillDismiss: (action: DismissSheetAction) => {
         if (!this.roomWrite) { action.dismiss(); }
       }
@@ -133,7 +142,21 @@ export struct PersonalHomeView {
 
   @Builder
   private personalDetail() {
-    if (this.creatingRoom) {
+    if (this.selectedRoom !== undefined) {
+      BotRoomDetailView({
+        room: this.selectedRoom,
+        bots: this.bots,
+        client: this.getClient(),
+        dark: this.dark(),
+        zh: this.zh,
+        busy: $roomWrite,
+        onClose: () => { this.showDetailSheet = false; },
+        onChanged: (room: BotRoom) => {
+          this.rooms = this.rooms.map((entry: BotRoom) => entry.threadId === room.threadId ? room : entry);
+          this.selectedRoom = room;
+        }
+      })
+    } else if (this.creatingRoom) {
       CreateBotRoomView({
         client: this.getClient(),
         bots: this.bots,
@@ -159,6 +182,12 @@ export struct PersonalHomeView {
     if (!this.connected || !this.bots.some((bot: PersonalBot) => bot.enabled)) { return; }
     this.roomPreselected = preselected;
     this.creatingRoom = true;
+    this.showDetailSheet = true;
+  }
+
+  private openRoomSettings(room: BotRoom): void {
+    this.selectedRoom = room;
+    this.creatingRoom = false;
     this.showDetailSheet = true;
   }
 
@@ -417,14 +446,22 @@ export struct PersonalHomeView {
   private todayPage() {
     Scroll() {
       Column({ space: Tokens.spaceMd }) {
-        if (this.today.running > 0) {
-          Text(`${this.today.running} background runs are still in progress.`).fontSize(Tokens.textCaption).fontColor(this.secondary())
+        Row({ space: Tokens.spaceXs }) {
+          this.todaySpanButton('today', this.zh ? '今天' : 'Today')
+          this.todaySpanButton('yesterday', this.zh ? '昨天' : 'Yesterday')
+          this.todaySpanButton('earlier', this.zh ? '更早' : 'Earlier')
+        }.width('100%')
+        if (this.todayLoadingSpan === this.todaySpan) {
+          LoadingProgress().width(20).height(20)
         }
-        this.todayList('Needs your attention', this.today.attention)
-        this.todayList('Today', this.today.items)
-        this.todayList('Quiet', this.today.quiet)
-        if (this.today.attention.length + this.today.items.length + this.today.quiet.length === 0) {
-          Text('Nothing yet today').fontSize(Tokens.textBody).fontColor(this.secondary()).padding(Tokens.spaceLg)
+        if (this.todaySpan === 'today' && this.todayPageData().running > 0) {
+          Text(`${this.todayPageData().running} background runs are still in progress.`).fontSize(Tokens.textCaption).fontColor(this.secondary())
+        }
+        this.todayList(this.zh ? '需要你处理' : 'Needs your attention', this.todayPageData().attention)
+        this.todayList(this.todayMainSectionTitle(), this.todayPageData().items)
+        this.todayList(this.zh ? '安静完成' : 'Quiet', this.todayPageData().quiet)
+        if (this.todayPageIsEmpty()) {
+          Text(this.todayEmptyText()).fontSize(Tokens.textBody).fontColor(this.secondary()).padding(Tokens.spaceLg)
         }
         if (this.error.length > 0) {
           Text(this.error).fontSize(Tokens.textCaption).fontColor(this.secondary())
@@ -580,10 +617,12 @@ export struct PersonalHomeView {
         Text(room.memberNames.length > 0 ? room.memberNames.join(' · ') : 'Room chat')
           .fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(1)
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      Text('›').fontSize(22).fontColor(this.secondary())
+      Button(this.zh ? '管理' : 'Manage').fontSize(Tokens.textCaption).fontColor(this.secondary())
+        .backgroundColor(Color.Transparent).enabled(this.connected)
+        .onClick(() => { this.openRoomSettings(room); })
     }
     .width('100%').padding({ top: Tokens.spaceSm, bottom: Tokens.spaceSm })
-    .onClick(() => { this.openThread(room.threadId); })
+    .onClick(() => { this.openThread(room.threadId, room.title); })
   }
 
   @Builder
@@ -620,11 +659,96 @@ export struct PersonalHomeView {
     }
     .width('100%').padding({ top: Tokens.spaceXs, bottom: Tokens.spaceXs })
     .onClick(() => {
-      const threadId = row.threadId.length > 0 ? row.threadId : row.runThreadId;
-      if (threadId.length > 0) {
-        this.openThread(threadId);
+      if (row.messageId.length > 0 && row.threadId.length > 0) {
+        this.onOpenThreadMessage?.(row.threadId, row.messageId, row.title);
+      } else if (row.herdrPaneId.length > 0) {
+        this.onOpenAgentPane?.(row.herdrPaneId);
+      } else if (row.runThreadId.length > 0) {
+        this.openThread(row.runThreadId, row.title);
+      } else if (row.threadId.length > 0) {
+        this.openThread(row.threadId, row.title);
       }
     })
+  }
+
+  @Builder
+  private todaySpanButton(span: string, title: string) {
+    Button(title).fontSize(Tokens.textCaption).height(32).borderRadius(9).layoutWeight(1)
+      .fontColor(this.todaySpan === span ? Palette.primaryForeground : this.secondary())
+      .backgroundColor(this.todaySpan === span ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
+      .onClick(() => {
+        this.todaySpan = span;
+        this.loadTodaySpan(span);
+      })
+  }
+
+  private todayPageData(): PersonalToday {
+    if (this.todaySpan === 'yesterday') {
+      return this.todayYesterday;
+    }
+    if (this.todaySpan === 'earlier') {
+      return this.todayEarlier;
+    }
+    return this.today;
+  }
+
+  private todayMainSectionTitle(): string {
+    if (this.todaySpan === 'yesterday') {
+      return this.zh ? '昨天' : 'Yesterday';
+    }
+    if (this.todaySpan === 'earlier') {
+      return this.zh ? '更早' : 'Earlier';
+    }
+    return this.zh ? '今天' : 'Today';
+  }
+
+  private todayPageIsEmpty(): boolean {
+    const page = this.todayPageData();
+    return page.attention.length + page.items.length + page.quiet.length === 0
+      && this.todayLoadingSpan !== this.todaySpan;
+  }
+
+  private todayEmptyText(): string {
+    if (this.todaySpan === 'yesterday') {
+      return this.zh ? '昨天没有新动态' : 'Nothing yesterday';
+    }
+    if (this.todaySpan === 'earlier') {
+      return this.zh ? '这几天没有新动态' : 'Nothing in these days';
+    }
+    return this.zh ? '今天还没有新动态' : 'Nothing yet today';
+  }
+
+  private loadTodaySpan(span: string): void {
+    if (span === 'today' || this.loadedTodaySpans.includes(span)) {
+      return;
+    }
+    const client = this.getClient();
+    if (client === undefined) {
+      return;
+    }
+    const daysBack = span === 'yesterday' ? 1 : 2;
+    const date = new Date();
+    const timezoneMinutes = -date.getTimezoneOffset();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - daysBack);
+    const end = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const days = span === 'earlier' ? 7 : 1;
+    this.todayLoadingSpan = span;
+    this.error = '';
+    client.today(end, days, timezoneMinutes).then((today: PersonalToday) => {
+      if (span === 'yesterday') {
+        this.todayYesterday = today;
+      } else {
+        this.todayEarlier = today;
+      }
+      this.loadedTodaySpans = this.loadedTodaySpans.concat([span]);
+    }).catch((error: Error) => {
+      this.error = error.message;
+    }).finally(() => {
+      if (this.todayLoadingSpan === span) {
+        this.todayLoadingSpan = '';
+      }
+    });
   }
 
   @Builder
@@ -661,7 +785,10 @@ export struct PersonalHomeView {
     client.rooms().then((rooms: BotRoom[]) => { this.rooms = rooms; }).catch((e: Error) => { this.error = e.message; }).then(() => { primaryDone(); });
     client.templates().then((templates: BotTemplate[]) => { this.templates = templates; }).catch(() => { this.templates = []; });
     client.personal().then((overview: PersonalOverview) => { this.overview = overview; }).catch(() => {}).then(() => { primaryDone(); });
-    client.today().then((today: PersonalToday) => { this.today = today; }).catch((e: Error) => { this.error = e.message; });
+    client.today().then((today: PersonalToday) => {
+      this.today = today;
+      this.loadedTodaySpans = ['today'];
+    }).catch((e: Error) => { this.error = e.message; });
     client.memories().then((memories: PersonalMemory[]) => { this.memories = memories; }).catch(() => {});
   }
 

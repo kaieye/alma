@@ -2,7 +2,9 @@ import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
 import { util } from '@kit.ArkTS';
-import { ChatMessageDto, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage, ToolCallPart, UploadedImage } from '../../core/networking/AlmaApi';
+import { fileIo } from '@kit.CoreFileKit';
+import { ChatMessageDto, ThreadPage, ThreadSummary, ThreadWithMessages, ModelInfo, MessageAttachment, ContextUsage, ToolCallPart, UploadedImage } from '../../core/networking/AlmaApi';
+import { VoiceSend, VoiceUploadResult } from '../../core/chat/VoiceNote';
 import { ComposerMarks, ReplyTo, Cite, EXCERPT_MAX } from '../../core/chat/MessageReply';
 import { OutboxEntry, SendAttempt, SendDecision } from '../../core/chat/SendOutbox';
 import { ChatTextStream, StreamTextPart } from '../../core/chat/ChatTextStream';
@@ -17,6 +19,7 @@ import { systemDark } from '../settings/SettingsTheme';
 import { Logger } from '../../platform/Logger';
 import { ImagePicker, PickedImage } from '../../platform/ImagePicker';
 import { SpeechPrefs, SpeechReader, SpeechRecognizeSession } from '../../platform/Speech';
+import { VoiceNoteRecorder } from '../../platform/VoiceNoteRecorder';
 import { Haptics } from '../../platform/Haptics';
 import { IconButton } from '../../design/Controls';
 import { FloatingActionSurface, floatingEffects } from '../../design/Glass';
@@ -28,15 +31,20 @@ import { ChatBrowser, chatWebUrl, openSystemBrowser } from './ChatBrowser';
 import { ComposerDrafts } from './ComposerDrafts';
 import { ChatOutboxStore } from './ChatOutboxStore';
 import { ChatRows } from './ChatRows';
+import { LeadChild, LeadLinkRef, LeadLinks, LeadOpen } from '../../core/lead/LeadModels';
+import { LeadClient } from '../../core/networking/LeadClient';
+import { VoiceNoteCapsule } from './VoiceNoteCapsule';
 
 class ChatSend {
   readonly entry: OutboxEntry;
   readonly attempt: SendAttempt = new SendAttempt();
   attachments: MessageAttachment[] = [];
+  voice: VoiceSend | undefined;
   retry: boolean = false;
 
   constructor(entry: OutboxEntry) {
     this.entry = entry;
+    this.voice = entry.voice;
   }
 }
 
@@ -58,12 +66,17 @@ export struct ChatView {
   themeMode: string = 'system';
   /** The thread being shown; a change reloads the messages. */
   @Prop @Watch('onThreadChanged') thread: ThreadSummary | undefined = undefined;
+  /** A Today result's message id, opened after its thread is loaded. */
+  @Prop @Watch('onInitialMessageChanged') initialMessageId: string = '';
+  onMessageJumped: ((messageId: string) => void) | undefined = undefined;
   /** A draft a compose link prefilled for this chat, applied once. */
   initialDraft: string | undefined = undefined;
   /** The active pairing's local ID, supplied by the shell. */
   draftHostId: string = '';
   /** Provided by the shell: the API, the socket, and the ledger. */
   api: ((id: string) => Promise<ThreadWithMessages | undefined>) | undefined = undefined;
+  /** Loads an earlier active-path page, as Today can open a message outside the held tail. */
+  onLoadEarlierPage: ((threadId: string, before: string, limit: number) => Promise<ThreadPage | undefined>) | undefined = undefined;
   /** Deletes one message on the host (supplied by the shell's API client). */
   onDeleteMessage: ((id: string) => Promise<boolean>) | undefined = undefined;
   /** Branches a new conversation at a message. */
@@ -80,6 +93,13 @@ export struct ChatView {
   onUploadImage: ((data: Uint8Array, mediaType: string) => Promise<UploadedImage | undefined>) | undefined = undefined;
   /** Fetches an image's bytes behind the paired transport (AlmaApi.imageData). */
   onLoadImage: ((src: string) => Promise<Uint8Array | undefined>) | undefined = undefined;
+  /** Uploads or loads a voice message through the paired host. */
+  onUploadVoice: ((data: Uint8Array, mediaType: string) => Promise<VoiceUploadResult>) | undefined = undefined;
+  onLoadVoice: ((src: string) => Promise<Uint8Array | undefined>) | undefined = undefined;
+  /** Cleans up a hold-to-talk transcript through the paired host. */
+  onPolishDictation: ((text: string) => Promise<string | undefined>) | undefined = undefined;
+  leadClient: LeadClient | undefined = undefined;
+  onOpenLeadTarget: ((open: LeadOpen) => void) | undefined = undefined;
   /** Pending AskUserQuestion requests; the shell pushes them down. */
   @Prop pendingQuestions: PendingQuestion[] = [];
   /** Pending tool approvals; the shell pushes them down. */
@@ -95,6 +115,8 @@ export struct ChatView {
   onOpenWorkspace: (() => void) | undefined = undefined;
 
   private messages: ChatMessageDto[] = [];
+  /** Pages fetched before the live ledger tail, retained when socket state refreshes. */
+  private earlierMessages: ChatMessageDto[] = [];
   private readonly chatRows: ChatRows = new ChatRows();
   @State private draft: string = '';
   @State private loading: boolean = true;
@@ -103,6 +125,9 @@ export struct ChatView {
   @State private retrying: string = '';
   @State private error: string = '';
   @State private generating: boolean = false;
+  @State private highlightedMessageId: string = '';
+  @State private leadLinks: LeadLinks | undefined = undefined;
+  @State private showLeadPanel: boolean = false;
   @State private following: boolean = true;
   @State private unseenBelow: number = 0;
   @State private browserAddress: string = '';
@@ -122,6 +147,9 @@ export struct ChatView {
   @State private openDetails: string[] = [];
   /** Dictation: whether the microphone is open, and the text so far. */
   @State private dictating: boolean = false;
+  @State private voiceHolding: boolean = false;
+  @State private voiceTarget: string = '';
+  @State private voicePolishing: boolean = false;
   /** The message being read aloud, if any (its key for the speaker button). */
   @State private speakingId: string = '';
   /** In-progress answers for the question cards, keyed by requestId. */
@@ -147,6 +175,16 @@ export struct ChatView {
   private readonly reader: SpeechReader = new SpeechReader();
   /** The dictation session while the microphone is open. */
   private dictation: SpeechRecognizeSession | undefined = undefined;
+  private voiceRecorder: VoiceNoteRecorder | undefined = undefined;
+  private voiceStart: Promise<boolean> | undefined = undefined;
+  private voiceTouchStartY: number = 0;
+  private voiceTouchStartAt: number = 0;
+  @State private voiceTranscript: string = '';
+  private voiceCancelArea: Area | undefined = undefined;
+  private voiceEditArea: Area | undefined = undefined;
+  private voicePolishArea: Area | undefined = undefined;
+  private voicePolishRevision: number = 0;
+  private voiceHoldTriggered: boolean = false;
   /** The draft before dictation started, so partial text replaces its own tail. */
   private dictationBase: string = '';
   private readonly drafts: ComposerDrafts = new ComposerDrafts();
@@ -164,6 +202,10 @@ export struct ChatView {
   private userScrolling: boolean = false;
   private jumpingToEnd: boolean = false;
   private generationRevision: number = 0;
+  private jumpedMessageId: string = '';
+  private revealingMessageId: string = '';
+  private leadPollTimer: number = -1;
+  private leadRequest: number = 0;
   private floatingEffects: boolean = false;
   private zh: boolean = false;
 
@@ -173,6 +215,8 @@ export struct ChatView {
     this.openComposer();
     this.restoreSends();
     this.load();
+    this.loadLeadLinks();
+    this.leadPollTimer = setInterval(() => this.loadLeadLinks(), 8000);
     // Subscribed once per mount and dropped on unmount: without the drop,
     // every re-entry into the chat adds another listener and each event is
     // handled twice (a streamed delta would append twice).
@@ -197,7 +241,13 @@ export struct ChatView {
     this.unsubscribeConnected?.();
     this.unsubscribeConnected = undefined;
     this.stopDictation();
+    this.cancelVoiceHold();
     this.reader.release();
+    this.leadRequest++;
+    if (this.leadPollTimer !== -1) {
+      clearInterval(this.leadPollTimer);
+      this.leadPollTimer = -1;
+    }
   }
 
   /** A different thread was opened in the same view: load it. */
@@ -207,6 +257,7 @@ export struct ChatView {
     }
     this.navigation += 1;
     this.stopDictation();
+    this.cancelVoiceHold();
     this.cancelPin();
     this.cancelSendWatch();
     this.resetStreams();
@@ -220,7 +271,12 @@ export struct ChatView {
     this.replying = undefined;
     this.draftBeforeEdit = '';
     this.openComposer();
+    this.earlierMessages = [];
     this.setMessages([]);
+    this.jumpedMessageId = '';
+    this.highlightedMessageId = '';
+    this.leadLinks = undefined;
+    this.loadLeadLinks();
     this.restoreSends();
     this.error = '';
     this.model = '';
@@ -234,8 +290,18 @@ export struct ChatView {
   }
 
   private setMessages(messages: ChatMessageDto[]): void {
-    this.messages = messages;
-    this.chatRows.replace(messages);
+    const combined: ChatMessageDto[] = [];
+    const seen = new Set<string>();
+    for (const message of this.earlierMessages.concat(messages)) {
+      const key = message.sendKey();
+      if (seen.has(key) || this.ledger?.isTombstoned(message.id) === true) {
+        continue;
+      }
+      seen.add(key);
+      combined.push(message);
+    }
+    this.messages = combined;
+    this.chatRows.replace(combined);
   }
 
   private openComposer(): void {
@@ -254,9 +320,70 @@ export struct ChatView {
     }
   }
 
+  private onInitialMessageChanged(): void {
+    this.jumpToInitialMessage();
+  }
+
+  private loadLeadLinks(): void {
+    const client = this.leadClient;
+    const threadId = this.thread?.id;
+    const request = ++this.leadRequest;
+    if (client === undefined || threadId === undefined || threadId.startsWith('draft-')) {
+      this.leadLinks = undefined;
+      return;
+    }
+    client.links(`alma:${threadId}`).then((links: LeadLinks) => {
+      if (request === this.leadRequest && this.thread?.id === threadId) {
+        this.leadLinks = links;
+      }
+    }).catch(() => {
+      if (request === this.leadRequest && this.thread?.id === threadId) {
+        this.leadLinks = undefined;
+      }
+    });
+  }
+
+  private latestLeadHandoff(links: LeadLinks): LeadLinkRef | undefined {
+    let latest: LeadLinkRef | undefined = undefined;
+    for (const link of links.handoffTo) {
+      if (latest === undefined || link.at >= latest.at) {
+        latest = link;
+      }
+    }
+    return latest;
+  }
+
+  private hasLatestLeadHandoff(): boolean {
+    return this.leadLinks !== undefined && this.latestLeadHandoff(this.leadLinks) !== undefined;
+  }
+
+  private latestLeadHandoffTitle(): string {
+    const links = this.leadLinks;
+    if (links === undefined) {
+      return '';
+    }
+    const target = this.latestLeadHandoff(links);
+    if (target === undefined) {
+      return '';
+    }
+    const place = target.open.computer.length > 0
+      ? ` · ${target.agent} on ${target.open.computer}`
+      : (target.agent.length > 0 ? ` · ${target.agent}` : '');
+    return this.zh ? `已在 ${target.title} 继续${place}` : `Continued in ${target.title}${place}`;
+  }
+
+  private latestLeadHandoffOpen(): LeadOpen {
+    const links = this.leadLinks;
+    if (links === undefined) {
+      return new LeadOpen();
+    }
+    return this.latestLeadHandoff(links)?.open ?? new LeadOpen();
+  }
+
   build() {
     Column() {
       this.header()
+      this.leadBanners()
       if (this.loading) {
         Column() {
           LoadingProgress()
@@ -291,6 +418,8 @@ export struct ChatView {
                 .alignItems(HorizontalAlign.Start)
                 .width('100%')
                 .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+                .backgroundColor(this.highlightedMessageId === row.id ? (this.dark() ? '#35353d' : '#f1f0e9') : Color.Transparent)
+                .borderRadius(10)
                 .gesture(LongPressGesture().onAction(() => {
                   this.messageActions(row);
                 }))
@@ -364,6 +493,7 @@ export struct ChatView {
       if (this.visibleQuestions().length > 0 || this.visibleApprovals().length > 0) {
         this.handoffCards()
       }
+      this.leadStrip()
       this.composer()
     }
     .width('100%')
@@ -379,6 +509,91 @@ export struct ChatView {
         this.browserAddress = '';
       }
     })
+    .bindSheet($$this.showLeadPanel, this.leadPanel(), {
+      detents: [SheetSize.MEDIUM, SheetSize.LARGE],
+      showClose: true,
+      backgroundColor: this.dark() ? Palette.backgroundDark : Palette.background
+    })
+  }
+
+  @Builder
+  private leadBanners() {
+    if (this.leadLinks !== undefined) {
+      Column({ space: Tokens.spaceXs }) {
+        if (this.leadLinks.ledBy !== undefined) {
+          this.leadBanner(this.zh ? `由 ${this.leadLinks.ledBy.title} 带领` : `Led by ${this.leadLinks.ledBy.title}`, this.leadLinks.ledBy.open)
+        }
+        if (this.leadLinks.handoffFrom !== undefined) {
+          this.leadBanner(this.zh ? `接续自 ${this.leadLinks.handoffFrom.title}` : `Continued from ${this.leadLinks.handoffFrom.title}`, this.leadLinks.handoffFrom.open)
+        }
+        if (this.hasLatestLeadHandoff()) {
+          this.leadBanner(this.latestLeadHandoffTitle(), this.latestLeadHandoffOpen())
+        }
+      }
+      .width('100%').alignItems(HorizontalAlign.Center)
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceXs })
+    }
+  }
+
+  @Builder
+  private leadBanner(title: string, open: LeadOpen) {
+    Button(title)
+      .width('100%').height(30).borderRadius(15)
+      .fontSize(this.fs(Tokens.textCaption)).fontColor(this.secondary())
+      .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+      .onClick(() => { this.onOpenLeadTarget?.(open); })
+  }
+
+  @Builder
+  private leadStrip() {
+    if (this.leadLinks !== undefined) {
+      if (this.leadLinks.shown().length > 0 || this.leadLinks.lead?.active === true) {
+        Button(this.leadLinks.shown().length === 0 ? (this.zh ? 'Lead 模式' : 'Lead mode') : (this.zh
+          ? `${this.leadLinks.shown().length} 个线程`
+          : `${this.leadLinks.shown().length} ${this.leadLinks.shown().length === 1 ? 'thread' : 'threads'}`))
+          .width('100%').height(38).borderRadius(19)
+          .fontSize(this.fs(Tokens.textCaption)).fontWeight(FontWeight.Medium).fontColor(this.fg())
+          .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+          .onClick(() => { this.showLeadPanel = true; })
+          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
+      }
+    }
+  }
+
+  @Builder
+  private leadPanel() {
+    Column() {
+      Row() {
+        Text(this.leadLinks?.lead?.title ?? (this.zh ? 'Lead' : 'Lead'))
+          .fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.fg()).layoutWeight(1)
+        Button(this.zh ? '完成' : 'Done').height(34).fontSize(Tokens.textCaption)
+          .fontColor(this.secondary()).backgroundColor(Color.Transparent)
+          .onClick(() => { this.showLeadPanel = false; })
+      }.width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+      if (this.leadLinks !== undefined && this.leadLinks.shown().length > 0) {
+        List() {
+          ForEach(this.leadLinks.shown(), (child: LeadChild) => {
+            ListItem() {
+              Row({ space: Tokens.spaceSm }) {
+                Column({ space: 3 }) {
+                  Text(child.title).fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg()).maxLines(1)
+                  Text(child.state.replace('_', ' ')).fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(1)
+                }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                Text('›').fontSize(20).fontColor(this.secondary())
+              }.width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+                .onClick(() => {
+                  this.showLeadPanel = false;
+                  this.onOpenLeadTarget?.(child.open);
+                })
+            }
+          }, (child: LeadChild) => child.ref)
+        }.width('100%').layoutWeight(1)
+      } else {
+        Text(this.zh ? '还没有线程' : 'No threads yet.')
+          .fontSize(Tokens.textBody).fontColor(this.secondary()).width('100%').padding(Tokens.spaceMd)
+      }
+    }
+    .width('100%').height('100%').backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
   }
 
   @Builder
@@ -1016,6 +1231,7 @@ export struct ChatView {
         // it into a narrow column on a phone (the placeholder stacked into three
         // lines), so the actions sit on their own row underneath.
         TextArea({ placeholder: 'Message Alma…', text: this.draft })
+          .id('chatComposer')
           .layoutWeight(1)
           .constraintSize({ minHeight: 40, maxHeight: 116 })
           .enterKeyType(EnterKeyType.NEW_LINE)
@@ -1024,13 +1240,72 @@ export struct ChatView {
           .backgroundColor(this.inputColor())
           .fontColor(this.fg())
           .placeholderColor(this.secondary())
-          .enabled(!this.sending)
+          .enabled(!this.sending && !this.voicePolishing)
           .onChange((value: string) => {
             this.updateDraft(value);
           })
       }
       .width('100%')
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
+      if (this.voiceHolding) {
+        Column({ space: 8 }) {
+          Text(this.voiceTarget === 'cancel'
+            ? (this.zh ? '松开即可取消' : 'Release to cancel')
+            : this.voiceTarget === 'edit'
+            ? (this.zh ? '松开即可编辑' : 'Release to edit')
+            : this.voiceTarget === 'polish'
+            ? (this.zh ? '松开即可润色' : 'Release to polish')
+            : this.voiceTranscript.length > 0
+            ? `${this.zh ? '正在录音' : 'Recording'} · ${this.voiceTranscript}`
+            : (this.zh ? '正在录音…松开即可发送' : 'Recording… release to send'))
+            .fontSize(this.fs(Tokens.textCaption)).fontColor(this.secondary())
+            .width('100%')
+          Row({ space: 8 }) {
+            Button(this.zh ? '取消' : 'Cancel')
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(this.fs(Tokens.textCaption))
+              .fontColor(this.voiceTarget === 'cancel' ? Color.White : this.fg())
+              .backgroundColor(this.voiceTarget === 'cancel' ? this.danger() : this.inputColor())
+              .onAreaChange((_: Area, area: Area) => { this.voiceCancelArea = area; })
+              .onClick(() => { this.finishVoiceHold('cancel'); })
+            Button(this.zh ? '编辑' : 'Edit')
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(this.fs(Tokens.textCaption))
+              .fontColor(this.voiceTarget === 'edit' ? this.primaryFg() : this.fg())
+              .backgroundColor(this.voiceTarget === 'edit' ? this.accent() : this.inputColor())
+              .onAreaChange((_: Area, area: Area) => { this.voiceEditArea = area; })
+              .onClick(() => { this.finishVoiceHold('edit'); })
+            Button(this.zh ? '润色' : 'Polish')
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(this.fs(Tokens.textCaption))
+              .fontColor(this.voiceTarget === 'polish' ? this.primaryFg() : this.fg())
+              .backgroundColor(this.voiceTarget === 'polish' ? this.accent() : this.inputColor())
+              .onAreaChange((_: Area, area: Area) => { this.voicePolishArea = area; })
+              .onClick(() => { this.finishVoiceHold('polish'); })
+          }
+          .width('100%')
+        }
+        .width('100%')
+        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 4 })
+      } else if (this.voicePolishing) {
+        Row({ space: 8 }) {
+          Text(this.zh ? '正在润色…' : 'Polishing…')
+            .fontSize(this.fs(Tokens.textCaption))
+            .fontColor(this.secondary())
+            .layoutWeight(1)
+          Button(this.zh ? '使用原文' : 'Use original')
+            .height(34)
+            .fontSize(this.fs(Tokens.textCaption))
+            .fontColor(this.fg())
+            .backgroundColor(this.inputColor())
+            .onClick(() => { this.skipVoicePolish(); })
+        }
+        .width('100%')
+        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 4 })
+      }
       Row({ space: 8 }) {
         IconButton({
           icon: this.dictating ? $r('sys.symbol.stop_circle_fill') : $r('sys.symbol.mic'),
@@ -1038,13 +1313,32 @@ export struct ChatView {
           diameter: 40,
           tint: this.dictating ? this.danger() : this.secondary(),
           dark: this.dark(),
-          label: this.dictating ? 'Stop dictation' : 'Dictate',
+          label: this.dictating ? 'Stop dictation' : (this.zh ? '语音输入，长按发送语音消息' : 'Dictate or hold to send a voice message'),
           onTap: () => {
+            if (this.voiceHoldTriggered) {
+              return;
+            }
             if (SpeechPrefs.dictationEnabled && !this.sending) {
               this.toggleDictation();
             }
           }
         })
+          .gesture(LongPressGesture({ duration: 250 }).onAction(() => { this.beginVoiceHold(); })
+            .onActionEnd(() => { this.finishVoiceHold(); }))
+          .onTouch((event: TouchEvent) => {
+            if (event.type === TouchType.Down && event.touches.length > 0) {
+              this.voiceTouchStartY = event.touches[0].y;
+              this.voiceTouchStartAt = Date.now();
+              this.voiceTarget = '';
+            } else if (event.type === TouchType.Move && this.voiceHolding && event.touches.length > 0) {
+              const touch = event.touches[0];
+              const target = this.voiceTargetAt(Number(touch.windowX), Number(touch.windowY));
+              this.voiceTarget = target.length > 0 ? target
+                : (touch.y - this.voiceTouchStartY <= -60 ? 'cancel' : '');
+            } else if (event.type === TouchType.Cancel) {
+              this.cancelVoiceHold();
+            }
+          })
         IconButton({
           icon: $r('sys.symbol.paperclip'),
           iconSize: 18,
@@ -1169,6 +1463,204 @@ export struct ChatView {
     this.dictation?.cancel();
     this.dictation = undefined;
     this.dictating = false;
+  }
+
+  private beginVoiceHold(): void {
+    if (this.sending || this.loading || this.voicePolishing || !SpeechPrefs.dictationEnabled) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    const recorder = new VoiceNoteRecorder(context as common.UIAbilityContext | undefined,
+      (text: string) => { this.voiceTranscript = text; });
+    this.stopDictation();
+    this.getUIContext().getFocusController().clearFocus();
+    this.voicePolishRevision += 1;
+    this.voiceHoldTriggered = true;
+    this.voiceHolding = true;
+    this.voiceTarget = '';
+    this.voiceCancelArea = undefined;
+    this.voiceEditArea = undefined;
+    this.voicePolishArea = undefined;
+    this.voiceTranscript = '';
+    this.voiceRecorder = recorder;
+    this.voiceStart = recorder.start();
+  }
+
+  private voiceTargetAt(screenX: number, screenY: number): string {
+    if (this.containsVoiceTarget(this.voiceCancelArea, screenX, screenY)) {
+      return 'cancel';
+    }
+    if (this.containsVoiceTarget(this.voiceEditArea, screenX, screenY)) {
+      return 'edit';
+    }
+    if (this.containsVoiceTarget(this.voicePolishArea, screenX, screenY)) {
+      return 'polish';
+    }
+    return '';
+  }
+
+  private containsVoiceTarget(area: Area | undefined, screenX: number, screenY: number): boolean {
+    if (area === undefined) {
+      return false;
+    }
+    const x = Number(area.globalPosition.x);
+    const y = Number(area.globalPosition.y);
+    const width = Number(area.width);
+    const height = Number(area.height);
+    return screenX >= x && screenX <= x + width && screenY >= y && screenY <= y + height;
+  }
+
+  private finishVoiceHold(requestedTarget: string = ''): void {
+    const recorder = this.voiceRecorder;
+    const start = this.voiceStart;
+    if (recorder === undefined || start === undefined) {
+      return;
+    }
+    const navigation = this.navigation;
+    const target = requestedTarget.length > 0 ? requestedTarget : this.voiceTarget;
+    const cancelled = target === 'cancel';
+    const tooShort = Date.now() - this.voiceTouchStartAt < 500 && target !== 'edit' && target !== 'polish';
+    this.voiceRecorder = undefined;
+    this.voiceStart = undefined;
+    this.voiceHolding = false;
+    this.voiceTarget = '';
+    start.then(async (started: boolean) => {
+      if (cancelled || tooShort) {
+        await recorder.cancel();
+        this.clearVoiceHoldClick();
+        return;
+      }
+      if (!started) {
+        this.error = recorder.errorMessage();
+        await recorder.cancel();
+        this.clearVoiceHoldClick();
+        return;
+      }
+      const recording = await recorder.finish();
+      this.clearVoiceHoldClick();
+      if (recording === undefined) {
+        this.error = recorder.errorMessage().length > 0 ? recorder.errorMessage()
+          : (this.zh ? '没有录到语音。' : 'No voice was recorded.');
+        return;
+      }
+      if (navigation !== this.navigation) {
+        this.deleteVoiceFile(recording.path);
+        return;
+      }
+      const words = recording.transcript.trim();
+      if (target === 'edit' || target === 'polish') {
+        this.deleteVoiceFile(recording.path);
+        if (words.length === 0) {
+          return;
+        }
+        if (target === 'edit') {
+          this.placeVoiceWords(words);
+        } else {
+          this.polishVoiceWords(words, navigation);
+        }
+        return;
+      }
+      const before = this.draft.trim();
+      const voiceOnly = before.length === 0 && this.pendingImage === undefined;
+      const text = before.length === 0 ? words : (words.length === 0 ? before : `${before} ${words}`);
+      this.updateDraft(text);
+      if (voiceOnly) {
+        this.send(new VoiceSend(recording.path, recording.durationMs, recording.waveform));
+      } else {
+        this.deleteVoiceFile(recording.path);
+        this.send();
+      }
+    }).catch((error: Error) => {
+      this.error = error.message;
+      this.clearVoiceHoldClick();
+    });
+  }
+
+  private cancelVoiceHold(): void {
+    const recorder = this.voiceRecorder;
+    this.voiceRecorder = undefined;
+    this.voiceStart = undefined;
+    this.voiceHolding = false;
+    this.voiceTarget = '';
+    this.voicePolishing = false;
+    this.voicePolishRevision += 1;
+    this.voiceHoldTriggered = false;
+    if (recorder !== undefined) {
+      recorder.cancel().catch(() => {});
+    }
+  }
+
+  private placeVoiceWords(words: string): void {
+    const text = words.trim();
+    if (text.length === 0) {
+      return;
+    }
+    const typed = this.draft.trim();
+    const separator = this.draft.length > 0 && !/\s$/.test(this.draft) ? ' ' : '';
+    this.updateDraft(typed.length === 0 ? text : `${this.draft}${separator}${text}`);
+    try {
+      this.getUIContext().getFocusController().requestFocus('chatComposer');
+    } catch (e) {
+      Logger.warn('could not focus the chat composer after voice dictation');
+    }
+  }
+
+  private async polishVoiceWords(words: string, navigation: number): Promise<void> {
+    const revision = this.voicePolishRevision + 1;
+    this.voicePolishRevision = revision;
+    this.voiceTranscript = words;
+    this.voicePolishing = true;
+    const polish = this.onPolishDictation;
+    let timeoutId: number = -1;
+    let polished: string | undefined = undefined;
+    try {
+      if (polish !== undefined) {
+        polished = await Promise.race([
+          polish(words),
+          new Promise<string | undefined>((resolve: (value: string | undefined) => void) => {
+            timeoutId = setTimeout(() => resolve(undefined), 20000);
+          })
+        ]);
+      }
+    } catch (e) {
+      Logger.warn('voice dictation polish failed');
+    }
+    if (timeoutId !== -1) {
+      clearTimeout(timeoutId);
+    }
+    if (revision !== this.voicePolishRevision || navigation !== this.navigation) {
+      return;
+    }
+    this.voicePolishing = false;
+    const cleaned = polished === undefined ? '' : polished.trim();
+    this.placeVoiceWords(cleaned.length === 0 ? words : cleaned);
+    if (cleaned.length === 0) {
+      this.error = this.zh ? '没能润色，放入的是原话' : "Couldn't polish; these are your own words";
+    }
+  }
+
+  private skipVoicePolish(): void {
+    if (!this.voicePolishing) {
+      return;
+    }
+    const words = this.voiceTranscript;
+    this.voicePolishRevision += 1;
+    this.voicePolishing = false;
+    this.placeVoiceWords(words);
+  }
+
+  private clearVoiceHoldClick(): void {
+    setTimeout(() => { this.voiceHoldTriggered = false; }, 250);
+  }
+
+  private deleteVoiceFile(path: string): void {
+    try {
+      if (fileIo.accessSync(path)) {
+        fileIo.unlinkSync(path);
+      }
+    } catch (e) {
+      Logger.warn('could not remove an unused voice recording');
+    }
   }
 
   /** Reads the last Alma reply aloud (the speaker button / auto-read). */
@@ -1482,6 +1974,7 @@ export struct ChatView {
         if (readReply && this.generationRevision === generationRevision && !this.generating) {
           this.readLastReply();
         }
+        this.jumpToInitialMessage();
         this.requestPin();
       })
       .catch((e: Error) => {
@@ -1578,12 +2071,12 @@ export struct ChatView {
     });
   }
 
-  private send(): void {
+  private send(voice: VoiceSend | undefined = undefined): void {
     const unsent = this.draft;
     const text = unsent.trim();
     const image = this.pendingImage;
     const id = this.thread?.id;
-    if ((text.length === 0 && image === undefined) || id === undefined || this.sending || this.loading) {
+    if ((text.length === 0 && image === undefined && voice === undefined) || id === undefined || this.sending || this.loading) {
       return;
     }
     this.stopDictation();
@@ -1601,10 +2094,10 @@ export struct ChatView {
     const model = this.model.length > 0 ? this.model : (this.thread?.model ?? '');
     let delivery: ChatSend | undefined = undefined;
     if (replacing === undefined) {
-      const entry = new OutboxEntry(`optimistic-${util.generateRandomUUID()}`, text, Date.now(), model, this.effort, reply);
+      const entry = new OutboxEntry(`optimistic-${util.generateRandomUUID()}`, text, Date.now(), model, this.effort, reply, voice);
       delivery = new ChatSend(entry);
       this.pendingSends.set(entry.id, delivery);
-      if (text.length > 0 && !this.persistSends()) {
+      if ((text.length > 0 || voice !== undefined) && !this.persistSends()) {
         this.pendingSends.delete(entry.id);
         this.error = this.zh ? '无法在本机保存待发送消息。' : 'Could not save this message for delivery.';
         return;
@@ -1705,11 +2198,66 @@ export struct ChatView {
   }
 
   private writeSend(threadId: string, send: ChatSend, haptic: boolean): void {
+    const voice = send.voice;
+    if (voice !== undefined && voice.url.length === 0) {
+      const upload = this.onUploadVoice;
+      const bytes = this.readVoiceFile(voice.localPath);
+      if (upload === undefined || bytes === undefined) {
+        this.failVoiceUpload(send, 'Could not read the voice recording.');
+        return;
+      }
+      const navigation = this.navigation;
+      this.uploading = true;
+      upload(bytes, voice.mediaType).then((result: VoiceUploadResult) => {
+        if (navigation !== this.navigation) {
+          return;
+        }
+        this.uploading = false;
+        if (result.unsupported) {
+          if (send.entry.text.trim().length === 0) {
+            this.failVoiceUpload(send, this.zh
+              ? '这台电脑不支持语音消息，也没有可发送的识别文字。'
+              : 'This computer cannot receive voice messages, and no transcript is available.');
+            return;
+          }
+          send.voice = undefined;
+          send.entry.voice = undefined;
+          const row = this.messages.find((message: ChatMessageDto) => message.id === send.entry.id);
+          if (row !== undefined) {
+            row.voice = undefined;
+            this.setMessages(this.messages.slice());
+          }
+          this.persistSends();
+          this.writeMessage(threadId, send, haptic);
+          return;
+        }
+        const uploaded = result.note;
+        if (uploaded === undefined) {
+          this.failVoiceUpload(send, result.error.length > 0 ? result.error : 'Could not upload the voice message.');
+          return;
+        }
+        voice.url = uploaded.url;
+        voice.mediaType = uploaded.mediaType;
+        this.persistSends();
+        this.writeMessage(threadId, send, haptic);
+      }).catch(() => {
+        if (navigation === this.navigation) {
+          this.uploading = false;
+          this.failVoiceUpload(send, 'Could not upload the voice message.');
+        }
+      });
+      return;
+    }
+    this.writeMessage(threadId, send, haptic);
+  }
+
+  private writeMessage(threadId: string, send: ChatSend, haptic: boolean): void {
     const socket = this.socket;
     const session = socket?.currentSession() ?? 0;
     const entry = send.entry;
     if (session === 0 || socket === undefined ||
-      !socket.sendMessage(threadId, entry.text, entry.id, entry.model, send.attachments, entry.effort, undefined, entry.reply)) {
+      !socket.sendMessage(threadId, entry.text, entry.id, entry.model, send.attachments, entry.effort, undefined, entry.reply,
+        send.voice?.serverNote())) {
       send.retry = true;
       send.attempt.session = 0;
       send.attempt.checkAfter = 0;
@@ -1725,6 +2273,40 @@ export struct ChatView {
     this.generationRevision += 1;
     this.generating = true;
     this.watchSends();
+  }
+
+  private failVoiceUpload(send: ChatSend, message: string): void {
+    this.uploading = false;
+    this.error = message;
+    send.retry = true;
+    send.attempt.session = 0;
+    send.attempt.checkAfter = 0;
+    this.updateRetryableSends();
+  }
+
+  private readVoiceFile(path: string): Uint8Array | undefined {
+    let file: fileIo.File | undefined = undefined;
+    try {
+      file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+      const size = fileIo.statSync(file.fd).size;
+      if (size <= 0) {
+        return undefined;
+      }
+      const buffer = new ArrayBuffer(size);
+      const count = fileIo.readSync(file.fd, buffer);
+      return count > 0 ? new Uint8Array(buffer, 0, count) : undefined;
+    } catch (e) {
+      Logger.warn('could not read a voice recording');
+      return undefined;
+    } finally {
+      if (file !== undefined) {
+        try {
+          fileIo.closeSync(file);
+        } catch (e) {
+          Logger.warn('could not close a voice recording');
+        }
+      }
+    }
   }
 
   private restorePhotoDraft(send: ChatSend, unsent: string, image: PickedImage): void {
@@ -1748,6 +2330,7 @@ export struct ChatView {
     row.role = 'user';
     row.text = entry.text;
     row.replyTo = entry.reply;
+    row.voice = entry.voice?.localNote();
     return row;
   }
 
@@ -2172,6 +2755,82 @@ export struct ChatView {
     }
   }
 
+  private jumpToInitialMessage(): void {
+    const messageId = this.initialMessageId;
+    const threadId = this.thread?.id;
+    if (messageId.length === 0 || threadId === undefined || this.loading || this.jumpedMessageId === messageId) {
+      return;
+    }
+    let index = -1;
+    for (let i = 0; i < this.messages.length; i++) {
+      if (this.messages[i].id === messageId || this.messages[i].sendKey() === messageId) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) {
+      this.revealInitialMessage(threadId, messageId);
+      return;
+    }
+    this.jumpedMessageId = messageId;
+    this.highlightedMessageId = messageId;
+    this.following = false;
+    this.unseenBelow = 0;
+    setTimeout(() => {
+      if (this.thread?.id === threadId && this.initialMessageId === messageId) {
+        this.messageScroller.scrollToIndex(index);
+        this.onMessageJumped?.(messageId);
+      }
+    }, 80);
+  }
+
+  private revealInitialMessage(threadId: string, messageId: string): void {
+    const loadPage = this.onLoadEarlierPage;
+    if (loadPage === undefined || this.revealingMessageId === messageId || this.messages.length === 0) {
+      return;
+    }
+    const navigation = this.navigation;
+    this.revealingMessageId = messageId;
+    this.loadInitialMessagePages(loadPage, threadId, messageId, navigation)
+      .finally(() => {
+        if (navigation === this.navigation && this.revealingMessageId === messageId) {
+          this.revealingMessageId = '';
+        }
+      });
+  }
+
+  private async loadInitialMessagePages(
+    loadPage: (threadId: string, before: string, limit: number) => Promise<ThreadPage | undefined>,
+    threadId: string,
+    messageId: string,
+    navigation: number
+  ): Promise<void> {
+    for (let pageIndex = 0; pageIndex < 15; pageIndex++) {
+      if (navigation !== this.navigation || this.thread?.id !== threadId || this.initialMessageId !== messageId) {
+        return;
+      }
+      const before = this.messages[0]?.id;
+      if (before === undefined || before.length === 0) { return; }
+      let page: ThreadPage | undefined;
+      try {
+        page = await loadPage(threadId, before, 200);
+      } catch (e) {
+        return;
+      }
+      if (page === undefined || page.messages.length === 0) { return; }
+
+      const held = new Set<string>(this.messages.map((message: ChatMessageDto) => message.id));
+      const earlier = page.messages.filter((message: ChatMessageDto) => !held.has(message.id));
+      if (earlier.length === 0) { return; }
+      this.earlierMessages = earlier.concat(this.earlierMessages);
+      this.setMessages(this.messages);
+      this.jumpToInitialMessage();
+      if (this.jumpedMessageId === messageId || page.offset === undefined || page.offset <= 0) {
+        return;
+      }
+    }
+  }
+
   /**
    * The message text, split into prose and code blocks: a fence renders in a
    * monospace surface so a streaming code reply stays readable.
@@ -2181,6 +2840,9 @@ export struct ChatView {
     Column({ space: 6 }) {
       if (row.replyTo !== undefined) {
         this.replyQuote(row.replyTo);
+      }
+      if (row.voice !== undefined) {
+        VoiceNoteCapsule({ note: row.voice, dark: this.dark(), onLoad: this.onLoadVoice });
       }
       if (row.attachments.length > 0) {
         ForEach(row.attachments, (attachment: MessageAttachment, index: number) => {
@@ -2584,6 +3246,7 @@ export struct ChatView {
   private static copyParts(target: ChatMessageDto, source: ChatMessageDto): void {
     target.createdAt = source.createdAt;
     target.replyTo = source.replyTo;
+    target.voice = source.voice;
     target.textParts = source.textParts;
     target.streamSeq = source.streamSeq;
     target.streamEpoch = source.streamEpoch;
