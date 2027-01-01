@@ -1,8 +1,18 @@
-import { LeadAnswer, LeadChild, LeadDetail, LeadHandoffResult, LeadHandoffTarget, LeadInfo, LeadLinks, LeadTargets } from '../lead/LeadModels';
+import { LeadAnswer, LeadChild, LeadDetail, LeadHandoffResult, LeadHandoffTarget, LeadIndex, LeadInfo, LeadLinks, LeadTargets } from '../lead/LeadModels';
 import { Wire } from '../herdr/HerdrModels';
 import { Utf8 } from '../markdown/Utf8';
 import { HostTransport } from './HostTransport';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
+
+/** A failed Lead request, retaining its HTTP status for links 404 handling. */
+export class LeadRequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /** REST client for the conversation directing threads, `/api/lead/*`. */
 export class LeadClient {
@@ -31,7 +41,7 @@ export class LeadClient {
         ? error as Record<string, Object> : undefined;
       const message = typeof error === 'string' ? error as string : nested !== undefined
         ? Wire.str(nested, 'message') ?? 'The lead action failed.' : `The computer answered with HTTP ${response.status}.`;
-      throw new Error(message);
+      throw new LeadRequestError(response.status, message);
     }
     if (raw === undefined) {
       throw new Error('The computer returned an invalid lead response.');
@@ -39,12 +49,19 @@ export class LeadClient {
     return raw;
   }
 
-  async all(): Promise<LeadInfo[]> {
-    return LeadInfo.all(await this.request('GET', '/api/lead/all'));
+  async all(): Promise<LeadIndex> {
+    return LeadIndex.from(await this.request('GET', '/api/lead/all'));
   }
 
   async links(ref: string): Promise<LeadLinks> {
     return LeadLinks.from(await this.request('GET', `/api/lead/links?ref=${encodeURIComponent(ref)}`));
+  }
+
+  /** Polls a chat's Lead state, keeping the host's ETag short path. */
+  async linksSince(ref: string, etag: string): Promise<LeadLinks | undefined> {
+    const query = `ref=${encodeURIComponent(ref)}` + (etag.length > 0 ? `&etag=${encodeURIComponent(etag)}` : '');
+    const raw = await this.request('GET', `/api/lead/links?${query}`);
+    return Wire.bool(raw, 'unchanged') === true ? undefined : LeadLinks.from(raw);
   }
 
   /** Starts Lead mode; a goal and title may be given for a lead with none yet. */
@@ -64,6 +81,41 @@ export class LeadClient {
   async stop(ref: string): Promise<void> {
     const body: Record<string, Object> = { 'ref': ref };
     await this.request('POST', '/api/lead/stop', body);
+  }
+
+  /** Starts a child conversation under this lead (`POST /api/lead/spawn`). */
+  async spawn(lead: string, title: string, brief: string, agent?: string, computer?: string,
+    cwd?: string, workspace?: string, projectId?: string, model?: string): Promise<LeadChild> {
+    const body: Record<string, Object> = { 'lead': lead, 'title': title, 'brief': brief };
+    if (agent !== undefined) {
+      body['agent'] = agent;
+    }
+    if (computer !== undefined) {
+      body['computer'] = computer;
+    }
+    if (cwd !== undefined) {
+      body['cwd'] = cwd;
+    }
+    if (workspace !== undefined) {
+      body['workspace'] = workspace;
+    }
+    if (projectId !== undefined) {
+      body['projectId'] = projectId;
+    }
+    if (model !== undefined) {
+      body['model'] = model;
+    }
+    return this.childOf(await this.request('POST', '/api/lead/spawn', body));
+  }
+
+  /** Sends a follow-up to a child and reports whether it steered a live turn. */
+  async send(child: string, text: string, lead?: string): Promise<boolean> {
+    const body: Record<string, Object> = { 'child': child, 'text': text };
+    if (lead !== undefined) {
+      body['lead'] = lead;
+    }
+    const raw = await this.request('POST', '/api/lead/send', body);
+    return Wire.bool(raw, 'steered') ?? false;
   }
 
   /** Rewrites the lead's goal (`POST /api/lead/goal`). */

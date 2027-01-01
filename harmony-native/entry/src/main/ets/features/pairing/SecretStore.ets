@@ -19,6 +19,7 @@ import { Logger } from '../../platform/Logger';
  */
 export class SecretStore {
   private static readonly ALIAS_PREFIX: string = 'connectCode.';
+  private static readonly SCREEN_UNLOCK_PREFIX: string = 'screen-unlock.';
 
   /** Stores (or replaces) the code for one pairing. */
   static async put(pairingId: string, code: string): Promise<void> {
@@ -72,6 +73,56 @@ export class SecretStore {
     try {
       const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
       query.set(asset.Tag.ALIAS, SecretStore.bytes(alias));
+      await asset.remove(query);
+    } catch (e) {
+      // Already gone.
+    }
+  }
+
+  /** Stores a computer password only after the user asks to remember it. */
+  static async putScreenUnlockPassword(pairingId: string, password: string): Promise<void> {
+    if (pairingId.length === 0 || password.length === 0) return;
+    const alias = `${SecretStore.SCREEN_UNLOCK_PREFIX}${pairingId}`;
+    try {
+      const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
+      query.set(asset.Tag.ALIAS, SecretStore.bytes(alias));
+      await asset.remove(query);
+    } catch (e) {
+      // No saved password yet.
+    }
+    const secret: asset.AssetMap = new Map<asset.Tag, asset.Value>();
+    secret.set(asset.Tag.ALIAS, SecretStore.bytes(alias));
+    secret.set(asset.Tag.SECRET, SecretStore.bytes(password));
+    secret.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
+    try {
+      await asset.add(secret);
+    } catch (e) {
+      Logger.warn('could not store the screen unlock password');
+    }
+  }
+
+  /** Reads the password for a paired computer, if one was remembered. */
+  static async screenUnlockPassword(pairingId: string): Promise<string | undefined> {
+    if (pairingId.length === 0) return undefined;
+    const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
+    query.set(asset.Tag.ALIAS, SecretStore.bytes(`${SecretStore.SCREEN_UNLOCK_PREFIX}${pairingId}`));
+    query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
+    try {
+      const found = await asset.query(query);
+      if (found.length === 0) return undefined;
+      const secret = found[0].get(asset.Tag.SECRET);
+      return secret === undefined ? undefined : SecretStore.text(secret as Uint8Array);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** Removes a computer password when the user opts out or forgets the host. */
+  static async removeScreenUnlockPassword(pairingId: string): Promise<void> {
+    if (pairingId.length === 0) return;
+    const query: asset.AssetMap = new Map<asset.Tag, asset.Value>();
+    query.set(asset.Tag.ALIAS, SecretStore.bytes(`${SecretStore.SCREEN_UNLOCK_PREFIX}${pairingId}`));
+    try {
       await asset.remove(query);
     } catch (e) {
       // Already gone.

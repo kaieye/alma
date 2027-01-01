@@ -5,5 +5,8 @@
   "main": "",
   "author": "",
   "license": "MIT",
-  "dependencies": {}
+  "dependencies": {
+    "libvoice_note_encoder.so": "file:./src/main/cpp/types/libvoice_note_encoder",
+    "sherpa_onnx": "1.13.3"
+  }
 }

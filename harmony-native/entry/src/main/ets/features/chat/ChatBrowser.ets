@@ -24,11 +24,14 @@ export async function openSystemBrowser(context: common.UIAbilityContext | undef
   if (context === undefined) {
     return;
   }
-  await context.startAbility({
-    action: 'ohos.want.action.viewData',
-    entities: ['entity.system.browsable'],
-    uri: address
-  });
+  try {
+    await context.startAbility({
+      action: 'ohos.want.action.viewData',
+      entities: ['entity.system.browsable'],
+      uri: address
+    });
+  } catch (_) {
+  }
 }
 
 /** Local full-screen cover, matching the bottom controls in iOS WebBrowserView. */
@@ -178,12 +181,23 @@ export struct ChatBrowser {
   }
 
   private syncHistory(): void {
-    this.canGoBack = this.controller.accessBackward();
-    this.canGoForward = this.controller.accessForward();
+    try {
+      this.canGoBack = this.controller.accessBackward();
+      this.canGoForward = this.controller.accessForward();
+    } catch (_) {
+      this.canGoBack = false;
+      this.canGoForward = false;
+    }
   }
 
   private currentAddress(): string {
-    const current = chatWebUrl(this.controller.getUrl() ?? '');
+    let raw = '';
+    try {
+      raw = this.controller.getUrl() ?? '';
+    } catch (_) {
+      raw = '';
+    }
+    const current = chatWebUrl(raw);
     return current.length > 0 ? current : this.address;
   }
 
@@ -224,7 +238,10 @@ export struct ChatBrowser {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.currentAddress());
       await pasteboard.getSystemPasteboard().setData(data);
     } catch (e) {
-      this.getUIContext().getPromptAction().showToast({ message: this.zh ? '无法复制链接' : 'Could not copy the link' });
+      try {
+        this.getUIContext().getPromptAction().showToast({ message: this.zh ? '无法复制链接' : 'Could not copy the link' });
+      } catch (_) {
+      }
     }
   }
 
@@ -240,7 +257,10 @@ export struct ChatBrowser {
       });
       await new systemShare.ShareController(data).show(context, {});
     } catch (e) {
-      this.getUIContext().getPromptAction().showToast({ message: this.zh ? '无法分享链接' : 'Could not share the link' });
+      try {
+        this.getUIContext().getPromptAction().showToast({ message: this.zh ? '无法分享链接' : 'Could not share the link' });
+      } catch (_) {
+      }
     }
   }
 }

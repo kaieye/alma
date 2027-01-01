@@ -148,6 +148,7 @@ disagree:
   (`5.0.0` … `6.1.1` for DevEco 6.1.1).
 - `targetSdkVersion` must equal the installed SDK's compile version
   (`"6.1.1(24)"` here); `compatibleSdkVersion` may go down to `"4.0.0(10)"`.
+  This app requires API 15 for the Screen gamepad's focus-axis events.
 - The generated test harness imports `../../../src/test/List.test`, so local
   unit tests live in `entry/src/test/`, not `entry/src/test/ets/`.
 - Hypium registers suites by *calling* `describe` at module load, so
@@ -213,6 +214,43 @@ or lengths instead.
 Curve/algorithm names accepted by this build: `ECC256`, `ECC_256`, `NIST P-256`,
 `P-256`, `secp256r1`, `prime256v1` (the probe logs the accepted list).
 
+## Remote Push Kit
+
+The Harmony client reads the current Push Kit token at launch and listens for
+token changes through `tokenUpdate`. Notification taps arrive as a `Want` in
+`EntryAbility.onCreate` or `onNewWant`; the ability holds the route until the
+paired host is ready. `EntryAbility` is explicitly `singleton` so a warm tap
+reuses the running app.
+
+Before sending real pushes, enable Push Kit in AppGallery Connect for the
+bundle name in `AppScope/app.json5`, and configure the signing certificate
+used by the installed HAP for that app. The relay's `HUAWEI_SERVICE_ACCOUNT`
+must belong to the same AppGallery Connect project. The sender uses the
+`IM` category, so AppGallery Connect must approve the app's self-classified
+instant-messaging category for that classification to apply.
+
+Push Kit V3 notification taps carry routing data and open the app; its
+Harmony notification flow does not provide the iOS/Android agent action
+buttons. Allow, Deny, and Reply remain actions on the live app surfaces.
+
+The relay sets `foregroundShow: false` to avoid a second system banner while
+Alma is in the foreground. `EntryAbility` registers
+`receiveMessage('DEFAULT')`; `HarmonyPush` buffers messages until `AppShell`
+subscribes. The shell applies the remote notification preferences, quiet and
+visibility rules, updates reply and unread state where applicable, then
+publishes eligible alerts as local notifications. Notification taps still
+route through `EntryAbility` and `DeepLink`.
+
+The foreground handling is implemented, but real remote delivery has not
+been verified end to end on a signed Harmony device. It still requires the
+AppGallery Connect Push Kit setup and signing certificate described above,
+and a relay `HUAWEI_SERVICE_ACCOUNT` from the same project.
+
+This Harmony-only branch does not include the host or relay changes needed
+for remote delivery. The mobile-push host API and relay Push Kit sender
+currently live as local work outside `harmony-native/`; they must be
+developed and deployed separately before remote Push Kit can work.
+
 ## What works, and what does not
 
 The pipeline from pairing to a sent message is built and was measured end to
@@ -266,16 +304,13 @@ desktop (`WuChenjun的MacBook Air`, 4 threads) on 2026-12-27:
   writes and edits in order, with a line diff for each. Browser streams live JPEGs
   and accepts HTML previews from Files. Terminal mirrors a chat's PTYs over
   `/ws/terminal/<id>` with a VT emulator, line input and a key bar. Screen
-  shows the paired computer and forwards touch and keyboard input over
-  `/ws/screen`
-- 478 local cases green on the host previewer (`hvigorw test`), plus the
-  `RelayCrypto` cases that need a device
+  shows the paired computer over `/ws/screen`, forwards touch and keyboard
+  input, and includes display/window selection, phone-fit sizing and host
+  session controls; remaining parity gaps are listed in [`PARITY.md`](PARITY.md)
+- Test totals and device coverage depend on the current source checkout. See
+  [`PARITY.md`](PARITY.md) for the evidence recorded per migrated behavior; do
+  not infer current results from an older previewer run.
 
-What is still open is listed in [`PARITY.md`](PARITY.md) (`[~]` / `[ ]`):
-remote push (the server registers only ios/android, so a HarmonyOS token
-cannot be registered), device verification of the new herdr streams,
-WebRTC for Screen and Browser, advanced remote desktop controls, Browser
-capture verification on an unlocked Mac, Terminal font and gestures, and the
-deeper per-feature surfaces (bot routine schedule editing, Lead strip/spawn,
-Legion scaffold/roster editing, a drag gesture for the manual order). The base tunnel handshake and
-ordinary chat send/stream were previously checked on the emulator.
+The migration status and every remaining device, platform, or server condition
+live in [`PARITY.md`](PARITY.md). That checklist is the single status source;
+this README stays focused on the project layout and local build instructions.

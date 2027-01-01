@@ -1,4 +1,6 @@
 import { image } from '@kit.ImageKit';
+import { abilityAccessCtrl, Permissions } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { resourceText } from '../../design/SafeText';
 import { util } from '@kit.ArkTS';
 import { KeyCode } from '@kit.InputKit';
@@ -12,14 +14,18 @@ import { HostTransport } from '../../core/networking/HostTransport';
 import { LiveWorkspaceConnection } from '../../core/workspace/LiveWorkspaceConnection';
 import { ScreenFreezeWatch, ScreenInputWatch } from '../../core/workspace/ScreenFreezeWatch';
 import { WorkspaceFrame, WorkspacePoint } from '../../core/workspace/WorkspaceFrame';
+import { WorkspacePreviewCallback, WorkspacePreviewUpdate } from '../../core/workspace/WorkspacePreview';
 import { IconButton } from '../../design/Controls';
 import { Palette, Tokens } from '../../design/Tokens';
 import { WorkspaceFrameDecoder } from '../../platform/WorkspaceFrameDecoder';
 import { WorkspaceRTCEvent, WorkspaceScreenRTC, WorkspaceScreenRTCWeb } from './WorkspaceScreenRTC';
 import { WorkspaceScreenCursorShape, WorkspaceScreenRemotePointer } from './WorkspaceScreenCursor';
 import { WorkspaceScreenGamepad } from './WorkspaceScreenGamepad';
+import { WorkspaceScreenKeys } from './WorkspaceScreenKeys';
 import { WorkspaceScreenDock, WorkspaceScreenDockApp, workspaceReduceMotion } from './WorkspaceScreenDock';
+import { WorkspaceLaptopTrackpadAction, WorkspaceScreenLaptopDeck } from './WorkspaceScreenLaptopDeck';
 import { WorkspaceScreenFold } from './WorkspaceScreenFold';
+import { SecretStore } from '../pairing/SecretStore';
 import {
   WorkspaceScreenGestureHint,
   WorkspaceScreenGestureHintRow,
@@ -110,12 +116,18 @@ class ScreenWorkspaceChoice {
 @Component
 export struct WorkspaceScreenView {
   @Prop dark: boolean = false;
+  /** Keep the JPEG PixelMap stream available to a parent PIP subscriber. */
+  @Prop @Watch('previewModeChanged') previewOnly: boolean = false;
   @StorageProp('alma.foreground') @Watch('foregroundChanged') foreground: boolean = true;
   transport: HostTransport | undefined = undefined;
   encrypted: boolean = false;
+  pairingId: string = '';
   onClose: (() => void) | undefined = undefined;
+  onPreviewUpdate: WorkspacePreviewCallback | undefined = undefined;
 
   @State private picture: image.PixelMap | undefined = undefined;
+  /** Replaced frames stay alive until the parent has received the new preview. */
+  private pendingPictureRelease: image.PixelMap[] = [];
   @State private connected: boolean = false;
   @State private rtcVideoReady: boolean = false;
   @State private rtcAudioAvailable: boolean = false;
@@ -128,6 +140,7 @@ export struct WorkspaceScreenView {
   @State private unlockAtComputer: boolean = false;
   @State private unlocking: boolean = false;
   @State private password: string = '';
+  @State private rememberPassword: boolean = true;
   @State private unlockError: string = '';
   @State private displays: ScreenDisplay[] = [];
   @State private activeDisplay: number = -1;
@@ -157,6 +170,7 @@ export struct WorkspaceScreenView {
   @State private selectedWorkspace: string = '';
   @State private phoneDisplayOffered: boolean = false;
   @State private phoneDisplayShown: boolean = false;
+  @State private mediaKeysOffered: boolean = false;
   @State private phoneDisplayError: string = '';
   @State private keyboardHeight: number = 0;
   @State private rtcSurfaceEpoch: number = 0;
@@ -176,6 +190,9 @@ export struct WorkspaceScreenView {
   @State private panX: number = 0;
   @State private panY: number = 0;
   @State private laptopTabletop: boolean = false;
+  @State private laptopDeckDismissed: boolean = false;
+  @State private deckMode: string = 'keys';
+  @State private deckLook: string = '';
   @State private screenHeaderHeight: number = 0;
   @State private remoteCursorShape: WorkspaceScreenCursorShape | undefined = undefined;
   @State private phoneDrawsPointer: boolean = false;
@@ -188,6 +205,8 @@ export struct WorkspaceScreenView {
   @State private gameMode: string = 'off';
   @State private gameWasd: boolean = false;
   @State private gameSources: Record<string, string[]> = {};
+  private screenHardwareModifiers: Map<string, boolean> = new Map<string, boolean>();
+  private screenHardwareKeys: Map<string, string> = new Map<string, string>();
   private controllerAxisX: number = 0;
   private controllerAxisY: number = 0;
   private controllerHatX: number = 0;
@@ -203,6 +222,9 @@ export struct WorkspaceScreenView {
   @State private error: string = '';
   @State private typing: boolean = false;
   @State private typed: string = '';
+  @State private clipboardHasText: boolean = false;
+  @State private clipboardAvailabilityKnown: boolean = false;
+  @State private clipboardNotice: boolean = false;
   @State private dictating: boolean = false;
   @State private dictationText: string = '';
   @State private dictationError: string = '';
@@ -223,7 +245,10 @@ export struct WorkspaceScreenView {
   private readonly inputWatch: ScreenInputWatch = new ScreenInputWatch();
   private readonly frames: WorkspaceFrameDecoder = new WorkspaceFrameDecoder(
     (picture: image.PixelMap, frame: WorkspaceFrame) => { this.showFrame(picture, frame); },
-    () => { this.error = this.label('Could not display this screen image.', '无法显示这张屏幕图像。'); });
+    () => {
+      this.error = this.label('Could not display this screen image.', '无法显示这张屏幕图像。');
+      this.publishPreview();
+    });
   private tick: number = -1;
   private rtcEpoch: number = 0;
   private rtcAttempts: number = 0;
@@ -254,6 +279,7 @@ export struct WorkspaceScreenView {
   private lastUnlockAt: number = 0;
   private frameWidth: number = 0;
   private frameHeight: number = 0;
+  private frameSequence: number = 0;
   private displayWidth: number = 0;
   private displayHeight: number = 0;
   private viewportWidth: number = 0;
@@ -303,13 +329,18 @@ export struct WorkspaceScreenView {
   private dockFocusAttempt: number = 0;
   private dockFocusTimer: number = -1;
   private dockNoticeTimer: number = -1;
+  private clipboardNoticeTimer: number = -1;
+  private clipboardUpdateListener: (() => void) | undefined = undefined;
+  private clipboardAvailabilityEpoch: number = 0;
   private privacyAsked: boolean = false;
   private macChromeAsked: boolean = false;
   private panPoint: WorkspacePoint | undefined = undefined;
   private panLastX: number = 0;
   private panLastY: number = 0;
   private twoFingerActive: boolean = false;
-  private laptopZoomLastY: number = 0;
+  private autoUnlockTried: boolean = false;
+  private autoUnlockAttempt: boolean = false;
+  private rememberPending: string | undefined = undefined;
   private dictationEpoch: number = 0;
 
   private readPreference(key: string, fallback: preferences.ValueType): preferences.ValueType {
@@ -328,6 +359,45 @@ export struct WorkspaceScreenView {
       }
     } catch (_) {
     }
+  }
+
+  private listenForClipboard(): void {
+    const systemPasteboard = pasteboard.getSystemPasteboard();
+    const listener = (): void => { this.refreshClipboardAvailability(); };
+    this.clipboardUpdateListener = listener;
+    try {
+      systemPasteboard.on('update', listener);
+    } catch (_) {
+      this.clipboardUpdateListener = undefined;
+    }
+    this.refreshClipboardAvailability();
+  }
+
+  private stopListeningForClipboard(): void {
+    this.clipboardAvailabilityEpoch++;
+    const listener = this.clipboardUpdateListener;
+    if (listener !== undefined) {
+      try {
+        pasteboard.getSystemPasteboard().off('update', listener);
+      } catch (_) {
+      }
+    }
+    this.clipboardUpdateListener = undefined;
+    this.clipboardHasText = false;
+    this.clipboardAvailabilityKnown = false;
+  }
+
+  private refreshClipboardAvailability(): void {
+    const epoch = ++this.clipboardAvailabilityEpoch;
+    pasteboard.getSystemPasteboard().getMimeTypes().then((types: string[]) => {
+      if (epoch !== this.clipboardAvailabilityEpoch) return;
+      this.clipboardAvailabilityKnown = true;
+      this.clipboardHasText = types.includes(pasteboard.MIMETYPE_TEXT_PLAIN);
+    }).catch(() => {
+      if (epoch !== this.clipboardAvailabilityEpoch) return;
+      // The type list may be private until the user taps Paste and grants access.
+      this.clipboardAvailabilityKnown = false;
+    });
   }
 
   private listenForKeyboard(): void {
@@ -350,7 +420,9 @@ export struct WorkspaceScreenView {
   }
 
   aboutToAppear(): void {
+    this.publishPreview();
     this.listenForKeyboard();
+    this.listenForClipboard();
     this.reduceMotion = workspaceReduceMotion();
     this.zh = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
     const context = this.getUIContext().getHostContext();
@@ -363,6 +435,10 @@ export struct WorkspaceScreenView {
         this.quality = String(this.readPreference('screen.quality', 'smooth'));
         this.mouseMode = this.readPreference('screen.mouseMode', false) === true;
         this.shortcutPreset = String(this.readPreference('screen.shortcutPreset', 'auto'));
+        const savedDeckMode = String(this.readPreference('screen.deckMode', 'keys'));
+        this.deckMode = savedDeckMode === 'trackpad' || savedDeckMode === 'zoom' ? savedDeckMode : 'keys';
+        const savedDeckLook = String(this.readPreference('screen.deckLook', ''));
+        this.deckLook = savedDeckLook === 'light' || savedDeckLook === 'dark' ? savedDeckLook : '';
         const savedGameMode = this.readPreference('screen.gameMode', 'off');
         this.gameMode = savedGameMode === 'keys' || savedGameMode === 'controller' ? savedGameMode : 'off';
         this.gameWasd = this.readPreference('screen.gameArrows', 'arrows') === 'wasd';
@@ -394,8 +470,15 @@ export struct WorkspaceScreenView {
     }
     this.keyboardListener = undefined;
     this.mainWindow = undefined;
+    this.stopListeningForClipboard();
+    this.clearScreenHardwareKeys();
+    if (this.clipboardNoticeTimer !== -1) {
+      clearTimeout(this.clipboardNoticeTimer);
+      this.clipboardNoticeTimer = -1;
+    }
     this.screenFold.stop();
     this.disconnect(true);
+    this.publishPreview();
     this.gestureHint?.close();
     this.clearWindowFocusTimers();
     this.clearWindowOrbFadeTimer();
@@ -404,6 +487,7 @@ export struct WorkspaceScreenView {
 
   foregroundChanged(): void {
     if (this.foreground) {
+      this.refreshClipboardAvailability();
       this.reduceMotion = workspaceReduceMotion();
       this.connect();
     } else {
@@ -628,6 +712,15 @@ export struct WorkspaceScreenView {
     return apps;
   }
 
+  private laptopDockApps(): WorkspaceScreenDockApp[] {
+    const apps: WorkspaceScreenDockApp[] = [];
+    for (const window of this.dockApps()) {
+      apps.push({ id: window.id, bundleId: window.bundleId, app: window.app, icon: window.icon });
+      if (apps.length >= 5) break;
+    }
+    return apps;
+  }
+
   @Builder
   private dockAppIcon(window: ScreenWindowChoice, side: number) {
     if (window.icon !== undefined) {
@@ -840,7 +933,7 @@ export struct WorkspaceScreenView {
             .onVisibleAreaChange([0.0], (_isExpanding: boolean, currentRatio: number) => {
               this.setRtcSurfaceVisible(currentRatio > 0);
             })
-            .id(this.rtcSurfaceEpoch)
+            .id(`${this.rtcSurfaceEpoch}`)
           Stack().width('100%').height('100%')
             .gesture(GestureGroup(GestureMode.Exclusive,
               TapGesture({ fingers: 2 }).onAction(() => { this.twoFingerTap(); }),
@@ -855,7 +948,10 @@ export struct WorkspaceScreenView {
             .onTouch((event: TouchEvent) => { this.screenTouch(event); })
             .onKeyEvent((event: KeyEvent) => this.screenKeyEvent(event))
             .onFocusAxisEvent((event: FocusAxisEvent) => { this.screenFocusAxisEvent(event); })
-            .onBlur(() => { this.resetControllerAxes(); })
+            .onBlur(() => {
+              this.resetControllerAxes();
+              this.clearScreenHardwareKeys();
+            })
             .focusable(true)
             .defaultFocus(true)
       if (this.mouseMode && this.phoneDrawsPointer && this.ready
@@ -897,6 +993,13 @@ export struct WorkspaceScreenView {
           .margin({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceSm })
           .hitTestBehavior(HitTestMode.None)
       }
+      if (this.clipboardNotice) {
+        Text($r('app.string.screen_clipboard_notice')).fontSize(Tokens.textCaption).fontColor(this.ink())
+          .padding({ left: Tokens.spaceSm, right: Tokens.spaceSm, top: 6, bottom: 6 })
+          .borderRadius(10).backgroundColor(this.dark ? '#e6222228' : '#e6ffffff')
+          .align(Alignment.Bottom).margin({ left: Tokens.spaceSm, right: Tokens.spaceSm, bottom: Tokens.spaceSm })
+          .hitTestBehavior(HitTestMode.None)
+      }
       if (this.error.length > 0 || this.frozen || !this.connected || this.picture === undefined) {
         Column({ space: Tokens.spaceXs }) {
           if (this.error.length > 0) {
@@ -918,7 +1021,8 @@ export struct WorkspaceScreenView {
       if (this.dictating || this.dictationText.length > 0 || this.dictationError.length > 0) {
         this.remoteDictationBar()
       }
-      if ((this.windowFocusSupported || this.windowOrbSupported) && this.windowTarget < 0 && this.windows.length > 0) {
+      if ((this.windowFocusSupported || this.windowOrbSupported) && this.windowTarget < 0 && this.windows.length > 0
+        && !this.laptopTabletop) {
         this.dockAppsStrip()
       }
       if (this.windowOrbSupported && this.windowTarget < 0 && this.ready && !this.locked && !this.frozen
@@ -940,7 +1044,47 @@ export struct WorkspaceScreenView {
       }
         }.width('100%').height(this.laptopTabletop ? this.laptopLidHeight() : '100%')
           .backgroundColor(Color.Black)
-        if (this.laptopTabletop) this.laptopZoomDeck()
+        if (this.laptopTabletop) {
+          WorkspaceScreenLaptopDeck({
+            viewportWidth: this.viewportWidth, viewportHeight: this.laptopDeckHeight(), dark: this.dark, zh: this.zh,
+            mode: this.deckMode, look: this.deckLook, mediaKeysOffered: this.mediaKeysOffered,
+            hostPlatform: this.hostPlatform, shortcutPreset: this.shortcutPreset,
+            ready: this.ready && !this.locked && !this.unlockAtComputer && !this.frozen,
+            zoom: this.zoom, dictating: this.dictating, dictationText: this.dictationText,
+            quality: this.quality,
+            canControl: this.windowsSupported || this.displays.length > 1,
+            canClose: this.onClose !== undefined,
+            modifiers: this.modifiers, dockApps: this.laptopDockApps(),
+            scrollInfoAvailable: this.scrollInfoAvailable, scrollValue: this.scrollValue,
+            scrollVisible: this.scrollVisible, scrollHeld: this.scrollHeld,
+            scrollTouching: this.scrollTouching, scrollFlashed: this.scrollFlashed,
+            onModeChange: (value: string) => {
+              this.deckMode = value;
+              this.writePreference('screen.deckMode', value);
+            },
+            onLookChange: (value: string) => {
+              this.deckLook = value;
+              this.writePreference('screen.deckLook', value);
+            },
+            onModifier: (name: string) => { this.tapModifier(name); },
+            onKey: (name: string) => this.sendLaptopKey(name),
+            onRawKey: (name: string) => { this.sendLaptopRawKey(name); },
+            onQuality: (value: string) => { this.setQuality(value); },
+            onControl: () => { this.openWindowPicker(); },
+            onLeave: () => { this.leaveLaptopDeck(); },
+            onClose: () => { this.onClose?.(); },
+            onMic: () => { this.toggleRemoteDictation(); },
+            onDockApp: (app: WorkspaceScreenDockApp) => {
+              const window = this.windows.find((candidate: ScreenWindowChoice) => candidate.id === app.id);
+              // The laptop deck already sends its one light impact on release,
+              // as iOS ScreenDockApps / Android DeckApps do. Keep the shared
+              // focus path from adding another selection haptic here.
+              if (window !== undefined) this.focusDockApp(window, false, false);
+            },
+            onTrackpad: (action: WorkspaceLaptopTrackpadAction) => { this.handleLaptopTrackpad(action); },
+            onScrollStripTouch: (event: TouchEvent, height: number) => { this.scrollStripTouch(event, height); }
+          }).width('100%').height(this.laptopDeckHeight())
+        }
       }.width('100%').height('100%')
       if (this.windowPickerShown) {
         this.windowPickerPanel()
@@ -957,30 +1101,6 @@ export struct WorkspaceScreenView {
         this.centerScaleIfReady();
         this.reportViewport();
       })
-  }
-
-  @Builder
-  private laptopZoomDeck() {
-    Stack({ alignContent: Alignment.Center }) {
-      Column({ space: Tokens.spaceXs }) {
-        SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(24).fontColor([this.secondary()])
-        Text($r('app.string.screen_laptop_zoom_hint')).fontSize(Tokens.textCaption)
-          .fontColor(this.secondary()).textAlign(TextAlign.Center)
-      }.padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
-      if (this.zoom > WorkspaceScreenScale.snapToOneBelow) {
-        Button('1×').height(30).fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium)
-          .fontColor(this.ink()).backgroundColor(this.dark ? '#393a40' : '#dedee4')
-          .accessibilityText($r('app.string.screen_laptop_zoom_reset'))
-          .onClick(() => { this.resetLaptopZoom(); })
-          .position({ x: this.viewportWidth / 2, y: this.laptopDeckHeight() - 26 })
-      }
-    }.width('100%').height(this.laptopDeckHeight())
-      .backgroundColor(this.dark ? '#202126' : '#e9e9ed')
-      .gesture(PanGesture({ fingers: 2, direction: PanDirection.Vertical, distance: 0 })
-        .onActionStart((event: GestureEvent) => { this.laptopZoomLastY = Number(event.offsetY); })
-        .onActionUpdate((event: GestureEvent) => { this.updateLaptopZoomGesture(Number(event.offsetY)); })
-        .onActionEnd(() => { this.laptopZoomLastY = 0; })
-        .onActionCancel(() => { this.laptopZoomLastY = 0; }))
   }
 
   private orbWidth(): number { return 46; }
@@ -1288,6 +1408,13 @@ export struct WorkspaceScreenView {
             .height(38).enabled(this.connected && !this.unlocking && this.password.length > 0)
             .onClick(() => { this.unlock(); })
         }
+        Row({ space: Tokens.spaceSm }) {
+          Text($r('app.string.screen_remember_password'))
+            .fontSize(Tokens.textCaption).fontColor(this.secondary()).layoutWeight(1)
+          Toggle({ type: ToggleType.Switch, isOn: this.rememberPassword })
+            .selectedColor(this.dark ? Palette.primaryDark : Palette.primary)
+            .onChange((enabled: boolean) => { this.rememberPassword = enabled; })
+        }.width('100%')
       } else {
         Text(this.label('Unlock it at the computer.', '请在电脑上解锁。'))
           .fontSize(Tokens.textCaption).fontColor(this.ink())
@@ -1305,12 +1432,34 @@ export struct WorkspaceScreenView {
         TextInput({ text: this.typed, placeholder: this.label('Type on the computer', '在电脑上输入') })
           .layoutWeight(1).height(38).fontColor(this.ink()).backgroundColor(this.pill())
           .enterKeyType(EnterKeyType.Send).onChange((value: string) => { this.typed = value; })
-          .onSubmit(() => { this.sendTyped(); })
+          .onDidInsert((value: InsertValue) => { this.typeInsertedText(value.insertValue); })
+          .onWillDelete((): boolean => {
+            if (this.typed.length === 0) {
+              this.sendKey('Backspace');
+              return false;
+            }
+            return true;
+          })
+          .onSubmit(() => { this.submitTypingInput(); })
+          .onKeyEvent((event: KeyEvent) => this.screenKeyEvent(event))
+          .onPaste((value: string, event: PasteEvent) => {
+            event.preventDefault?.();
+            this.sendClipboardToComputer(value);
+          })
         IconButton({ text: this.typed.length > 0 ? '↑' : '↵', label: this.label('Send to computer', '发送到电脑'),
           dark: this.dark, onTap: () => { this.sendTyped(); } })
       }
       Scroll() {
         Row({ space: Tokens.spaceXs }) {
+          Button($r('app.string.screen_paste'))
+            .height(30).fontSize(Tokens.textCaption)
+            .fontColor(this.clipboardHasText ? this.ink() : this.secondary())
+            .backgroundColor(this.pill())
+            .enabled(this.ready && (!this.clipboardAvailabilityKnown || this.clipboardHasText))
+            .opacity(this.clipboardHasText ? 1 : 0.45)
+            .onClick(() => { Haptics.light(); this.pastePhoneClipboard(); })
+            .accessibilityText(this.resourceText($r('app.string.screen_paste_accessibility'),
+              "Paste this device's clipboard on the computer"));
           ForEach(this.modifiersForPlatform(), (modifier: string) => {
             this.modifierControl(modifier);
           }, (modifier: string) => modifier)
@@ -1540,7 +1689,8 @@ export struct WorkspaceScreenView {
   }
 
   private repeatableKey(key: string): boolean {
-    return ['up', 'down', 'left', 'right', 'Tab', 'Backspace', 'forwarddelete', 'Enter', 'space', 'pageup', 'pagedown'].includes(key);
+    return ['up', 'down', 'left', 'right', 'Tab', 'Backspace', 'forwarddelete', 'Enter', 'space', 'pageup', 'pagedown',
+      'sounddown', 'soundup'].includes(key);
   }
 
   private shortcutTouch(event: TouchEvent, key: string): void {
@@ -1596,6 +1746,7 @@ export struct WorkspaceScreenView {
     }
     if (this.transport === undefined) {
       this.error = this.label('The computer is not connected.', '电脑尚未连接。');
+      this.publishPreview();
       return;
     }
     const query: string[] = ['ack=1', 'bin=1'];
@@ -1629,9 +1780,11 @@ export struct WorkspaceScreenView {
       this.privacyAsked = false;
       this.macChromeAsked = false;
       this.lastPhoneSize = '';
+      this.publishPreview();
     }, () => {
       this.resetSocket();
       this.error = this.label('Reconnecting to the computer…', '正在重新连接电脑…');
+      this.publishPreview();
     }, (packet: string | ArrayBuffer) => { this.receive(packet); });
     this.connection.start();
     this.tick = setInterval(() => { this.checkScreen(); }, 500);
@@ -1688,6 +1841,8 @@ export struct WorkspaceScreenView {
     this.unlocking = false;
     this.password = '';
     this.unlockError = '';
+    this.rememberPending = undefined;
+    this.autoUnlockAttempt = false;
     this.panPoint = undefined;
     this.displayWidth = 0;
     this.displayHeight = 0;
@@ -1707,6 +1862,7 @@ export struct WorkspaceScreenView {
     this.privacyAsked = false;
     this.macChromeAsked = false;
     this.lastPhoneSize = '';
+    this.publishPreview();
   }
 
   private reconnect(keepPicture: boolean): void {
@@ -1715,6 +1871,7 @@ export struct WorkspaceScreenView {
       this.replacePicture(undefined);
     }
     this.error = '';
+    this.publishPreview();
     this.connect();
   }
 
@@ -1733,6 +1890,11 @@ export struct WorkspaceScreenView {
     if (typeof packet !== 'string') {
       const frame = WorkspaceFrame.fromBinary(packet);
       if (frame !== undefined) {
+        if (!this.screenBound) {
+          this.screenBound = true;
+          this.requestRTC();
+          this.publishPreview();
+        }
         this.frames.enqueue(frame);
       }
       return;
@@ -1748,6 +1910,11 @@ export struct WorkspaceScreenView {
       case 'frame': {
         const frame = WorkspaceFrame.fromJson(message);
         if (frame !== undefined) {
+          if (!this.screenBound) {
+            this.screenBound = true;
+            this.requestRTC();
+            this.publishPreview();
+          }
           this.frames.enqueue(frame);
         }
         break;
@@ -1807,11 +1974,19 @@ export struct WorkspaceScreenView {
         });
         break;
       case 'unlock_result':
-        this.unlocking = false;
-        if (Wire.bool(message, 'ok') !== true) {
-          this.unlockError = this.label('Could not unlock the computer.', '无法解锁电脑。');
+        this.finishUnlock(message);
+        break;
+      case 'clipboard': {
+        const text = Wire.str(message, 'text') ?? '';
+        if (text.length > 0) {
+          const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+          pasteboard.getSystemPasteboard().setData(data).then(() => {
+            this.showClipboardNotice();
+            this.refreshClipboardAvailability();
+          }).catch(() => {});
         }
         break;
+      }
       case 'windows':
         this.receiveWindows(message);
         break;
@@ -1828,9 +2003,10 @@ export struct WorkspaceScreenView {
     this.waitingForStatus = false;
     this.hostPlatform = Wire.str(message, 'platform') ?? '';
     this.hostDesktop = Wire.str(message, 'desktop') ?? '';
+    this.mediaKeysOffered = Wire.bool(message, 'mediaKeys') === true;
     const locked = Wire.bool(message, 'locked') === true || Wire.bool(message, 'typeUnlock') === true;
     const display = Wire.num(message, 'displayId') ?? this.activeDisplay;
-    const bound = Wire.bool(message, 'bound') !== false;
+    const bound = Wire.bool(message, 'bound') === true;
     this.screenBound = bound;
     if (bound) {
       this.requestRTC();
@@ -1846,12 +2022,19 @@ export struct WorkspaceScreenView {
       this.replacePicture(undefined);
       this.ready = false;
     }
+    const wasLocked = this.locked;
     this.locked = locked;
     this.unlockAtComputer = Wire.bool(message, 'unlockAtComputer') === true && Wire.bool(message, 'typeUnlock') !== true;
     if (!locked) {
       this.unlocking = false;
       this.password = '';
       this.unlockError = '';
+      this.rememberPending = undefined;
+      this.autoUnlockAttempt = false;
+      this.autoUnlockTried = false;
+    } else if (!wasLocked) {
+      this.autoUnlockTried = false;
+      this.tryRememberedPassword();
     }
     this.displayWidth = Wire.num(message, 'width') ?? 0;
     this.displayHeight = Wire.num(message, 'height') ?? 0;
@@ -1884,6 +2067,7 @@ export struct WorkspaceScreenView {
     } else {
       this.error = this.label('Allow screen sharing on the computer.', '请在电脑上允许屏幕共享。');
     }
+    this.publishPreview();
   }
 
   private receivePulse(message: Record<string, Object>): void {
@@ -2002,10 +2186,12 @@ export struct WorkspaceScreenView {
       }
       this.rtcFrameCount = frames;
     }
+    this.publishPreview();
   }
 
   private requestRTC(): void {
-    if (!this.connected || !this.screenBound || this.rtcRequested || this.rtcRetry !== -1 || this.rtcAttempts >= 3) {
+    if (this.previewOnly || !this.connected || !this.screenBound || this.rtcRequested || this.rtcRetry !== -1
+      || this.rtcAttempts >= 3) {
       return;
     }
     this.rtcAttempts += 1;
@@ -2033,6 +2219,12 @@ export struct WorkspaceScreenView {
       command['view'] = view;
     }
     this.connection?.send('rtc_start', command);
+  }
+
+  previewModeChanged(): void {
+    if (this.previewOnly) this.stopRTC('closed');
+    else this.requestRTC();
+    this.publishPreview();
   }
 
   private armRTCConnectWatchdog(epoch: number): void {
@@ -2428,13 +2620,15 @@ export struct WorkspaceScreenView {
     this.requestWindows();
   }
 
-  private focusDockApp(window: ScreenWindowChoice, dragged: boolean = false): void {
+  private focusDockApp(window: ScreenWindowChoice, dragged: boolean = false, feedback: boolean = true): void {
     if (this.windowTarget >= 0) {
       this.chooseWindow(window);
       return;
     }
-    if (dragged) Haptics.light();
-    else Haptics.selection();
+    if (feedback) {
+      if (dragged) Haptics.light();
+      else Haptics.selection();
+    }
     this.windowFocusNotice = '';
     this.dockAppsOpen = false;
     this.dockFocusId = window.id;
@@ -2736,6 +2930,7 @@ export struct WorkspaceScreenView {
     const changedSize = this.frameWidth !== frame.width || this.frameHeight !== frame.height;
     this.frameWidth = frame.width;
     this.frameHeight = frame.height;
+    this.frameSequence = frame.sequence;
     this.replacePicture(picture);
     this.ready = true;
     if (!wasReady || changedSize) this.centerScaleIfReady(true);
@@ -2749,12 +2944,18 @@ export struct WorkspaceScreenView {
       command['frame'] = frame.sequence;
       this.connection?.send('frame_ack', command);
     }
+    this.publishPreview();
   }
 
   private replacePicture(picture: image.PixelMap | undefined): void {
     const old = this.picture;
     this.picture = picture;
-    old?.release().catch(() => {});
+    if (picture === undefined) {
+      this.frameWidth = 0;
+      this.frameHeight = 0;
+      this.frameSequence = 0;
+    }
+    if (old !== undefined && old !== picture) this.pendingPictureRelease.push(old);
   }
 
   private checkScreen(): void {
@@ -2768,8 +2969,10 @@ export struct WorkspaceScreenView {
       this.lastDockWindowsAt = now;
       this.requestWindows(true);
     }
-    if (this.unlocking && now - this.lastUnlockAt >= 15000) {
+    if (this.unlocking && now - this.lastUnlockAt >= 30000) {
       this.unlocking = false;
+      this.rememberPending = undefined;
+      this.autoUnlockAttempt = false;
       this.unlockError = this.label('Could not unlock the computer.', '无法解锁电脑。');
     }
     if (this.waitingForStatus && now - this.openedAt >= 12000) {
@@ -2874,6 +3077,18 @@ export struct WorkspaceScreenView {
     } else {
       this.error = message || this.label('Could not open the computer screen.', '无法打开电脑屏幕。');
     }
+    this.publishPreview();
+  }
+
+  private publishPreview(): void {
+    try {
+      this.onPreviewUpdate?.(WorkspacePreviewUpdate.make('screen', this.picture, this.frameWidth, this.frameHeight,
+        this.frameSequence, this.connected, this.screenBound, this.error.length > 0, this.error, this.rtcActive()));
+    } finally {
+      const replaced = this.pendingPictureRelease;
+      this.pendingPictureRelease = [];
+      for (const picture of replaced) picture.release().catch(() => {});
+    }
   }
 
   private point(event: GestureEvent): WorkspacePoint | undefined {
@@ -2941,24 +3156,95 @@ export struct WorkspaceScreenView {
   }
 
   private refreshLaptopPosture(): void {
-    const tabletop = this.screenFold.isTabletop(this.viewportWidth, this.viewportHeight);
+    const posture = this.screenFold.isTabletop(this.viewportWidth, this.viewportHeight);
+    if (!posture) this.laptopDeckDismissed = false;
+    const tabletop = posture && !this.laptopDeckDismissed;
     if (tabletop === this.laptopTabletop) return;
     this.laptopTabletop = tabletop;
     this.centerScaleIfReady();
   }
 
-  private updateLaptopZoomGesture(offsetY: number): void {
-    const deltaY = offsetY - this.laptopZoomLastY;
-    this.laptopZoomLastY = offsetY;
-    if (!this.ready || this.locked || this.unlockAtComputer || this.frozen || deltaY === 0) return;
+  private leaveLaptopDeck(): void {
+    this.laptopDeckDismissed = true;
+    this.laptopTabletop = false;
+    this.centerScaleIfReady();
+  }
 
-    // PageTouchSurface reports the inverse of finger movement in display
-    // points. The deck's `picture / display` scale then converts it back to
-    // the pad's movement, so a finger up by 160 vp is exp(1) of zoom.
-    const factor = Math.exp(-deltaY / 160);
-    if (Number.isFinite(factor) && factor > 0) {
+  private deckZoomBy(fingerDeltaY: number): void {
+    if (!this.ready || this.locked || this.unlockAtComputer || this.frozen || fingerDeltaY === 0) return;
+    // Match ScreenDeckZoom.scaleBy: the pad's vp travel is converted into
+    // display points at the current picture scale before the e-folding.
+    const image = this.baseImageSize();
+    const k = this.displayWidth > 0 && image.width > 0 ? image.width / this.displayWidth : 1;
+    const finger = -fingerDeltaY * k * Math.max(this.zoom, 1);
+    const factor = Math.exp(finger / 160);
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    const room = this.screenRoomSize();
+    this.zoomAt({ x: this.cursorX * room.width, y: this.cursorY * room.height }, factor);
+  }
+
+  private handleLaptopTrackpad(action: WorkspaceLaptopTrackpadAction): void {
+    if (action.kind === 'up') {
+      this.pointerUp();
+      return;
+    }
+    if (action.kind === 'start') {
+      this.stopScrollMomentum();
+      this.trackpadLastAt = Date.now();
+      this.trackpadSpeed = 0;
+      return;
+    }
+    if (action.kind === 'scrollStart') {
+      this.stopScrollMomentum();
+      this.twoFingerLastAt = Date.now();
+      this.twoFingerVelocityX = 0;
+      this.twoFingerVelocityY = 0;
+      return;
+    }
+    if (action.kind === 'scrollEnd') {
+      this.startScrollMomentum(this.twoFingerVelocityX, this.twoFingerVelocityY, Date.now());
+      return;
+    }
+    if (!this.ready || this.locked || this.unlockAtComputer || this.frozen) return;
+    if (action.kind === 'move') {
+      this.moveTrackpadDelta(action.dx, action.dy);
+    } else if (action.kind === 'click') {
+      Haptics.light();
+      this.sendMousePointer('click');
+    } else if (action.kind === 'right') {
+      Haptics.medium();
+      this.sendMousePointer('right');
+    } else if (action.kind === 'down') {
+      this.draggingPointer = true;
+      this.sendMousePointer('down');
+    } else if (action.kind === 'scroll') {
+      const now = Date.now();
+      const elapsed = Math.max(1, now - this.twoFingerLastAt);
+      this.twoFingerLastAt = now;
+      this.twoFingerVelocityX = action.dx * 1000 / elapsed;
+      this.twoFingerVelocityY = action.dy * 1000 / elapsed;
+      this.sendStageScrollAt(action.dx, action.dy, this.cursorX, this.cursorY);
+    } else if (action.kind === 'pinch') {
       const room = this.screenRoomSize();
-      this.zoomAt({ x: this.cursorX * room.width, y: this.cursorY * room.height }, factor);
+      this.zoomAt({ x: this.cursorX * room.width, y: this.cursorY * room.height }, action.factor);
+    } else if (action.kind === 'zoomScroll') {
+      this.deckZoomBy(action.dy);
+    } else if (action.kind === 'reset') {
+      this.resetLaptopZoom();
+    }
+  }
+
+  private sendLaptopKey(key: string): string {
+    if (!this.ready || this.locked || this.unlockAtComputer) return '';
+    const combo = this.joinKey(key);
+    this.consumeModifiers();
+    this.sendScreenInput('key', { 'key': combo });
+    return combo;
+  }
+
+  private sendLaptopRawKey(key: string): void {
+    if (this.ready && !this.locked && !this.unlockAtComputer) {
+      this.sendScreenInput('key', { 'key': key });
     }
   }
 
@@ -3051,7 +3337,7 @@ export struct WorkspaceScreenView {
           'Microphone access is off. Allow it in Settings to dictate.');
         return;
       }
-      session.start(this.zh ? 'zh-CN' : 'en-US').then((ok: boolean) => {
+      session.start(this.zh ? 'zh-CN' : 'en-US', context).then((ok: boolean) => {
         if (epoch !== this.dictationEpoch || ok) return;
         this.dictation = undefined;
         this.dictating = false;
@@ -3384,7 +3670,13 @@ export struct WorkspaceScreenView {
     const scrolling = this.twoFinger.current() === 'scrolling';
     this.twoFinger.end();
     this.twoFingerActive = false;
-    if (!scrolling || !this.scrollMomentum.start(this.twoFingerVelocityX, this.twoFingerVelocityY, Date.now())) return;
+    if (scrolling) this.startScrollMomentum(this.twoFingerVelocityX, this.twoFingerVelocityY, Date.now());
+  }
+
+  private startScrollMomentum(vx: number, vy: number, now: number): void {
+    this.stopScrollMomentum();
+    if (!this.ready || this.locked || this.unlockAtComputer || this.frozen ||
+      !this.scrollMomentum.start(vx, vy, now)) return;
     this.scrollMomentumTimer = setInterval(() => {
       const delta = this.scrollMomentum.step(Date.now());
       if (delta === undefined) {
@@ -3460,11 +3752,16 @@ export struct WorkspaceScreenView {
   }
 
   private moveTrackpad(x: number, y: number): void {
-    if (!this.ready || this.locked || this.unlockAtComputer || this.frozen) return;
     const dx = x - this.trackpadX;
     const dy = y - this.trackpadY;
     this.trackpadX = x;
     this.trackpadY = y;
+    this.moveTrackpadDelta(dx, dy);
+  }
+
+  private moveTrackpadDelta(dx: number, dy: number): void {
+    if (!this.ready || this.locked || this.unlockAtComputer || this.frozen) return;
+    if (dx === 0 && dy === 0) return;
     const now = Date.now();
     const elapsed = Math.max(1, now - this.trackpadLastAt);
     this.trackpadLastAt = now;
@@ -3489,6 +3786,9 @@ export struct WorkspaceScreenView {
   }
 
   private screenKeyEvent(event: KeyEvent): boolean {
+    if (event.keySource === KeySource.Keyboard && WorkspaceScreenKeys.isPhysicalKeyboard(event.deviceId)) {
+      return this.hardwareScreenKey(event);
+    }
     if (this.gameMode !== 'controller' || !this.ready || this.locked || this.unlockAtComputer
       || !WorkspaceScreenGamepad.isJoystickSource(Number(event.keySource))) return false;
     const key = WorkspaceScreenGamepad.keyForCode(event.keyCode);
@@ -3503,6 +3803,89 @@ export struct WorkspaceScreenView {
       return true;
     }
     return false;
+  }
+
+  private hardwareScreenKey(event: KeyEvent): boolean {
+    if (!this.ready || this.locked || this.unlockAtComputer) return false;
+    const code = event.keyCode;
+    const id = String(code);
+    const modifier = WorkspaceScreenKeys.modifier(code);
+    if (event.type === KeyType.Up) {
+      if (modifier !== undefined) {
+        this.screenHardwareModifiers.delete(modifier);
+        return true;
+      }
+      if (this.screenHardwareKeys.has(id)) {
+        this.screenHardwareKeys.delete(id);
+        return true;
+      }
+      return false;
+    }
+    if (event.type !== KeyType.Down) return false;
+    if (modifier !== undefined) {
+      this.screenHardwareModifiers.set(modifier, true);
+      return true;
+    }
+
+    const key = WorkspaceScreenKeys.keyName(code);
+    if (key === undefined) return false;
+    const held = this.screenHardwareKeys.get(id);
+    if (held !== undefined) {
+      if (held.length > 0) this.sendScreenInput('key', { 'key': held });
+      return true;
+    }
+
+    const modifiers: string[] = [];
+    if (this.screenHardwareModifiers.get('meta') === true) modifiers.push(this.modifiersForPlatform()[0]);
+    if (this.modifierDown(event, 'ctrl') || this.screenHardwareModifiers.get('ctrl') === true) {
+      modifiers.push('ctrl');
+    }
+    if (this.modifierDown(event, 'alt') || this.screenHardwareModifiers.get('opt') === true) {
+      modifiers.push('opt');
+    }
+    const shifted = this.modifierDown(event, 'shift') || this.screenHardwareModifiers.get('shift') === true ||
+      this.uppercaseKey(event, key);
+    if (shifted) modifiers.push('shift');
+    let combo = modifiers.length > 0 ? `${modifiers.join('+')}+${key}` : key;
+    combo = WorkspaceScreenKeys.substitute(combo);
+
+    if (combo === 'cmd+v' || combo === 'ctrl+v') {
+      this.screenHardwareKeys.set(id, '');
+      this.forwardHardwarePaste(combo, id);
+      return true;
+    }
+
+    const remoteCombo = this.joinKey(combo);
+    this.consumeModifiers();
+    this.screenHardwareKeys.set(id, remoteCombo);
+    this.sendScreenInput('key', { 'key': remoteCombo });
+    return true;
+  }
+
+  private modifierDown(event: KeyEvent, modifier: string): boolean {
+    try {
+      return event.getModifierKeyState?.([modifier]) === true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private uppercaseKey(event: KeyEvent, key: string): boolean {
+    if (key.length !== 1 || event.keyText.length !== 1) return false;
+    return event.keyText === event.keyText.toUpperCase() && event.keyText !== event.keyText.toLowerCase();
+  }
+
+  private async forwardHardwarePaste(combo: string, id: string): Promise<void> {
+    if (await this.pastePhoneClipboard()) return;
+    const remoteCombo = this.joinKey(combo);
+    this.consumeModifiers();
+    if (this.screenHardwareKeys.has(id)) this.screenHardwareKeys.set(id, remoteCombo);
+    this.sendScreenInput('key', { 'key': remoteCombo });
+  }
+
+  private clearScreenHardwareKeys(): void {
+    this.screenHardwareModifiers.clear();
+    this.screenHardwareKeys.clear();
   }
 
   private screenFocusAxisEvent(event: FocusAxisEvent): void {
@@ -3698,6 +4081,21 @@ export struct WorkspaceScreenView {
     return undefined;
   }
 
+  private typeInsertedText(value: string): void {
+    if (value.length === 0 || !this.ready || this.locked || this.unlockAtComputer) return;
+    this.typed = value;
+    this.sendTyped();
+    setTimeout(() => {
+      if (this.typed === value || this.typed.endsWith(value)) this.typed = '';
+    }, 0);
+  }
+
+  private submitTypingInput(): void {
+    if (!this.ready || this.locked || this.unlockAtComputer) return;
+    if (this.typed.length > 0) this.sendTyped();
+    this.sendKey('Enter');
+  }
+
   private sendTyped(): void {
     if (!this.ready || this.locked || this.unlockAtComputer) {
       return;
@@ -3723,15 +4121,124 @@ export struct WorkspaceScreenView {
     }
   }
 
+  private async pastePhoneClipboard(): Promise<boolean> {
+    if (!this.ready || this.connection === undefined) return false;
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) return false;
+    try {
+      const access = abilityAccessCtrl.createAtManager();
+      const permission = await access.requestPermissionsFromUser(context,
+        ['ohos.permission.READ_PASTEBOARD'] as Array<Permissions>);
+      if (permission.authResults.length > 0 && permission.authResults[0] !== 0) return false;
+      const contents = await pasteboard.getSystemPasteboard().getData();
+      const text = contents.getPrimaryText();
+      const sent = text !== undefined && this.sendClipboardToComputer(text);
+      this.refreshClipboardAvailability();
+      return sent;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  private sendClipboardToComputer(text: string): boolean {
+    if (text.length === 0 || !this.ready || this.connection === undefined) return false;
+    return this.connection.send('clipboard', { 'text': text, 'paste': true });
+  }
+
+  private showClipboardNotice(): void {
+    this.clipboardNotice = true;
+    if (this.clipboardNoticeTimer !== -1) clearTimeout(this.clipboardNoticeTimer);
+    this.clipboardNoticeTimer = setTimeout(() => {
+      this.clipboardNoticeTimer = -1;
+      this.clipboardNotice = false;
+    }, 2400);
+  }
+
   private unlock(): void {
     if (this.encrypted && this.locked && !this.unlockAtComputer && !this.unlocking && this.password.length > 0) {
-      const command: Record<string, Object> = {};
-      command['password'] = this.password;
-      this.unlocking = this.connected;
-      this.sendScreenInput('unlock', command);
-      this.lastUnlockAt = Date.now();
+      const password = this.password;
+      this.rememberPending = this.rememberPassword ? password : undefined;
+      this.autoUnlockAttempt = false;
+      if (!this.rememberPassword) this.forgetPassword();
       this.password = '';
-      this.unlockError = this.unlocking ? '' : this.label('Could not send the password.', '无法发送密码。');
+      this.sendUnlock(password);
+    }
+  }
+
+  private sendUnlock(password: string): void {
+    if (!this.connected || password.length === 0) {
+      this.rememberPending = undefined;
+      this.autoUnlockAttempt = false;
+      this.unlockError = this.label('Not connected to the computer.', '未连接到电脑。');
+      return;
+    }
+    this.unlocking = true;
+    this.unlockError = '';
+    this.lastUnlockAt = Date.now();
+    this.sendScreenInput('unlock', { 'password': password });
+  }
+
+  private tryRememberedPassword(): void {
+    if (!this.encrypted || !this.locked || this.unlockAtComputer || this.autoUnlockTried || this.pairingId.length === 0) {
+      return;
+    }
+    this.autoUnlockTried = true;
+    this.rememberPending = undefined;
+    SecretStore.screenUnlockPassword(this.pairingId).then((password: string | undefined) => {
+      if (password === undefined || !this.locked || this.unlockAtComputer || !this.encrypted) return;
+      this.autoUnlockAttempt = true;
+      this.sendUnlock(password);
+    }).catch(() => {});
+  }
+
+  private unlockFailureKey(): string {
+    return this.pairingId.length > 0 ? `screen.unlockFailures.${this.pairingId}` : '';
+  }
+
+  private resetUnlockFailures(): void {
+    const key = this.unlockFailureKey();
+    if (key.length > 0) this.writePreference(key, 0);
+  }
+
+  private forgetPassword(): void {
+    if (this.pairingId.length > 0) {
+      SecretStore.removeScreenUnlockPassword(this.pairingId);
+    }
+    this.resetUnlockFailures();
+  }
+
+  private recordAutoUnlockFailure(): void {
+    const key = this.unlockFailureKey();
+    if (key.length === 0) return;
+    const previous = Number(this.readPreference(key, 0));
+    const failures = (Number.isFinite(previous) ? Math.max(0, Math.trunc(previous)) : 0) + 1;
+    if (failures >= 3) {
+      this.forgetPassword();
+    } else {
+      this.writePreference(key, failures);
+    }
+  }
+
+  private finishUnlock(message: Record<string, Object>): void {
+    this.unlocking = false;
+    const outcome = Wire.str(message, 'outcome') ?? (Wire.bool(message, 'ok') === true ? 'unlocked' : 'error');
+    const pending = this.rememberPending;
+    const wasAutomatic = this.autoUnlockAttempt;
+    this.rememberPending = undefined;
+    this.autoUnlockAttempt = false;
+    if (outcome === 'unlocked' || outcome === 'not_locked') {
+      if (pending !== undefined && this.pairingId.length > 0) {
+        SecretStore.putScreenUnlockPassword(this.pairingId, pending);
+      }
+      this.resetUnlockFailures();
+      this.unlockError = '';
+    } else if (outcome === 'still_locked') {
+      if (wasAutomatic) this.recordAutoUnlockFailure();
+      this.password = '';
+      this.unlockError = this.label("That password didn't unlock the computer.", '密码无法解锁电脑。');
+    } else {
+      this.password = '';
+      this.unlockError = Wire.str(message, 'error') ?? this.label("Couldn't unlock the computer.", '无法解锁电脑。');
     }
   }
 

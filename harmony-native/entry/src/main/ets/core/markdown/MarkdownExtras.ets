@@ -184,6 +184,8 @@ export class Footnotes {
  */
 export class TeXProse {
   private static readonly TEX_CHARS: string = '\\^_{}=+<>|&$';
+  private static readonly LETTER: RegExp = new RegExp('^\\p{L}$', 'u');
+  private static readonly PUNCT: RegExp = new RegExp('^\\p{P}$', 'u');
 
   static isProse(text: string): boolean {
     for (let i = 0; i < text.length; i++) {
@@ -247,45 +249,48 @@ export class TeXProse {
   }
 
   private static isSpacelessLetter(cp: number): boolean {
-    // Han, Hiragana, Katakana, Hangul (the common blocks).
-    return (cp >= 0x4e00 && cp <= 0x9fff)
+    // Match the phone parsers' Han/kana/Hangul script ranges, including the
+    // supplementary Han planes and half-width kana. Check the Unicode
+    // category too so symbols inside a script block do not count as letters.
+    return TeXProse.isUnicodeLetter(cp) && ((cp >= 0x4e00 && cp <= 0x9fff)
       || (cp >= 0x3400 && cp <= 0x4dbf)
       || (cp >= 0xf900 && cp <= 0xfaff)
       || (cp >= 0x3040 && cp <= 0x309f)
       || (cp >= 0x30a0 && cp <= 0x30ff)
       || (cp >= 0x31f0 && cp <= 0x31ff)
+      || (cp >= 0xff66 && cp <= 0xff9f)
+      || (cp >= 0x20000 && cp <= 0x323af)
       || (cp >= 0xac00 && cp <= 0xd7af)
       || (cp >= 0x1100 && cp <= 0x11ff)
-      || (cp >= 0x3130 && cp <= 0x318f);
+      || (cp >= 0x3130 && cp <= 0x318f));
   }
 
   private static isLetter(cp: number): boolean {
-    if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a)) {
-      return true;
-    }
-    if ((cp >= 0x00c0 && cp <= 0x02af) || (cp >= 0x0370 && cp <= 0x03ff) || (cp >= 0x0400 && cp <= 0x04ff)) {
-      return true;
-    }
-    return TeXProse.isSpacelessLetter(cp);
+    return TeXProse.isUnicodeLetter(cp);
   }
 
   private static isPunct(cp: number): boolean {
-    if ((cp >= 0x21 && cp <= 0x2f) || (cp >= 0x3a && cp <= 0x40) || (cp >= 0x5b && cp <= 0x60)
-      || (cp >= 0x7b && cp <= 0x7e)) {
-      return true;
-    }
-    return (cp >= 0x2000 && cp <= 0x206f) || (cp >= 0x3001 && cp <= 0x303f) || (cp >= 0xff01 && cp <= 0xff0f)
-      || (cp >= 0xff1a && cp <= 0xff20);
+    return TeXProse.PUNCT.test(String.fromCodePoint(cp));
+  }
+
+  private static isUnicodeLetter(cp: number): boolean {
+    return TeXProse.LETTER.test(String.fromCodePoint(cp));
   }
 
   private static trimPunct(text: string): string {
     let start = 0;
     let end = text.length;
-    while (start < end && TeXProse.isPunct(text.charCodeAt(start))) {
-      start += 1;
+    while (start < end) {
+      const cp = text.codePointAt(start) ?? 0;
+      if (!TeXProse.isPunct(cp)) break;
+      start += cp > 0xffff ? 2 : 1;
     }
-    while (end > start && TeXProse.isPunct(text.charCodeAt(end - 1))) {
-      end -= 1;
+    while (end > start) {
+      const last = text.charCodeAt(end - 1);
+      const previous = last >= 0xdc00 && last <= 0xdfff && end - 2 >= start ? end - 2 : end - 1;
+      const cp = text.codePointAt(previous) ?? 0;
+      if (!TeXProse.isPunct(cp)) break;
+      end = previous;
     }
     return text.substring(start, end);
   }

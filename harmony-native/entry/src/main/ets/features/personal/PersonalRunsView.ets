@@ -13,6 +13,7 @@ import {
   RunLookup
 } from '../../core/personal/PersonalModels';
 import { Palette, StatusColors, Tokens } from '../../design/Tokens';
+import { IconButton } from '../../design/Controls';
 
 /** One row of the running-tasks list: a background run or a herdr chat. */
 class PersonalTaskRow {
@@ -26,6 +27,26 @@ class PersonalTaskRow {
   paneId: string = '';
   startedAt: string = '';
   active: boolean = false;
+}
+
+/** Rows shown by the running-tasks list, built as they approach the viewport. */
+class PersonalTaskRows implements IDataSource {
+  private rows: PersonalTaskRow[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number { return this.rows.length; }
+  getData(index: number): PersonalTaskRow { return this.rows[index]; }
+  registerDataChangeListener(listener: DataChangeListener): void { this.listeners.push(listener); }
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners = this.listeners.filter((row: DataChangeListener) => row !== listener);
+  }
+
+  replace(rows: PersonalTaskRow[]): void {
+    this.rows = rows;
+    for (const listener of this.listeners) {
+      listener.onDatasetChange([{ type: DataOperationType.RELOAD }]);
+    }
+  }
 }
 
 /**
@@ -61,6 +82,8 @@ export struct PersonalRunsView {
   private rulesWrite: number = 0;
   private zh: boolean = false;
   private visible: boolean = false;
+  private readonly activeTaskRows: PersonalTaskRows = new PersonalTaskRows();
+  private readonly recentTaskRows: PersonalTaskRows = new PersonalTaskRows();
 
   aboutToAppear(): void {
     this.visible = true;
@@ -76,18 +99,22 @@ export struct PersonalRunsView {
   build() {
     Column() {
       Row({ space: Tokens.spaceSm }) {
-        Button('‹')
-          .fontSize(22).width(36).height(36).borderRadius(18)
-          .fontColor(this.fg()).backgroundColor(Color.Transparent)
-          .onClick(() => { this.back(); })
+        IconButton({
+          icon: $r('sys.symbol.chevron_backward'), iconSize: 20, diameter: 36,
+          immersive: true,
+          dark: this.dark, label: 'Back', onTap: () => { this.back(); }
+        })
         Text(this.openRun !== undefined ? (this.zh ? '运行详情' : 'Run')
           : (this.showRules ? (this.zh ? '规则' : 'Rules') : (this.zh ? '运行任务' : 'Running Tasks')))
           .fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.fg())
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.openRun === undefined && !this.showRules) {
-          Button(this.zh ? '刷新' : 'Refresh')
-            .fontSize(Tokens.textCaption).height(32).fontColor(this.secondary()).backgroundColor(Color.Transparent)
-            .enabled(!this.loading).onClick(() => { this.load(); })
+          IconButton({
+            icon: $r('sys.symbol.arrow_clockwise'), iconSize: 18, diameter: 36,
+            immersive: true,
+            tint: this.secondary(), dark: this.dark, label: this.zh ? '刷新' : 'Refresh',
+            interactive: !this.loading, onTap: () => { this.load(); }
+          })
         }
       }
       .width('100%')
@@ -108,21 +135,27 @@ export struct PersonalRunsView {
 
   @Builder
   private tasksPage() {
-    Scroll() {
-      Column({ space: Tokens.spaceMd }) {
-        if (this.error.length > 0) {
+    List() {
+      if (this.error.length > 0) {
+        ListItem() {
           Text(this.error).fontSize(Tokens.textCaption)
             .fontColor(this.dark ? Palette.destructiveDark : Palette.destructive)
-        }
-        if (this.notice.length > 0) {
+        }.padding({ top: Tokens.spaceSm, bottom: Tokens.spaceXs })
+      }
+      if (this.notice.length > 0) {
+        ListItem() {
           Text(this.notice).fontSize(Tokens.textCaption).fontColor(this.secondary())
-        }
-        // Approvals first, as both clients put what waits on the user on top.
-        ForEach(this.approvals, (approval: PersonalApproval) => {
-          this.approvalCard(approval)
-        }, (approval: PersonalApproval) => approval.id)
+        }.padding({ top: Tokens.spaceSm, bottom: Tokens.spaceXs })
+      }
 
-        // Today's spend, running count and the way into the rules.
+      // Approvals first, as both clients put what waits on the user on top.
+      ForEach(this.approvals, (approval: PersonalApproval) => {
+        ListItem() { this.approvalCard(approval) }
+          .padding({ top: Tokens.spaceXs, bottom: Tokens.spaceXs })
+      }, (approval: PersonalApproval) => approval.id)
+
+      // Today's spend, running count and the way into the rules.
+      ListItem() {
         Row({ space: Tokens.spaceSm }) {
           Column({ space: 3 }) {
             Text(this.spendLine()).fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
@@ -137,10 +170,14 @@ export struct PersonalRunsView {
             })
         }
         .width('100%').padding(Tokens.spaceMd).backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
+      }.padding({ top: Tokens.spaceXs, bottom: Tokens.spaceXs })
 
-        if (!this.loaded) {
+      if (!this.loaded) {
+        ListItem() {
           LoadingProgress().width(26).height(26).margin({ top: Tokens.spaceLg })
-        } else if (this.runs.length === 0 && this.herdrChats.length === 0) {
+        }.padding({ top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+      } else if (this.runs.length === 0 && this.herdrChats.length === 0) {
+        ListItem() {
           Column({ space: 6 }) {
             Text(this.zh ? '没有正在运行的任务' : 'Nothing running')
               .fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.fg())
@@ -148,19 +185,20 @@ export struct PersonalRunsView {
               : 'Routines, work you hand to Alma and its herdr chats show here while they run.')
               .fontSize(Tokens.textCaption).fontColor(this.secondary()).textAlign(TextAlign.Center)
           }.width('100%').padding(Tokens.spaceLg)
-        } else {
-          this.taskSection(this.zh ? '进行中' : 'In progress', this.activeTasks())
-          this.taskSection(this.zh ? '最近' : 'Recent', this.recentTasks().slice(0, 30))
-        }
+        }.padding({ top: Tokens.spaceXs, bottom: Tokens.spaceXs })
+      } else {
+        this.taskSection(this.zh ? '进行中' : 'In progress', this.activeTaskRows)
+        this.taskSection(this.zh ? '最近' : 'Recent', this.recentTaskRows)
+      }
 
+      ListItem() {
         Button(this.zh ? '完成' : 'Done')
           .height(40).fontSize(Tokens.textCaption).fontColor(this.secondary()).backgroundColor(Color.Transparent)
           .onClick(() => { this.onClose?.(); })
-      }
-      .width('100%').alignItems(HorizontalAlign.Start)
-      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceLg })
+      }.padding({ top: Tokens.spaceSm, bottom: Tokens.spaceLg })
     }
     .width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+    .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceLg })
   }
 
   @Builder
@@ -189,33 +227,39 @@ export struct PersonalRunsView {
   }
 
   @Builder
-  private taskSection(title: string, tasks: PersonalTaskRow[]) {
-    if (tasks.length > 0) {
-      Column({ space: Tokens.spaceSm }) {
-        Text(title).fontSize(Tokens.textCaption).fontColor(this.secondary())
-        Column({ space: Tokens.spaceXs }) {
-          ForEach(tasks, (task: PersonalTaskRow) => {
-            Row({ space: Tokens.spaceSm }) {
-              Text(this.statusDot(task.status)).fontSize(Tokens.textBody).width(18)
-                .fontColor(this.statusTint(task.status)).textAlign(TextAlign.Center)
-              Column({ space: 2 }) {
-                Row({ space: 8 }) {
-                  Text(task.title).fontSize(Tokens.textBody).fontWeight(FontWeight.Medium)
-                    .fontColor(this.fg()).layoutWeight(1).maxLines(2)
-                  Text(task.statusLabel).fontSize(Tokens.textCaption).fontColor(this.statusTint(task.status))
-                }.width('100%')
-                Text(task.detail).fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(2)
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-              Text('›').fontSize(20).fontColor(this.secondary())
-            }
-            .width('100%').padding({ top: Tokens.spaceSm, bottom: Tokens.spaceSm })
-            .onClick(() => { this.openTask(task); })
-          }, (task: PersonalTaskRow) => task.key)
-        }
-        .width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceSm })
-        .backgroundColor(this.card()).borderRadius(Tokens.radiusCard)
-      }.width('100%')
+  private taskSection(title: string, tasks: PersonalTaskRows) {
+    if (tasks.totalCount() > 0) {
+      ListItemGroup({ header: this.taskSectionHeader(title), style: ListItemGroupStyle.CARD }) {
+        LazyForEach(tasks, (task: PersonalTaskRow) => {
+          ListItem() { this.taskRow(task) }
+        }, (task: PersonalTaskRow) => task.key)
+      }
     }
+  }
+
+  @Builder
+  private taskSectionHeader(title: string) {
+    Text(title).fontSize(Tokens.textCaption).fontColor(this.secondary())
+      .width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: Tokens.spaceXs })
+  }
+
+  @Builder
+  private taskRow(task: PersonalTaskRow) {
+    Row({ space: Tokens.spaceSm }) {
+      Text(this.statusDot(task.status)).fontSize(Tokens.textBody).width(18)
+        .fontColor(this.statusTint(task.status)).textAlign(TextAlign.Center)
+      Column({ space: 2 }) {
+        Row({ space: 8 }) {
+          Text(task.title).fontSize(Tokens.textBody).fontWeight(FontWeight.Medium)
+            .fontColor(this.fg()).layoutWeight(1).maxLines(2)
+          Text(task.statusLabel).fontSize(Tokens.textCaption).fontColor(this.statusTint(task.status))
+        }.width('100%')
+        Text(task.detail).fontSize(Tokens.textCaption).fontColor(this.secondary()).maxLines(2)
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Text('›').fontSize(20).fontColor(this.secondary())
+    }
+    .width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceSm, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+    .onClick(() => { this.openTask(task); })
   }
 
   @Builder
@@ -453,14 +497,6 @@ export struct PersonalRunsView {
       : date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
 
-  private activeTasks(): PersonalTaskRow[] {
-    return this.allTasks().filter((task: PersonalTaskRow) => task.active);
-  }
-
-  private recentTasks(): PersonalTaskRow[] {
-    return this.allTasks().filter((task: PersonalTaskRow) => !task.active);
-  }
-
   /** Runs and followed herdr chats, newest first, as iOS `tasks(live:)` merges them. */
   private allTasks(): PersonalTaskRow[] {
     const now = Date.now();
@@ -503,7 +539,19 @@ export struct PersonalRunsView {
       const tb = new Date(b.startedAt).getTime();
       return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
     });
+    const keyCounts = new Map<string, number>();
+    for (const row of rows) {
+      const count = (keyCounts.get(row.key) ?? 0) + 1;
+      keyCounts.set(row.key, count);
+      if (count > 1) row.key = `${row.key}#${count}`;
+    }
     return rows;
+  }
+
+  private refreshTaskRows(): void {
+    const tasks = this.allTasks();
+    this.activeTaskRows.replace(tasks.filter((task: PersonalTaskRow) => task.active));
+    this.recentTaskRows.replace(tasks.filter((task: PersonalTaskRow) => !task.active).slice(0, 30));
   }
 
   private load(): void {
@@ -521,6 +569,7 @@ export struct PersonalRunsView {
       this.runs = activity.runs;
       this.approvals = activity.approvals;
       this.herdrChats = activity.herdrChats;
+      this.refreshTaskRows();
       this.loaded = true;
       this.loading = false;
     }).catch((e: Error) => {

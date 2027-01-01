@@ -13,7 +13,7 @@ import {
 import { TerminalEmulator, TerminalRenderRow, TerminalRenderRun } from '../../core/workspace/TerminalEmulator';
 import { TerminalKey, TerminalKeys, TerminalKeyInfo } from '../../core/workspace/TerminalKeys';
 import { Palette, Tokens } from '../../design/Tokens';
-import { TerminalScheme, TerminalSchemeStore } from '../../design/TerminalPrefs';
+import { TerminalFont, TerminalScheme, TerminalSchemeStore, TerminalTextSize } from '../../design/TerminalPrefs';
 import { SettingsStore } from '../settings/SettingsStore';
 import { systemDark } from '../settings/SettingsTheme';
 
@@ -39,8 +39,6 @@ import { systemDark } from '../settings/SettingsTheme';
  *    control chord (Discord: ylorn).
  *
  * What HarmonyOS cannot give the other two clients:
- *  - no bundled Nerd Fonts or monospace face (`resources/rawfile` is empty), so
- *    the grid draws in the system `monospace` at Settings → Terminal's size;
  *  - no Ctrl on a software keyboard, so the ⌃ key on the bar stands in for it
  *    (`TerminalKeys.control`), with the same xterm control table.
  */
@@ -68,6 +66,10 @@ export struct WorkspaceTerminalView {
   @State private line: string = '';
   @State private ctrlArmed: boolean = false;
   @State private fitting: boolean = true;
+  @State private fontSize: number = SettingsStore.terminalSize();
+  @State private terminalFont: string = SettingsStore.terminalFontKey();
+  @State private nerdFontReady: boolean = false;
+  @State private swipeWheel: boolean = false;
   /** The last line-input character that still needs sending to the shell —
    *  see `onLineInserted`. */
   private chordTarget: string = '';
@@ -87,6 +89,10 @@ export struct WorkspaceTerminalView {
   private cellWidth: number = 8;
   private cellHeight: number = 16;
   private cellMeasuredAt: number = -1;
+  private cellMeasuredFont: string = '';
+  private pinchBase: number = 0;
+  private wheelCarry: number = 0;
+  private wheelLastOffset: number = 0;
   /** The picture's last measured bounds, so a new session or a reconnect re-fits
    *  without waiting for `onAreaChange` (which does not fire when the layout
    *  did not change). */
@@ -97,12 +103,33 @@ export struct WorkspaceTerminalView {
 
   aboutToAppear(): void {
     this.client = this.transport !== undefined ? new TerminalClient(this.transport) : undefined;
+    this.fontSize = SettingsStore.terminalSize();
+    this.terminalFont = SettingsStore.terminalFontKey();
+    this.nerdFontReady = this.registerFont(this.terminalFont);
     this.unsubscribeSettings = SettingsStore.onChange(() => {
-      // A new terminal text size re-measures the cell and re-reports the fit.
+      this.fontSize = SettingsStore.terminalSize();
+      this.terminalFont = SettingsStore.terminalFontKey();
+      this.nerdFontReady = this.registerFont(this.terminalFont);
+      // A new face or text size re-measures the cell and re-reports the fit.
       this.cellMeasuredAt = -1;
       this.reflow();
+      this.fitScreen(this.lastWidth, this.lastHeight);
     });
     this.loadSessions();
+  }
+
+  private registerFont(raw: string): boolean {
+    try {
+      this.getUIContext().getFont().registerFont({
+        familyName: TerminalFont.family(raw),
+        familySrc: $rawfile(TerminalFont.rawFile(raw))
+      });
+      return true;
+    } catch (e) {
+      // Keep the emulator usable with the system monospace if font registration
+      // is unavailable on a previewer or an older system image.
+      return false;
+    }
   }
 
   aboutToDisappear(): void {
@@ -335,9 +362,11 @@ export struct WorkspaceTerminalView {
     const emulator = this.emulator;
     if (emulator === undefined) {
       this.rows = [];
+      this.swipeWheel = false;
       return;
     }
-    this.rows = emulator.render(this.scheme(), true);
+    this.rows = emulator.render(this.scheme(), true, this.nerdFontReady);
+    this.swipeWheel = emulator.swipeIsWheel();
     this.pinToEnd();
   }
 
@@ -360,16 +389,18 @@ export struct WorkspaceTerminalView {
   /** Measures one `monospace` cell at the current terminal text size, once per
    *  size, and reports the grid the view fits to the host. */
   private measureCell(): void {
-    const size = SettingsStore.terminalSize();
-    if (this.cellMeasuredAt === size) {
+    const size = this.fontSize;
+    const family = TerminalFont.family(this.terminalFont);
+    if (this.cellMeasuredAt === size && this.cellMeasuredFont === family) {
       return;
     }
     this.cellMeasuredAt = size;
+    this.cellMeasuredFont = family;
     try {
       // measureText answers px; the fit is in vp, so convert. The line height
-      // is the size plus `monospace`'s own leading, as the grid sets it.
+      // is the size plus the selected monospace face's own leading.
       const px = this.getUIContext().getMeasureUtils()
-        .measureText({ textContent: 'W', fontSize: size, fontFamily: 'monospace' });
+        .measureText({ textContent: 'W', fontSize: size, fontFamily: family });
       const cellW = this.getUIContext().px2vp(px);
       this.cellWidth = Math.max(1, cellW);
     } catch (e) {
@@ -408,6 +439,63 @@ export struct WorkspaceTerminalView {
   private reflow(): void {
     this.fitting = true;
     this.refreshRows();
+  }
+
+  private beginPinch(): void {
+    this.pinchBase = this.fontSize;
+  }
+
+  private updatePinch(event: GestureEvent): void {
+    if (this.pinchBase <= 0 || !Number.isFinite(event.scale)) {
+      return;
+    }
+    this.fontSize = TerminalTextSize.pinched(this.pinchBase, event.scale);
+    this.cellMeasuredAt = -1;
+    this.measureCell();
+    this.fitScreen(this.lastWidth, this.lastHeight);
+  }
+
+  private endPinch(commit: boolean): void {
+    const base = this.pinchBase;
+    this.pinchBase = 0;
+    if (!commit) {
+      this.fontSize = SettingsStore.terminalSize();
+    } else if (base > 0 && this.fontSize !== base) {
+      const context = this.getUIContext().getHostContext() as common.Context | undefined;
+      if (context !== undefined) {
+        SettingsStore.setTerminalSize(context, this.fontSize);
+      }
+      Haptics.selection();
+    }
+    this.cellMeasuredAt = -1;
+    this.fitScreen(this.lastWidth, this.lastHeight);
+  }
+
+  private wheelPan(event: GestureEvent): void {
+    if (!this.swipeWheel) {
+      return;
+    }
+    const delta = event.offsetY - this.wheelLastOffset;
+    this.wheelLastOffset = event.offsetY;
+    this.wheelCarry += delta;
+    const info = event.fingerList.length > 0 ? event.fingerList[0] : undefined;
+    const x = info !== undefined ? info.localX : this.lastWidth / 2;
+    const y = info !== undefined ? info.localY : this.lastHeight / 2;
+    while (Math.abs(this.wheelCarry) >= this.cellHeight) {
+      const up = this.wheelCarry > 0;
+      this.wheelCarry += up ? -this.cellHeight : this.cellHeight;
+      this.sendWheel(up, x, y);
+    }
+  }
+
+  private sendWheel(up: boolean, x: number, y: number): void {
+    const emulator = this.emulator;
+    if (emulator === undefined) {
+      return;
+    }
+    const column = Math.floor((x - TerminalMetrics.PADDING) / Math.max(1, this.cellWidth));
+    const row = Math.floor((y - TerminalMetrics.PADDING) / Math.max(1, this.cellHeight));
+    this.send(emulator.wheelInput(up, column, row));
   }
 
   // MARK: - Typing
@@ -606,12 +694,14 @@ export struct WorkspaceTerminalView {
                 .fontStyle(run.italic ? FontStyle.Italic : FontStyle.Normal)
             }, (run: TerminalRenderRun, index: number) => `${index}:${run.cursor}:${run.fg}:${run.bg}:${run.text}`)
           }
-          .fontSize(SettingsStore.terminalSize())
-          .fontFamily('monospace')
+          .fontSize(this.fontSize)
+          .fontFamily(TerminalFont.family(this.terminalFont))
           .width('100%')
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Clip })
-          .lineHeight(SettingsStore.terminalSize() * TerminalMetrics.LINE_RATIO)
+          .lineHeight(this.fontSize * TerminalMetrics.LINE_RATIO)
+          .copyOption(CopyOptions.InApp)
+          .textSelectable(TextSelectableMode.SELECTABLE_FOCUSABLE)
         }, (row: TerminalRenderRow, index: number) => `${index}:${row.key()}`)
       }
       .alignItems(HorizontalAlign.Start)
@@ -620,6 +710,7 @@ export struct WorkspaceTerminalView {
     }
     .width('100%')
     .layoutWeight(1)
+    .scrollable(this.swipeWheel ? ScrollDirection.None : ScrollDirection.Vertical)
     .scrollBar(BarState.Auto)
     .edgeEffect(EdgeEffect.None)
     .backgroundColor(this.scheme().backgroundHex())
@@ -640,6 +731,22 @@ export struct WorkspaceTerminalView {
     .onReachEnd(() => {
       this.fitting = true;
     })
+    .parallelGesture(GestureGroup(GestureMode.Exclusive,
+      PinchGesture({ fingers: 2 })
+        .onActionStart(() => { this.beginPinch(); })
+        .onActionUpdate((event: GestureEvent) => { this.updatePinch(event); })
+        .onActionEnd(() => { this.endPinch(true); })
+        .onActionCancel(() => { this.endPinch(false); }),
+      PanGesture({ fingers: 1 })
+        .tag('terminal-wheel')
+        .onActionStart((event: GestureEvent) => {
+          this.wheelCarry = 0;
+          this.wheelLastOffset = event.offsetY;
+        })
+        .onActionUpdate((event: GestureEvent) => { this.wheelPan(event); })
+        .onActionEnd(() => { this.wheelCarry = 0; this.wheelLastOffset = 0; })
+        .onActionCancel(() => { this.wheelCarry = 0; this.wheelLastOffset = 0; })
+    ))
   }
 
   @Builder
@@ -694,11 +801,10 @@ export struct WorkspaceTerminalView {
           .fontColor(this.fg())
           .placeholderColor(this.secondary())
           .fontSize(Tokens.textBody)
-          .fontFamily('monospace')
+          .fontFamily(TerminalFont.family(this.terminalFont))
           .caretColor(this.dark() ? Palette.primaryDark : Palette.primary)
           .type(InputType.Normal)
           .enterKeyType(EnterKeyType.Send)
-          .autoCapitalizationMode(AutoCapitalizationMode.NONE)
           .onChange((value: string) => {
             this.line = value;
           })

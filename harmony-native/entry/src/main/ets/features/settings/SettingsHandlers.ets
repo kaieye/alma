@@ -5,7 +5,7 @@ import {
   PluginCommandInfo,
   PromptInfo
 } from '../../core/settings/AppSettings';
-import { ProviderConfig, ProviderModelRow, SkillInfo, ProviderTestResult, UpdateCheckResult, TrashedThread } from '../../core/networking/AlmaApi';
+import { ApiRawResponse, ProviderConfig, ProviderModelRow, SkillInfo, ProviderTestResult, UpdateCheckResult, TrashedThread } from '../../core/networking/AlmaApi';
 import { Pairing } from '../pairing/Pairing';
 
 /**
@@ -64,4 +64,8 @@ export class SettingsHandlers {
   checkDesktopUpdate: (() => Promise<UpdateCheckResult>) | undefined = undefined;
   downloadDesktopUpdate: (() => Promise<boolean>) | undefined = undefined;
   installDesktopUpdate: (() => Promise<string>) | undefined = undefined;
+
+  // --- optional reporting and shared pages ------------------------------
+  /** A paired-host HTTP request that preserves 400/404 for old hosts. */
+  requestApi: ((method: string, path: string, jsonBody: string | undefined) => Promise<ApiRawResponse>) | undefined = undefined;
 }

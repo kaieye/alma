@@ -1,8 +1,10 @@
+import workspacePageOriginTest from './workspace/WorkspacePageOriginTest';
 import pairingLinkTest from './pairing/PairingLinkTest';
 import relayCryptoTest from './relay/RelayCryptoTest';
 import threadLedgerTest from './ledger/ThreadLedgerTest';
 import messageReplyTest from './chat/MessageReplyTest';
 import sendOutboxTest from './chat/SendOutboxTest';
+import voiceNoteTest from './chat/VoiceNoteTest';
 import chatTextStreamTest from './chat/ChatTextStreamTest';
 import markdownSplitterTest from './markdown/MarkdownSplitterTest';
 import inlineMarkdownTest from './markdown/InlineMarkdownTest';
@@ -39,6 +41,19 @@ import personalTest from './personal/PersonalModelsTest';
 import personalParityTest from './personal/PersonalParityTest';
 import leadTest from './lead/LeadTest';
 import legionTest from './legion/LegionTest';
+import shortcutsTest from './platform/ShortcutsTest';
+import scheduledSendTest from './chat/ScheduledSendTest';
+import herdrScheduledSendTest from './herdr/HerdrScheduledSendTest';
+import herdrPrRecapTest from './herdr/HerdrPrRecapTest';
+import agentFindTest from './herdr/AgentFindTest';
+import extendedSettingsTest from './settings/ExtendedSettingsTest';
+import swipeReplyTest from './chat/SwipeReplyTest';
+import herdrUploadTest from './herdr/HerdrUploadTest';
+import agentFileQuoteTest from './herdr/AgentFileQuoteTest';
+import projectOrderTest from './threads/ProjectOrderTest';
+import listPlacesTest from './threads/ListPlacesTest';
+import composerHistoryTest from './chat/ComposerHistoryTest';
+import quickPhrasesTest from './chat/QuickPhrasesTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -59,6 +74,7 @@ export default function testsuite() {
   threadLedgerTest();
   messageReplyTest();
   sendOutboxTest();
+  voiceNoteTest();
   chatTextStreamTest();
   markdownSplitterTest();
   inlineMarkdownTest();
@@ -95,4 +111,18 @@ export default function testsuite() {
   personalParityTest();
   leadTest();
   legionTest();
-}
+  shortcutsTest();
+  scheduledSendTest();
+  herdrScheduledSendTest();
+  herdrPrRecapTest();
+  agentFindTest();
+  extendedSettingsTest();
+  swipeReplyTest();
+  herdrUploadTest();
+  agentFileQuoteTest();
+  projectOrderTest();
+  listPlacesTest();
+  composerHistoryTest();
+  quickPhrasesTest();
+  workspacePageOriginTest();
+ }

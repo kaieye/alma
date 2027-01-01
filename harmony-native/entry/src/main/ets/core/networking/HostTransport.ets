@@ -16,6 +16,9 @@ export interface HostTransport {
 
   ready(): Promise<void>;
 
+  /** Check or restore the active host link when the app returns to foreground. */
+  resumeAfterForeground(awayMs: number): Promise<boolean>;
+
   close(): void;
 
   fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse>;

@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { i18n } from '@kit.LocalizationKit';
+import { window } from '@kit.ArkUI';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { PairingLink } from './PairingLink';
 import { PairingStrings } from './PairingStrings';
@@ -51,8 +52,26 @@ export struct PairingView {
 
   @State private phase: PairingPhase = PairingPhase.Idle;
   @State private pasted: string = '';
+  @State private keyboardHeight: number = 0;
+  private mainWindow: window.Window | undefined = undefined;
+  private keyboardListener: ((height: number) => void) | undefined = undefined;
 
   private readonly zh: boolean = preferChinese();
+
+  aboutToAppear(): void {
+    this.listenForKeyboard();
+  }
+
+  aboutToDisappear(): void {
+    if (this.mainWindow !== undefined && this.keyboardListener !== undefined) {
+      try {
+        this.mainWindow.off('keyboardHeightChange', this.keyboardListener);
+      } catch (_) {
+      }
+    }
+    this.keyboardListener = undefined;
+    this.mainWindow = undefined;
+  }
 
   build() {
     Stack({ alignContent: Alignment.TopEnd }) {
@@ -113,41 +132,63 @@ export struct PairingView {
   private pasteSheet() {
     Column() {
       Blank()
-      Column({ space: 12 }) {
-        Text(PairingStrings.pasteTitle(this.zh))
-          .fontSize(Tokens.textTitle)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(this.fgColor())
-          .width('100%')
+      Column() {
+        Column({ space: 10 }) {
+          Image($r('app.media.app_icon_display'))
+            .width(28)
+            .height(28)
+            .borderRadius(7)
+          Text(PairingStrings.pasteTitle(this.zh))
+            .fontSize(Tokens.textHeadline)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.fgColor())
+            .textAlign(TextAlign.Center)
+          Text(this.zh ? '粘贴电脑上显示的配对链接。' : 'Paste the pairing link shown on your computer.')
+            .fontSize(Tokens.textCaption)
+            .fontColor(this.tertiaryColor())
+            .textAlign(TextAlign.Center)
+            .maxLines(2)
+        }
+        .width('100%')
+        .padding({ top: Tokens.spaceMd })
+
         TextInput({ placeholder: PairingStrings.pastePlaceholder(), text: this.pasted })
           .width('100%')
-          .height(44)
-          .borderRadius(Tokens.radiusCard)
+          .height(46)
+          .margin({ top: Tokens.spaceMd })
+          .padding({ left: 14, right: 14 })
+          .borderRadius(12)
+          .border({ width: 1, color: this.dark() ? Palette.borderDark : Palette.border })
           .backgroundColor(this.inputColor())
           .fontColor(this.fgColor())
           .placeholderColor(this.tertiaryColor())
+          .fontSize(Tokens.textBody)
           .enableAutoFill(false)
           .type(InputType.URL)
           .onChange((value: string) => {
             this.pasted = value;
           })
-        Row() {
-          Blank()
+
+        Row({ space: Tokens.spaceSm }) {
           Button(PairingStrings.cancel(this.zh))
+            .layoutWeight(1)
+            .height(44)
             .fontSize(Tokens.textBody)
-            .fontColor(this.primaryColor())
-            .backgroundColor(Color.Transparent)
+            .fontColor(this.secondaryColor())
+            .backgroundColor(this.softButtonColor())
+            .borderRadius(12)
             .onClick(() => {
               this.phase = PairingPhase.Idle;
               this.pasted = '';
             })
           Button(PairingStrings.connect(this.zh))
+            .layoutWeight(1)
+            .height(44)
             .fontSize(Tokens.textBody)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.primaryFgColor())
             .backgroundColor(this.primaryColor())
-            .borderRadius(10)
-            .margin({ left: Tokens.spaceSm })
+            .borderRadius(12)
             .onClick(() => {
               const candidate = this.pasted;
               this.phase = PairingPhase.Idle;
@@ -156,16 +197,35 @@ export struct PairingView {
             })
         }
         .width('100%')
+        .margin({ top: Tokens.spaceMd })
       }
       .width('100%')
-      .padding(Tokens.spaceLg)
-      .borderRadius({ topLeft: Tokens.radiusCard, topRight: Tokens.radiusCard })
-      .backgroundColor(this.bgColor())
-      // Keep the field above the keyboard instead of under it.
-      .expandSafeArea([SafeAreaType.KEYBOARD], [SafeAreaEdge.BOTTOM])
+      .padding({ top: 20, bottom: 20, left: 20, right: 20 })
+      .borderRadius(22)
+      .backgroundColor(this.dark() ? Palette.popoverDark : Palette.popover)
+      .shadow({ radius: 28, color: this.dark() ? '#66000000' : '#26000000', offsetX: 0, offsetY: 10 })
+      .margin({ left: 20, right: 20, bottom: this.keyboardHeight + 20 })
     }
     .width('100%')
     .height('100%')
+  }
+
+  private listenForKeyboard(): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) return;
+    window.getLastWindow(context).then((main: window.Window) => {
+      this.mainWindow = main;
+      this.keyboardListener = (height: number): void => {
+        this.keyboardHeight = this.getUIContext().px2vp(height);
+      };
+      try {
+        main.on('keyboardHeightChange', this.keyboardListener);
+      } catch (_) {
+        this.keyboardListener = undefined;
+      }
+    }).catch(() => {
+      Logger.warn('could not listen for keyboard height');
+    });
   }
 
   @Builder
@@ -184,7 +244,9 @@ export struct PairingView {
         }
       }
       .width('100%')
-      .height(50)
+      // Android's ProminentButton is measured at 64dp after its bordered
+      // style adds vertical padding to the 50dp content frame.
+      .height(64)
       .borderRadius(14)
       .backgroundColor(this.primaryColor())
       .onClick(() => {
@@ -313,7 +375,11 @@ export struct PairingView {
   }
 
   private inputColor(): string {
-    return this.dark() ? Palette.borderDark : '#f1f1f4';
+    return this.dark() ? Palette.pillDark : Palette.pill;
+  }
+
+  private softButtonColor(): string {
+    return this.dark() ? Palette.pillDark : Palette.pill;
   }
 
   /**

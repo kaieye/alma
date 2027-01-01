@@ -44,14 +44,47 @@ export class HerdrSent {
 
   /** What a finished, successful shell call sent, in order. */
   static sends(tool: HerdrToolCall | undefined): HerdrSentItem[] {
-    if (tool === undefined || !tool.done || tool.isError || tool.name !== 'Bash') {
+    if (tool === undefined || !tool.done || tool.name !== 'Bash') {
       return [];
     }
     const command = Wire.str(tool.input, 'command');
-    if (command === undefined) {
-      return [];
+    const stated = HerdrSent.output(tool.result);
+    if (stated.length === 0) {
+      return tool.isError || command === undefined ? [] : HerdrSent.parse(command);
     }
-    return HerdrSent.parse(command);
+    if (!stated.some((sent: HerdrSentItem) => sent.widget)) return stated;
+    const named = command === undefined ? [] : HerdrSent.parse(command);
+    const askedForWidget = command?.includes('send widget') ?? false;
+    for (const sent of stated) {
+      if (!sent.widget) continue;
+      sent.widget = askedForWidget;
+      const title = named.find((entry: HerdrSentItem) => entry.widget && entry.path === sent.path)?.title;
+      if (title !== undefined) sent.title = title;
+    }
+    return stated;
+  }
+
+  /** Successful `alma send` output is authoritative, even for a script. */
+  private static output(output: string): HerdrSentItem[] {
+    if (!output.includes('their Alma chat')) return [];
+    const fileEnd = ' to the user: it shows in their Alma chat as a file they can open.';
+    const widgetEnd = ' to the user: their Alma chat draws it as a live widget.';
+    const out: HerdrSentItem[] = [];
+    for (const rawLine of output.split(/\r?\n/)) {
+      const line = rawLine.trimEnd();
+      const prefix = '✅ Sent ';
+      if (!line.startsWith(prefix)) continue;
+      const body = line.substring(prefix.length);
+      const widget = body.endsWith(widgetEnd);
+      if (!widget && !body.endsWith(fileEnd)) continue;
+      const path = body.substring(0, body.length - (widget ? widgetEnd.length : fileEnd.length));
+      if (!HerdrSent.isAbsolute(path)) continue;
+      const sent = new HerdrSentItem();
+      sent.path = path.startsWith('/') ? HerdrSent.clean(path) : path;
+      sent.widget = widget;
+      out.push(sent);
+    }
+    return out;
   }
 
   /** What a shell command sends, in order. */
@@ -90,14 +123,8 @@ export class HerdrSent {
           j += 2;
           continue;
         }
-        let path = '';
-        if (a.startsWith('~/')) {
-          path = a;
-        } else if (a.startsWith('/')) {
-          path = HerdrSent.clean(a);
-        } else {
-          break;
-        }
+        if (!HerdrSent.isAbsolute(a)) break;
+        const path = a.startsWith('/') ? HerdrSent.clean(a) : a;
         const sent = new HerdrSentItem();
         sent.path = path;
         sent.widget = widget;
@@ -207,6 +234,24 @@ export class HerdrSent {
       return 'file';
     }
     return base;
+  }
+
+  /** Absolute paths accepted by `alma send` on the computer running the pane. */
+  static isAbsolute(path: string): boolean {
+    if (path.startsWith('/') || path.startsWith('~/')) return true;
+    return /^[A-Za-z]:[\\/]/.test(path);
+  }
+
+  static isImage(path: string): boolean {
+    const dot = HerdrSent.fileName(path).lastIndexOf('.');
+    const ext = dot < 0 ? '' : HerdrSent.fileName(path).substring(dot + 1).toLowerCase();
+    return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic'].includes(ext);
+  }
+
+  static isVideo(path: string): boolean {
+    const dot = HerdrSent.fileName(path).lastIndexOf('.');
+    const ext = dot < 0 ? '' : HerdrSent.fileName(path).substring(dot + 1).toLowerCase();
+    return ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'].includes(ext);
   }
 
   /** The route that serves a file this pane's agent sent:

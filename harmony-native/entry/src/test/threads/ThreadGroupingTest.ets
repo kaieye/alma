@@ -6,9 +6,11 @@ import {
   ThreadGroup,
   NestedThread,
   GtdSection,
-  ThreadLabelRef
+  ThreadLabelRef,
+  ProjectChatFilter
 } from '../../main/ets/core/threads/ThreadGrouping';
 import { ChatListSort } from '../../main/ets/core/threads/ChatSort';
+import { ProjectThreadOrder, ThreadSummary } from '../../main/ets/core/networking/AlmaApi';
 
 /**
  * Project grouping, from the behaviour the desktop sidebar and Android list
@@ -80,6 +82,57 @@ function nestedIds(items: NestedThread[]): string {
 
 export default function threadGroupingTest() {
   describe('ThreadGrouping', () => {
+    it('reorders visible project rows and keeps currently hidden ids', 0, () => {
+      const order = new ProjectThreadOrder();
+      order.put('project', ['a', 'hidden', 'b', 'c']);
+      order.putVisible('project', ['c', 'a', 'b']);
+      expect(order.idsFor('project').join(',')).assertEqual('c,a,b,hidden');
+    });
+
+    it('round-trips per-project filter bits and drops unknown bits', 0, () => {
+      const filters = ProjectChatFilter.decode('{"project-b":7,"project-a":0,"legacy":9,"bad":"4"}');
+      expect(filters.size).assertEqual(2);
+      expect(filters.get('project-b')).assertEqual(7);
+      expect(filters.get('legacy')).assertEqual(ProjectChatFilter.UNRENAMED);
+      expect(ProjectChatFilter.encode(filters)).assertEqual('{"legacy":1,"project-b":7}');
+      expect(ProjectChatFilter.encode(ProjectChatFilter.decode('broken'))).assertEqual('');
+    });
+
+    it('requires every selected project filter and keeps the open chat visible', 0, () => {
+      const renamed = thread('renamed', 'project', false, '2026-01-04');
+      renamed.titleByUser = true;
+      const notWaiting = thread('not-waiting', 'project', false, '2026-01-03');
+      const notUnread = thread('not-unread', 'project', false, '2026-01-02');
+      const working = thread('working', 'project', false, '2026-01-01');
+      working.isGenerating = true;
+      const open = [renamed, notWaiting, notUnread, working];
+      const waiting = new Set<string>(['renamed', 'not-unread', 'working']);
+      const unread = new Set<string>(['renamed', 'not-waiting', 'working']);
+      const all = ProjectChatFilter.UNRENAMED | ProjectChatFilter.WAITING | ProjectChatFilter.UNREAD;
+
+      expect(threadIds(ProjectChatFilter.filtered(open, all, waiting, unread, undefined))).assertEqual('');
+      expect(threadIds(ProjectChatFilter.filtered(open, all, waiting, unread, 'renamed'))).assertEqual('renamed');
+      expect(threadIds(ProjectChatFilter.filtered(open, ProjectChatFilter.UNRENAMED, waiting, unread, undefined)))
+        .assertEqual('not-waiting,not-unread,working');
+      expect(threadIds(ProjectChatFilter.filtered(open, ProjectChatFilter.UNREAD, waiting, unread, undefined)))
+        .assertEqual('renamed,not-waiting');
+    });
+
+    it('parses rename and cross-device read metadata and preserves it in copies', 0, () => {
+      const metadata: Record<string, Object> = {};
+      metadata['titleByUser'] = true;
+      metadata['readAt'] = 1800000000000;
+      const raw: Record<string, Object> = {};
+      raw['id'] = 'thread-1';
+      raw['metadata'] = metadata;
+      const summary = ThreadSummary.from(raw);
+      expect(summary?.titleByUser).assertTrue();
+      expect(summary?.readAt).assertEqual(1800000000000);
+      const copy = summary?.copy();
+      expect(copy?.titleByUser).assertTrue();
+      expect(copy?.readAt).assertEqual(1800000000000);
+    });
+
     it('buckets threads by workspace', 0, () => {
       const workspaces = [workspace('w1', 'Alma', '/code/alma'), workspace('w2', 'Site', '/code/site')];
       const threads = [thread('t1', 'w1', false, '2026-01-02'), thread('t2', 'w2', false, '2026-01-01')];

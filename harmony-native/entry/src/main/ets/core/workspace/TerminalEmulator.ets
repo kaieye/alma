@@ -19,7 +19,7 @@ import { TerminalPaint, TerminalStyle } from '../herdr/TerminalAnsi';
  * version queries) are deliberately never answered: those replies belong to
  * the computer's own xterm, and a second answer typed into the shell is the
  * "|SwiftTerm 1.20.0" garbage on the prompt both clients document. Only the
- * person's keystrokes go up (`TerminalKeys`, the input path).
+ * person's keys and explicit wheel actions go up the input path.
  *
  * `TerminalStyle` (SGR state and palette painting) is shared with the herdr
  * pane screen (`core/herdr/TerminalAnsi.ets`), so both paint one table.
@@ -56,6 +56,10 @@ export class TerminalEmulator {
   private autowrap: boolean = true;
   private cursorVisible: boolean = true;
   private cursorKeysApplication: boolean = false;
+  /** DEC mouse tracking modes enabled by the program in the active buffer. */
+  private mouseTrackingModes: number[] = [];
+  /** SGR coordinates (1006) are the unambiguous mouse wire format. */
+  private sgrMouse: boolean = false;
   /** Scroll region, inclusive and 0-based; the whole screen when unset. */
   private scrollTop: number = 0;
   private scrollBottom: number = 23;
@@ -86,6 +90,8 @@ export class TerminalEmulator {
     this.autowrap = true;
     this.cursorVisible = true;
     this.cursorKeysApplication = false;
+    this.mouseTrackingModes = [];
+    this.sgrMouse = false;
     this.style = new TerminalStyle();
     this.saved = undefined;
     this.savedForAlt = undefined;
@@ -146,6 +152,36 @@ export class TerminalEmulator {
    *  swipe asks the program (arrow keys), not the scrollback. */
   onAlternateScreen(): boolean {
     return this.onAlternate;
+  }
+
+  /** A one-finger swipe belongs to the program on a TUI or mouse-enabled PTY. */
+  swipeIsWheel(): boolean {
+    return this.onAlternate || this.mouseTrackingModes.length > 0;
+  }
+
+  /**
+   * Encodes one wheel step at the touched terminal cell. Mouse-enabled
+   * programs get xterm button 64/65; an alternate-screen program without mouse
+   * tracking gets its application-cursor aware up/down key.
+   */
+  wheelInput(up: boolean, column: number, row: number): string {
+    if (this.mouseTrackingModes.length > 0) {
+      const button = up ? 64 : 65;
+      const x = TerminalEmulator.clamp(Math.floor(column), 0, Math.max(0, this.cols - 1)) + 1;
+      const y = TerminalEmulator.clamp(Math.floor(row), 0, Math.max(0, this.rows - 1)) + 1;
+      if (this.sgrMouse) {
+        return `${TerminalEmulator.ESC}[<${button};${x};${y}M`;
+      }
+      // Legacy X10 mouse reports add 32 to each value. Its coordinate range
+      // ends at 223; phone grids stay well inside it.
+      return `${TerminalEmulator.ESC}[M${String.fromCharCode(button + 32)}${String.fromCharCode(Math.min(223, x) + 32)}${String.fromCharCode(Math.min(223, y) + 32)}`;
+    }
+    if (this.onAlternate) {
+      return this.cursorKeysApplication
+        ? (up ? `${TerminalEmulator.ESC}OA` : `${TerminalEmulator.ESC}OB`)
+        : (up ? `${TerminalEmulator.ESC}[A` : `${TerminalEmulator.ESC}[B`);
+    }
+    return '';
   }
 
   // MARK: - Feeding
@@ -467,12 +503,29 @@ export class TerminalEmulator {
         case 1049:
           this.alternateScreen(on, mode === 1049);
           break;
+        case 9:
+        case 1000:
+        case 1002:
+        case 1003:
+          this.setModeIn(this.mouseTrackingModes, mode, on);
+          break;
+        case 1006:
+          this.sgrMouse = on;
+          break;
         default:
-          // Mouse tracking, bracketed paste, focus events, synchronized
-          // update: the phone's own input path decides those; a program that
-          // asks for the mouse still types and scrolls here.
+          // Bracketed paste, focus events and synchronized update are not
+          // needed by the phone's terminal input path.
           break;
       }
+    }
+  }
+
+  private setModeIn(modes: number[], mode: number, on: boolean): void {
+    const at = modes.indexOf(mode);
+    if (on && at < 0) {
+      modes.push(mode);
+    } else if (!on && at >= 0) {
+      modes.splice(at, 1);
     }
   }
 
@@ -804,19 +857,19 @@ export class TerminalEmulator {
    * `cursor` paints the caret cell as the Mac's terminal does: the cell's text
    * in the page colour on the text colour.
    */
-  render(scheme: TerminalScheme, cursor: boolean): TerminalRenderRow[] {
+  render(scheme: TerminalScheme, cursor: boolean, nerdFont: boolean = false): TerminalRenderRow[] {
     const all: TerminalLineBuffer[] = this.scrollback.concat(this.lines());
     const cursorLine = cursor && this.cursorVisible ? this.scrollback.length + this.cursorY : -1;
     const out: TerminalRenderRow[] = [];
     for (let y = 0; y < all.length; y++) {
       const caret = y === cursorLine ? this.cursorX : -1;
-      const runs = TerminalEmulator.runsOf(all[y], scheme, caret);
+      const runs = TerminalEmulator.runsOf(all[y], scheme, caret, nerdFont);
       out.push(new TerminalRenderRow(runs, y));
     }
     return out;
   }
 
-  private static runsOf(line: TerminalLineBuffer, scheme: TerminalScheme, caret: number): TerminalRenderRun[] {
+  private static runsOf(line: TerminalLineBuffer, scheme: TerminalScheme, caret: number, nerdFont: boolean): TerminalRenderRun[] {
     const runs: TerminalRenderRun[] = [];
     let current: TerminalRenderRun | undefined = undefined;
     for (let x = 0; x < line.cells.length; x++) {
@@ -827,7 +880,7 @@ export class TerminalEmulator {
       const cell = line.cells[x];
       const paint = cell.style.paint(scheme, x === caret);
       const text = cell.text.length > 0
-        ? TerminalEmulator.substitutePrivateUse(cell.text)
+        ? (nerdFont ? cell.text : TerminalEmulator.substitutePrivateUse(cell.text))
         : ' ';
       if (current !== undefined && current.matches(cell.style, paint, x === caret)) {
         current.text += text;

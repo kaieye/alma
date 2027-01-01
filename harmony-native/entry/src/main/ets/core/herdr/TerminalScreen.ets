@@ -31,19 +31,25 @@ class TerminalCells {
   static pastGrapheme(text: string, start: number): number {
     const cp = text.codePointAt(start) ?? 0;
     let end = start + (cp > 0xffff ? 2 : 1);
+    let previous = cp;
     const next = text.codePointAt(end) ?? 0;
     if (next < 0x300) {
       return end;
     }
     if (TerminalCells.regional(cp) && TerminalCells.regional(next)) {
       end += 2;
+      previous = next;
     }
     const pictographic = PICTOGRAPH.test(text.substring(start, end));
     while (end < text.length) {
       const code = text.codePointAt(end) ?? 0;
       const past = end + (code > 0xffff ? 2 : 1);
-      if (code >= 0x300 && EXTENDS_GRAPHEME.test(text.substring(end, past))) {
+      if (TerminalCells.joinsHangul(previous, code)) {
         end = past;
+        previous = code;
+      } else if (code >= 0x300 && EXTENDS_GRAPHEME.test(text.substring(end, past))) {
+        end = past;
+        previous = code;
       } else if (code === 0x200d && pictographic && past < text.length) {
         const joined = text.codePointAt(past) ?? 0;
         const after = past + (joined > 0xffff ? 2 : 1);
@@ -51,6 +57,7 @@ class TerminalCells {
           break;
         }
         end = after;
+        previous = joined;
       } else {
         break;
       }
@@ -61,9 +68,38 @@ class TerminalCells {
   private static regional(cp: number): boolean {
     return cp >= 0x1f1e6 && cp <= 0x1f1ff;
   }
+
+  /** Unicode grapheme rules GB6-GB8 for Hangul L, V, T, LV and LVT. */
+  private static joinsHangul(left: number, right: number): boolean {
+    const leftClass = TerminalCells.hangulClass(left);
+    const rightClass = TerminalCells.hangulClass(right);
+    return (leftClass === 1 && (rightClass === 1 || rightClass === 2 || rightClass === 4 || rightClass === 5))
+      || ((leftClass === 2 || leftClass === 4) && (rightClass === 2 || rightClass === 3))
+      || ((leftClass === 3 || leftClass === 5) && rightClass === 3);
+  }
+
+  private static hangulClass(cp: number): number {
+    if ((cp >= 0x1100 && cp <= 0x115f) || (cp >= 0xa960 && cp <= 0xa97c)) {
+      return 1; // L
+    }
+    if ((cp >= 0x1160 && cp <= 0x11a7) || (cp >= 0xd7b0 && cp <= 0xd7c6)) {
+      return 2; // V
+    }
+    if ((cp >= 0x11a8 && cp <= 0x11ff) || (cp >= 0xd7cb && cp <= 0xd7fb)) {
+      return 3; // T
+    }
+    if (cp >= 0xac00 && cp <= 0xd7a3) {
+      return (cp - 0xac00) % 28 === 0 ? 4 : 5; // LV / LVT
+    }
+    return 0;
+  }
 }
 
 export class TerminalCursor {
+  static readonly MARK_BODY: string = 'alma-cursor';
+  static readonly MARK: string = `${ESC}]${TerminalCursor.MARK_BODY}\u0007`;
+  static readonly BLANK: string = '\u2007';
+
   readonly row: number;
   readonly col: number;
 
@@ -84,6 +120,39 @@ export class TerminalCursor {
 
   static same(left: TerminalCursor | undefined, right: TerminalCursor | undefined): boolean {
     return left?.row === right?.row && left?.col === right?.col;
+  }
+
+  /** Mark the original terminal cell before any phone-width reflow. The OSC
+   *  marker travels with its glyph through TerminalReflow, including for a
+   *  plain-text pane read. */
+  marking(raw: string): string {
+    const lines = raw.split('\n');
+    while (lines.length <= this.row) lines.push('');
+    const line = lines[this.row];
+    let used = 0;
+    for (let at = 0; at < line.length;) {
+      if (line.charAt(at) === ESC) {
+        at = TerminalAnsi.pastEscape(line, at);
+        continue;
+      }
+      if (line.charAt(at) === '\r') {
+        at += 1;
+        continue;
+      }
+      const end = TerminalCells.pastGrapheme(line, at);
+      const glyph = line.substring(at, end);
+      const width = TerminalCells.width(glyph);
+      if (used + width > this.col) {
+        const cell = glyph === ' ' ? TerminalCursor.BLANK : glyph;
+        lines[this.row] = line.substring(0, at) + TerminalCursor.MARK + cell + line.substring(end);
+        return lines.join('\n');
+      }
+      used += width;
+      at = end;
+    }
+    const reset = line.indexOf(`${ESC}[`) >= 0 ? `${ESC}[0m` : '';
+    lines[this.row] = line + reset + ' '.repeat(Math.max(0, this.col - used)) + TerminalCursor.MARK + TerminalCursor.BLANK;
+    return lines.join('\n');
   }
 }
 
@@ -210,11 +279,13 @@ class ScreenGlyph {
   readonly text: string;
   readonly columns: number;
   readonly style: TerminalStyle;
+  readonly cursor: boolean;
 
-  constructor(text: string, style: TerminalStyle) {
+  constructor(text: string, style: TerminalStyle, cursor: boolean = false) {
     this.text = text;
     this.columns = TerminalCells.width(text);
     this.style = style;
+    this.cursor = cursor;
   }
 }
 
@@ -245,16 +316,19 @@ class TerminalLine {
     }
   }
 
-  tab(style: TerminalStyle): void {
+  tab(style: TerminalStyle, cursor: boolean = false): void {
     const stop = this.position + (8 - this.position % 8);
+    if (cursor) {
+      this.put(new ScreenGlyph(' ', style, true));
+    }
     const blank = new ScreenGlyph(' ', style);
     while (this.position < stop) {
       this.put(blank);
     }
   }
 
-  write(text: string, style: TerminalStyle): void {
-    this.put(new ScreenGlyph(text, style));
+  write(text: string, style: TerminalStyle, cursor: boolean = false): void {
+    this.put(new ScreenGlyph(text, style, cursor));
   }
 
   private put(glyph: ScreenGlyph): void {
@@ -278,7 +352,7 @@ class TerminalLine {
     const end = Math.max(this.cells.length, (cursorCol ?? -1) + 1);
     for (let cell = 0; cell < end;) {
       const glyph = this.cells[cell] ?? SPACE;
-      const cursor = cursorCol !== undefined && cursorCol >= cell && cursorCol < cell + glyph.columns;
+      const cursor = glyph.cursor || (cursorCol !== undefined && cursorCol >= cell && cursorCol < cell + glyph.columns);
       if (width > 0 && cols > 0 && width + glyph.columns > cols) {
         out.push(new TerminalRow(runs, width));
         runs = [];
@@ -344,6 +418,7 @@ export class TerminalScreen {
     let style = PLAIN;
     let line = new TerminalLine();
     let row = 0;
+    let cursorNext = false;
     const cursorCol = cursor !== undefined && cursor.row < maxRows && cursor.col < 4096 ? cursor.col : undefined;
     for (let i = 0; i < raw.length;) {
       const ch = raw.charAt(i);
@@ -351,9 +426,12 @@ export class TerminalScreen {
         const end = TerminalAnsi.pastEscape(raw, i);
         if (raw.charAt(i + 1) === '[' && raw.charAt(end - 1) === 'm') {
           style = style.withSGR(raw.substring(i + 2, end - 1));
+        } else if (raw.substring(i, end) === TerminalCursor.MARK) {
+          cursorNext = true;
         }
         i = end;
       } else if (ch === '\n') {
+        cursorNext = false;
         line.wrap(cols, cursor?.row === row ? cursorCol : undefined, out);
         line = new TerminalLine();
         row += 1;
@@ -362,14 +440,16 @@ export class TerminalScreen {
         if (ch === '\r') {
           line.carriageReturn();
         } else if (ch === '\t') {
-          line.tab(style);
+          line.tab(style, cursorNext);
+          cursorNext = false;
         } else if (ch === '\b') {
           line.backspace();
         }
         i += 1;
       } else {
         const end = TerminalCells.pastGrapheme(raw, i);
-        line.write(raw.substring(i, end), style);
+        line.write(raw.substring(i, end), style, cursorNext);
+        cursorNext = false;
         i = end;
       }
     }
@@ -413,5 +493,16 @@ export class TerminalScreen {
       width = Math.max(width, row.columns);
     }
     return width;
+  }
+
+  /** Grapheme clusters used when rewriting terminal input. */
+  static graphemes(text: string): string[] {
+    const out: string[] = [];
+    for (let at = 0; at < text.length;) {
+      const end = TerminalCells.pastGrapheme(text, at);
+      out.push(text.substring(at, end));
+      at = end;
+    }
+    return out;
   }
 }

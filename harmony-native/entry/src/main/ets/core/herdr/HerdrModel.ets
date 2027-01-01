@@ -188,13 +188,18 @@ export class HerdrSnapshotDelta {
  *  in the workspaces' order. Port of Android's `AgentAttention`
  *  (`AgentsHomeView.kt`) cut to what the HarmonyOS list shows. */
 export class AgentAttention {
+  /** The tab whose row a tab is listed under, including swarm workers. */
+  static home(tabID: string, under: Map<string, string>): string {
+    return under.get(tabID) ?? tabID;
+  }
+
   /** A tab's agent panes other than its lead pane, in herdr's order. */
   static furtherPanes(tab: HerdrTab, snapshot: HerdrSnapshot): HerdrPane[] {
     const lead = snapshot.leadPane(tab);
     const leadID = lead !== undefined ? lead.id : '';
     const out: HerdrPane[] = [];
     for (const p of snapshot.panesOf(tab)) {
-      if (p.agent.length > 0 && p.id !== leadID) {
+      if (p.agentPresent && p.id !== leadID) {
         out.push(p);
       }
     }
@@ -246,9 +251,10 @@ export class AgentAttention {
    * does: a plain shell's busy prompt is not one, and an older herdr leaves
    * the tab's own status out. Port of `AgentAttention.isWorking`.
    */
-  static isWorking(tab: HerdrTab, snapshot: HerdrSnapshot): boolean {
+  static isWorking(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<string, string> = new Map<string, string>()): boolean {
     for (const p of snapshot.panes) {
-      if (p.agent.length > 0 && !p.sleeping && p.tabID === tab.id && p.agentStatus === AgentStatus.Working) {
+      if (p.agentPresent && !p.sleeping && AgentAttention.home(p.tabID, under) === tab.id &&
+        p.agentStatus === AgentStatus.Working) {
         return true;
       }
     }
@@ -257,16 +263,17 @@ export class AgentAttention {
 
   /** One row per tab waiting on you, in the order its panes asked; the row
    *  opens the pane that asked first. Port of `AgentAttention.needsYou`. */
-  static needsYou(snapshot: HerdrSnapshot, urgent: HerdrPane[]): NeedsYouRow[] {
+  static needsYou(snapshot: HerdrSnapshot, urgent: HerdrPane[], under: Map<string, string> = new Map<string, string>()): NeedsYouRow[] {
     const seen = new Map<string, boolean>();
     const out: NeedsYouRow[] = [];
     for (const pane of urgent) {
-      if (seen.has(pane.tabID)) {
+      const home = AgentAttention.home(pane.tabID, under);
+      if (seen.has(home)) {
         continue;
       }
-      const tab = snapshot.tab(pane.tabID);
+      const tab = snapshot.tab(home);
       if (tab !== undefined) {
-        seen.set(pane.tabID, true);
+        seen.set(home, true);
         out.push(new NeedsYouRow(tab, pane));
       }
     }
@@ -282,9 +289,29 @@ export class AgentAttention {
    * Evert thing in the snapshot that is a tab (or a bare pane with no tab)
    * appears exactly once across the three lists.
    */
-  static homeOrder(snapshot: HerdrSnapshot, sort: AgentSort, pinned: string[] = []): HomeOrder {
-    const urgent: HerdrPane[] = AgentAttention.waitingOnYou(snapshot);
-    const needsYou = AgentAttention.needsYou(snapshot, urgent);
+  static homeOrder(
+    snapshot: HerdrSnapshot,
+    sort: AgentSort,
+    pinned: string[] = [],
+    later: Map<string, number> = new Map<string, number>(),
+    done: Map<string, number> = new Map<string, number>(),
+    under: Map<string, string> = new Map<string, string>()
+  ): HomeOrder {
+    const away = new Map<string, boolean>();
+    for (const tabID of later.keys()) away.set(tabID, true);
+    for (const tabID of done.keys()) away.set(tabID, true);
+    const doneRoots = new Map<string, boolean>();
+    for (const tabID of done.keys()) {
+      if (under.get(tabID) === undefined) doneRoots.set(tabID, true);
+    }
+    for (const entry of under.entries()) {
+      const child = entry[0];
+      const parent = entry[1];
+      if (doneRoots.has(parent)) away.set(child, true);
+    }
+    const urgent: HerdrPane[] = AgentAttention.waitingOnYou(snapshot)
+      .filter((pane: HerdrPane) => !later.has(pane.tabID));
+    const needsYou = AgentAttention.needsYou(snapshot, urgent, under);
     const underNeeds = new Map<string, boolean>();
     for (const row of needsYou) {
       underNeeds.set(row.tab.id, true);
@@ -292,6 +319,7 @@ export class AgentAttention {
     const isPinned = new Map<string, boolean>();
     const pinnedTabs: HerdrTab[] = [];
     for (const id of pinned) {
+      if (away.has(id)) continue;
       const tab = snapshot.tab(id);
       if (tab !== undefined) {
         isPinned.set(id, true);
@@ -306,17 +334,31 @@ export class AgentAttention {
     for (const ws of workspaces) {
       const tabs = AgentAttention.sortedTabs(snapshot, ws, sort);
       for (const tab of tabs) {
-        if (underNeeds.has(tab.id) || isPinned.has(tab.id)) {
+        if (away.has(tab.id) || under.has(tab.id) || underNeeds.has(tab.id) || isPinned.has(tab.id)) {
           continue;
         }
-        if (AgentAttention.isWorking(tab, snapshot)) {
+        if (AgentAttention.isWorking(tab, snapshot, under)) {
           working.push(tab);
         } else {
           settled.push(tab);
         }
       }
     }
-    return new HomeOrder(needsYou, pinnedTabs, working, settled);
+    const laterTabs: HerdrTab[] = [];
+    for (const entry of later.entries()) {
+      const id = entry[0];
+      const tab = snapshot.tab(id);
+      if (tab !== undefined) laterTabs.push(tab);
+    }
+    laterTabs.sort((a: HerdrTab, b: HerdrTab) => (later.get(a.id) ?? Number.MAX_VALUE) - (later.get(b.id) ?? Number.MAX_VALUE));
+    const doneTabs: HerdrTab[] = [];
+    for (const entry of done.entries()) {
+      const id = entry[0];
+      const tab = snapshot.tab(id);
+      if (tab !== undefined) doneTabs.push(tab);
+    }
+    doneTabs.sort((a: HerdrTab, b: HerdrTab) => (done.get(b.id) ?? 0) - (done.get(a.id) ?? 0));
+    return new HomeOrder(needsYou, pinnedTabs, working, settled, laterTabs, doneTabs);
   }
 
   /** Needs You out of a snapshot: every question and the agents that quit,
@@ -325,7 +367,7 @@ export class AgentAttention {
   static waitingOnYou(snapshot: HerdrSnapshot): HerdrPane[] {
     const out: HerdrPane[] = [];
     for (const pane of snapshot.needsYou()) {
-      if (pane.agent.length > 0 && pane.agentStatus === AgentStatus.Done) {
+      if (pane.agentPresent && pane.agentStatus === AgentStatus.Done) {
         continue;
       }
       out.push(pane);
@@ -335,25 +377,39 @@ export class AgentAttention {
 
   /** Every workspace with its tabs in the chosen sort order, for the home's
    *  "By Workspace" layout. Port of `AgentsHomeView`'s by-workspace list. */
-  static byWorkspace(snapshot: HerdrSnapshot, sort: AgentSort): WorkspaceGroup[] {
+  static byWorkspace(snapshot: HerdrSnapshot, sort: AgentSort, away: string[] = []): WorkspaceGroup[] {
     const out: WorkspaceGroup[] = [];
+    const hidden = new Map<string, boolean>();
+    for (const id of away) hidden.set(id, true);
     for (const ws of AgentAttention.sortedWorkspaces(snapshot, sort)) {
-      out.push(new WorkspaceGroup(ws, AgentAttention.sortedTabs(snapshot, ws, sort)));
+      out.push(new WorkspaceGroup(ws, AgentAttention.sortedTabs(snapshot, ws, sort)
+        .filter((tab: HerdrTab) => !hidden.has(tab.id))));
     }
     return out;
   }
 
   /** Finishes agents not opened since, newest first (not shown by the first
    *  cut, which has no "opened" bookkeeping; kept for the copy on the row). */
-  static doneUnread(snapshot: HerdrSnapshot): HerdrPane[] {
+  static doneUnread(snapshot: HerdrSnapshot, readDone: Set<string> = new Set<string>(), away: string[] = []): HerdrPane[] {
     const out: HerdrPane[] = [];
+    const hidden = new Map<string, boolean>();
+    for (const tabID of away) hidden.set(tabID, true);
     for (const p of snapshot.panes) {
-      if (p.agent.length > 0 && p.agentStatus === AgentStatus.Done) {
+      if (p.agentPresent && p.agentStatus === AgentStatus.Done && !readDone.has(p.id) && !hidden.has(p.tabID)) {
         out.push(p);
       }
     }
     out.sort((a: HerdrPane, b: HerdrPane) => b.lastActive - a.lastActive);
     return out;
+  }
+
+  /** A completed agent pane that has not been opened on this phone. */
+  static unreadDoneForTab(tab: HerdrTab, snapshot: HerdrSnapshot, readDone: Set<string>): HerdrPane | undefined {
+    const panes = AgentAttention.doneUnread(snapshot, readDone);
+    for (const pane of panes) {
+      if (pane.tabID === tab.id) return pane;
+    }
+    return undefined;
   }
 
   private static sortedWorkspaces(snapshot: HerdrSnapshot, sort: AgentSort): HerdrWorkspace[] {
@@ -399,7 +455,7 @@ export class AgentStatusView {
     if (pane.exited()) {
       return 'gone';
     }
-    if (pane.agent.length === 0) {
+    if (!pane.agentPresent) {
       return 'shell';
     }
     switch (pane.agentStatus) {
@@ -447,12 +503,23 @@ export class HomeOrder {
   pinned: HerdrTab[];
   working: HerdrTab[];
   settled: HerdrTab[];
+  later: HerdrTab[];
+  done: HerdrTab[];
 
-  constructor(needsYou: NeedsYouRow[], pinned: HerdrTab[], working: HerdrTab[], settled: HerdrTab[]) {
+  constructor(
+    needsYou: NeedsYouRow[],
+    pinned: HerdrTab[],
+    working: HerdrTab[],
+    settled: HerdrTab[],
+    later: HerdrTab[] = [],
+    done: HerdrTab[] = []
+  ) {
     this.needsYou = needsYou;
     this.pinned = pinned;
     this.working = working;
     this.settled = settled;
+    this.later = later;
+    this.done = done;
   }
 }
 

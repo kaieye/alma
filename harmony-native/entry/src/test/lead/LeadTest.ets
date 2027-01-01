@@ -36,6 +36,7 @@ class LeadTestTransport implements HostTransport {
   getState(): string { return 'ready'; }
   connect(): Promise<void> { return Promise.resolve(); }
   ready(): Promise<void> { return Promise.resolve(); }
+  resumeAfterForeground(awayMs: number): Promise<boolean> { return Promise.resolve(true); }
   close(): void {}
 
   fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse> {
@@ -237,6 +238,30 @@ export default function leadTest() {
   });
 
   describe('Lead client routes', () => {
+    it('spawns a child with supported routing fields and sends a follow-up', 0, async () => {
+      const transport = new LeadTestTransport();
+      const client = new LeadClient(transport);
+      transport.answer(201, '{"ref":"herdr:m1:p2","n":3,"title":"Add tests","agent":"codex","state":"starting","open":{"pane":"p2","computer":{"id":"m1","label":"Mac mini"}}}');
+      const child = await client.spawn('alma:t1', 'Add tests', 'Cover the parser', 'codex', 'm1',
+        '/work/alma', 'workspace-1', 'project-1', 'gpt-5');
+      expect(transport.method).assertEqual('POST');
+      expect(transport.path).assertEqual('/api/lead/spawn');
+      expect(transport.body).assertEqual('{"lead":"alma:t1","title":"Add tests","brief":"Cover the parser","agent":"codex","computer":"m1","cwd":"/work/alma","workspace":"workspace-1","projectId":"project-1","model":"gpt-5"}');
+      expect(child.ref).assertEqual('herdr:m1:p2');
+      expect(child.open.pane).assertEqual('p2');
+      expect(child.open.computer).assertEqual('Mac mini');
+
+      transport.answer(202, '{"ok":true,"steered":true}');
+      expect(await client.send('herdr:m1:p2', 'Continue from the review', 'alma:t1')).assertTrue();
+      expect(transport.method).assertEqual('POST');
+      expect(transport.path).assertEqual('/api/lead/send');
+      expect(transport.body).assertEqual('{"child":"herdr:m1:p2","text":"Continue from the review","lead":"alma:t1"}');
+
+      transport.answer(200, '{"ok":true}');
+      expect(await client.send('alma:c1', 'Follow up')).assertFalse();
+      expect(transport.body).assertEqual('{"child":"alma:c1","text":"Follow up"}');
+    });
+
     it('posts the goal, start with goal and archive with their documented bodies', 0, async () => {
       const transport = new LeadTestTransport();
       const client = new LeadClient(transport);

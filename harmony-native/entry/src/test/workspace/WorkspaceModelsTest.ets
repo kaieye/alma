@@ -5,6 +5,7 @@ import { TunnelHttpResponse } from '../../main/ets/core/relay/RelayClient';
 import { Wire } from '../../main/ets/core/herdr/HerdrModels';
 import { Utf8 } from '../../main/ets/core/markdown/Utf8';
 import { WorkspaceFileContent, WorkspaceFilePath, WorkspaceFileTree } from '../../main/ets/core/workspace/WorkspaceFiles';
+import { WorkspaceFileTransfer } from '../../main/ets/core/workspace/WorkspaceFileTransfer';
 import { FileLineDiff } from '../../main/ets/core/workspace/WorkspaceFileChanges';
 
 class WorkspaceTestTransport implements HostTransport {
@@ -16,6 +17,7 @@ class WorkspaceTestTransport implements HostTransport {
   getState(): string { return 'ready'; }
   connect(): Promise<void> { return Promise.resolve(); }
   ready(): Promise<void> { return Promise.resolve(); }
+  resumeAfterForeground(awayMs: number): Promise<boolean> { return Promise.resolve(true); }
   close(): void {}
 
   fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse> {
@@ -142,6 +144,13 @@ export default function workspaceModelsTest() {
       expect(WorkspaceFilePath.encode('/src/a.png') === undefined).assertTrue();
       expect(WorkspaceFilePath.kind('a.PNG')).assertEqual('image');
       expect(WorkspaceFilePath.kind('a.zip')).assertEqual('binary');
+    });
+
+    it('keeps exported names local and unique without moving the extension', 0, () => {
+      expect(WorkspaceFileTransfer.safeName('../notes.txt')).assertEqual('notes.txt');
+      expect(WorkspaceFileTransfer.safeName('')).assertEqual('file');
+      expect(WorkspaceFileTransfer.uniqueNames(['Report.pdf', 'report.PDF', 'Draft.txt']))
+        .assertDeepEquals(['Report.pdf', 'report 2.PDF', 'Draft.txt']);
     });
 
     it('reads the tree, text and raw bytes through the paired transport', 0, async () => {

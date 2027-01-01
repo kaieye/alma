@@ -1,6 +1,8 @@
 import { HostTransport, SocketLike } from './HostTransport';
 import { MessageAttachment } from './AlmaApi';
 import { ReplyTo } from '../chat/MessageReply';
+import { VoiceNote } from '../chat/VoiceNote';
+import { SideTurn } from '../chat/SideChat';
 import { Logger } from '../../platform/Logger';
 
 /** The thread socket's own lane in the connection log. */
@@ -30,6 +32,7 @@ export class ThreadSocket {
   private socket: SocketLike | undefined = undefined;
   private listeners: Array<(event: ThreadEvent) => void> = [];
   private connectedListeners: Array<() => void> = [];
+  private disconnectedListeners: Array<() => void> = [];
   private sessionId: number = 0;
   private state: string = 'closed';
   private redialMs: number = 1000;
@@ -60,6 +63,14 @@ export class ThreadSocket {
     this.connectedListeners.push(listener);
     return () => {
       this.connectedListeners = this.connectedListeners.filter((value: () => void) => value !== listener);
+    };
+  }
+
+  /** Subscribe to a lost socket; a reconnect snapshot becomes a new baseline. */
+  onDisconnected(listener: () => void): () => void {
+    this.disconnectedListeners.push(listener);
+    return () => {
+      this.disconnectedListeners = this.disconnectedListeners.filter((value: () => void) => value !== listener);
     };
   }
 
@@ -107,6 +118,9 @@ export class ThreadSocket {
       this.state = 'closed';
       this.socket = undefined;
       SOCKET_LOG.info(`Threads socket closed: ${code} ${reason}`);
+      for (const listener of this.disconnectedListeners) {
+        listener();
+      }
       if (!this.closedByUser) {
         this.scheduleRedial();
       }
@@ -175,7 +189,7 @@ export class ThreadSocket {
    */
   sendMessage(threadId: string, text: string, optimisticId: string | undefined, model?: string,
     attachments?: MessageAttachment[], reasoningEffort?: string,
-    replaceMessageId?: string, replyTo?: ReplyTo): boolean {
+    replaceMessageId?: string, replyTo?: ReplyTo, voice?: VoiceNote, side?: SideTurn): boolean {
     const socket = this.socket;
     if (socket === undefined || socket.state() !== 1) {
       SOCKET_LOG.error('Send failed: no open thread socket');
@@ -213,6 +227,9 @@ export class ThreadSocket {
         metadata['cite'] = cite.json();
       }
     }
+    if (voice !== undefined && voice.url.length > 0 && (replaceMessageId === undefined || replaceMessageId.length === 0)) {
+      metadata['voice'] = voice.json();
+    }
 
     const data: Record<string, Object> = {};
     data['threadId'] = threadId;
@@ -230,6 +247,7 @@ export class ThreadSocket {
     if (reasoningEffort !== undefined && reasoningEffort.length > 0) {
       data['reasoningEffort'] = reasoningEffort;
     }
+    side?.apply(data);
 
     const envelope: Record<string, Object> = {};
     envelope['type'] = 'generate_response';
@@ -248,7 +266,7 @@ export class ThreadSocket {
    * `generate_response` with `regenerate: true` and no user message, which is
    * what the desktop's "retry from the conversation end" sends.
    */
-  regenerate(threadId: string, model?: string): boolean {
+  regenerate(threadId: string, model?: string, side?: SideTurn): boolean {
     const socket = this.socket;
     if (socket === undefined || socket.state() !== 1) {
       return false;
@@ -264,6 +282,7 @@ export class ThreadSocket {
     if (model !== undefined && model.length > 0) {
       data['model'] = model;
     }
+    side?.apply(data);
     const envelope: Record<string, Object> = {};
     envelope['type'] = 'generate_response';
     envelope['data'] = data;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { ComposerMarks, ReplyTo, Cite, replyExcerpt, EXCERPT_MAX } from '../../main/ets/core/chat/MessageReply';
+import { ComposerMarks, ReplyTo, Cite, replyExcerpt, selectedPassage, EXCERPT_MAX } from '../../main/ets/core/chat/MessageReply';
 
 /**
  * Replies, quotes and edits: the client half of `shared/lib/messageReply.ts`.
@@ -140,6 +140,20 @@ export default function messageReplyTest() {
     it('collapses whitespace, as the shared builder does', 0, () => {
       expect(replyExcerpt('  a \n b\t\tc  ')).assertEqual('a b c');
       expect(replyExcerpt('')).assertEqual('');
+    });
+  });
+
+  describe('selectedPassage', () => {
+    it('uses ArkUI UTF-16 selection offsets, including a surrogate pair', 0, () => {
+      expect(selectedPassage('A😀BC', 1, 3)).assertEqual('😀');
+      expect(selectedPassage('A😀BC', 3, 1)).assertEqual('😀');
+    });
+
+    it('clamps a stale range and trims whitespace-only selections', 0, () => {
+      expect(selectedPassage('hello', -5, 50)).assertEqual('hello');
+      expect(selectedPassage('hello', 4, 2)).assertEqual('ll');
+      expect(selectedPassage(' hello ', 0, 1)).assertEqual('');
+      expect(selectedPassage('hello', Number.NaN, 2)).assertEqual('');
     });
   });
 }

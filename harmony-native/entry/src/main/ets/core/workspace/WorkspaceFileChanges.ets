@@ -1,3 +1,6 @@
+import { taskpool } from '@kit.ArkTS';
+import { WorkspaceCodeSpan } from './WorkspaceCodeHighlight';
+import { workspaceChangeGroupsJson } from './WorkspaceGroupWorker';
 import { Wire } from '../herdr/HerdrModels';
 import { WorkspaceFilePath } from './WorkspaceFiles';
 
@@ -6,13 +9,40 @@ export class FileDiffLine {
   readonly text: string;
   readonly oldNumber: number;
   readonly newNumber: number;
+  readonly gapCount: number;
+  readonly parts: WorkspaceCodeSpan[] | undefined;
 
-  constructor(mark: string, text: string, oldNumber: number, newNumber: number) {
+  constructor(mark: string, text: string, oldNumber: number, newNumber: number, gapCount: number = 0,
+    parts: WorkspaceCodeSpan[] | undefined = undefined) {
     this.mark = mark;
     this.text = text;
     this.oldNumber = oldNumber;
     this.newNumber = newNumber;
+    this.gapCount = gapCount;
+    this.parts = parts;
   }
+}
+
+export class FileDiffPreview {
+  lines: FileDiffLine[] = [];
+  more: number = 0;
+}
+
+export class WorkspaceChangeWriteResult {
+  id: string = '';
+  path: string = '';
+  timestamp: number = 0;
+  edit: boolean = false;
+  action: string = '';
+  before: string = '';
+  after: string = '';
+}
+
+export class WorkspaceChangeGroupResult {
+  path: string = '';
+  added: number = 0;
+  removed: number = 0;
+  writes: WorkspaceChangeWriteResult[] = [];
 }
 
 /** The mobile Changes viewer's bounded Myers line diff. */
@@ -64,8 +94,47 @@ export class FileLineDiff {
     return result;
   }
 
+  /** Keep three context lines at either side of an edit and cap what the
+   * mobile Changes list has to mount for one write. Counts stay from compare. */
+  static visible(lines: FileDiffLine[], cap: number = 10000, context: number = 3): FileDiffPreview {
+    const preview = new FileDiffPreview();
+    if (lines.length === 0) return preview;
+    const changed: boolean[] = new Array<boolean>(lines.length).fill(false);
+    let hasChange = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].mark !== ' ') {
+        hasChange = true;
+        const start = Math.max(0, i - context);
+        const end = Math.min(lines.length - 1, i + context);
+        for (let j = start; j <= end; j++) changed[j] = true;
+      }
+    }
+    if (!hasChange) {
+      preview.lines = lines.slice(0, cap);
+      preview.more = Math.max(0, lines.length - cap);
+      return preview;
+    }
+    let index = 0;
+    const visible: FileDiffLine[] = [];
+    while (index < lines.length) {
+      if (changed[index]) {
+        visible.push(lines[index]);
+        index++;
+        continue;
+      }
+      const start = index;
+      while (index < lines.length && !changed[index]) index++;
+      visible.push(new FileDiffLine('…', '', 0, 0, index - start));
+    }
+    preview.lines = visible.slice(0, cap);
+    preview.more = Math.max(0, visible.length - cap);
+    return preview;
+  }
+
   private static split(text: string): string[] {
-    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    // Keep CR in CRLF lines, like the mobile LineDiff implementations. A
+    // change of line-ending style alone is therefore still a changed line.
+    const lines = text.split('\n');
     if (lines[lines.length - 1] === '') {
       lines.pop();
     }
@@ -79,9 +148,6 @@ export class FileLineDiff {
     }
     const frontier = new Int32Array(2 * limit + 3);
     const offset = limit + 1;
-    // Keep adversarial files from blocking the view. As in the mobile diff,
-    // a search that exceeds the cap displays the changed middle verbatim.
-    let remaining = 4000000;
     for (let d = 0; d <= limit; d++) {
       trace?.push(frontier.slice(offset - d, offset + d + 1));
       for (let k = -d; k <= d; k += 2) {
@@ -91,16 +157,10 @@ export class FileLineDiff {
         while (x < n && y < m && a[prefix + x] === b[prefix + y]) {
           x++;
           y++;
-          if (--remaining === 0) {
-            return -1;
-          }
         }
         frontier[offset + k] = x;
         if (x >= n && y >= m) {
           return d;
-        }
-        if (--remaining === 0) {
-          return -1;
         }
       }
     }
@@ -139,6 +199,52 @@ export class FileLineDiff {
   }
 }
 
+/** A Git unified patch as the same numbered rows drawn by the Changes view. */
+export class WorkspaceUnifiedDiff {
+  static rows(text: string, cap: number = 10000): FileDiffPreview {
+    const all: FileDiffLine[] = [];
+    let oldNumber = 0;
+    let newNumber = 0;
+    let lastNew = 0;
+    let inHunk = false;
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    for (const line of lines) {
+      if (line.startsWith('@@')) {
+        const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+        if (header === null) continue;
+        const next = Number(header[2]);
+        const skipped = next - 1 - lastNew;
+        if (skipped > 0) all.push(new FileDiffLine('…', '', 0, 0, skipped));
+        oldNumber = Math.max(1, Number(header[1]));
+        newNumber = Math.max(1, next);
+        inHunk = true;
+        continue;
+      }
+      if (!inHunk || line.startsWith('\\')) continue;
+      if (line.startsWith('+')) {
+        all.push(new FileDiffLine('+', line.substring(1), 0, newNumber));
+        lastNew = newNumber;
+        newNumber++;
+      } else if (line.startsWith('-')) {
+        all.push(new FileDiffLine('-', line.substring(1), oldNumber, 0));
+        oldNumber++;
+      } else if (line.startsWith(' ') || line.length === 0 || line === '\r') {
+        all.push(new FileDiffLine(' ', line.length > 0 ? line.substring(1) : '', oldNumber, newNumber));
+        lastNew = newNumber;
+        oldNumber++;
+        newNumber++;
+      } else {
+        inHunk = false;
+      }
+    }
+    const preview = new FileDiffPreview();
+    preview.lines = all.slice(0, cap);
+    preview.more = Math.max(0, all.length - cap);
+    return preview;
+  }
+}
+
 export class WorkspaceFileWrite {
   id: string = '';
   path: string = '';
@@ -158,7 +264,7 @@ export class WorkspaceFileWrite {
     write.id = (Wire.str(raw, 'toolCallId') ?? '') + '#' + index;
     write.path = path.replace(/\\/g, '/');
     const time = Date.parse(Wire.str(raw, 'timestamp') ?? '');
-    write.timestamp = Number.isFinite(time) ? time : 0;
+    write.timestamp = Number.isFinite(time) ? time : Date.now();
     write.edit = type === 'edit';
     write.before = Wire.str(raw, write.edit ? 'oldString' : 'previousContent') ?? '';
     write.after = Wire.str(raw, write.edit ? 'newString' : 'content') ?? '';
@@ -176,13 +282,6 @@ export class WorkspaceChangeGroup {
     this.path = path;
   }
 
-  append(write: WorkspaceFileWrite): void {
-    const counts = FileLineDiff.compare(write.before, write.after);
-    this.writes.push(write);
-    this.added += counts.added;
-    this.removed += counts.removed;
-  }
-
   relativePath(workspacePath: string): string {
     if (workspacePath.length === 0) {
       return '';
@@ -194,21 +293,32 @@ export class WorkspaceChangeGroup {
     return WorkspaceFilePath.encode(relative) === undefined ? '' : relative;
   }
 
-  static group(raw: Record<string, Object>[]): WorkspaceChangeGroup[] {
-    const byFile = new Map<string, WorkspaceChangeGroup>();
-    raw.forEach((record: Record<string, Object>, index: number) => {
-      const write = WorkspaceFileWrite.from(record, index);
-      if (write !== undefined) {
-        const group = byFile.get(write.path) ?? new WorkspaceChangeGroup(write.path);
-        group.append(write);
-        byFile.set(write.path, group);
-      }
-    });
-    const groups = Array.from(byFile.values());
-    groups.forEach((group: WorkspaceChangeGroup) => {
-      group.writes.sort((a: WorkspaceFileWrite, b: WorkspaceFileWrite) => a.timestamp - b.timestamp);
-    });
-    return groups.sort((a: WorkspaceChangeGroup, b: WorkspaceChangeGroup) =>
-      b.writes[b.writes.length - 1].timestamp - a.writes[a.writes.length - 1].timestamp);
+  static async group(raw: Record<string, Object>[]): Promise<WorkspaceChangeGroup[]> {
+    let payload: string;
+    try {
+      payload = await taskpool.execute(workspaceChangeGroupsJson, JSON.stringify(raw)) as string;
+    } catch (error) {
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    const output = JSON.parse(payload) as WorkspaceChangeGroupResult[];
+    const groups: WorkspaceChangeGroup[] = [];
+    for (const item of output) {
+      const group = new WorkspaceChangeGroup(item.path);
+      group.added = item.added;
+      group.removed = item.removed;
+      group.writes = item.writes.map((value) => {
+        const write = new WorkspaceFileWrite();
+        write.id = value.id;
+        write.path = value.path;
+        write.timestamp = value.timestamp;
+        write.edit = value.edit;
+        write.action = value.action;
+        write.before = value.before;
+        write.after = value.after;
+        return write;
+      });
+      groups.push(group);
+    }
+    return groups;
   }
 }

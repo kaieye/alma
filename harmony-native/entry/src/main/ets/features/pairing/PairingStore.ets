@@ -180,6 +180,7 @@ export class PairingStore {
       }
     }
     await SecretStore.remove(id);
+    await SecretStore.removeScreenUnlockPassword(id);
     try {
       await store.put(PairingStore.LIST_KEY, PairingStore.encode(kept));
       if (String(store.getSync(PairingStore.ACTIVE_KEY, '')) === id) {
@@ -227,6 +228,54 @@ export class PairingStore {
     } catch (e) {
       Logger.warn('could not record the host identity');
     }
+  }
+
+  /**
+   * The ids to remove so each proved computer has one pairing. Keep the
+   * current row when possible; otherwise keep the most recently paired row.
+   * This mirrors iOS and Android's device-id / shared-E2E-code test. In
+   * particular, equal names or relay targets are never enough: postmortem 477
+   * depends on keeping the replacement pairing when a computer changes relays.
+   */
+  static duplicates(pairings: Pairing[], active: string | undefined): string[] {
+    const drop: string[] = [];
+    const seen: Set<string> = new Set<string>();
+    for (const pairing of pairings) {
+      if (seen.has(pairing.id)) {
+        continue;
+      }
+      const group = pairings.filter((candidate: Pairing) => candidate.id === pairing.id ||
+        (!seen.has(candidate.id) && candidate.isSameComputer(pairing)));
+      for (const member of group) {
+        seen.add(member.id);
+      }
+      if (group.length < 2) {
+        continue;
+      }
+      let keep = group.find((member: Pairing) => member.id === active);
+      if (keep === undefined) {
+        keep = group.reduce((latest: Pairing, member: Pairing) => member.pairedAt > latest.pairedAt ? member : latest);
+      }
+      for (const member of group) {
+        if (member.id !== keep.id) {
+          drop.push(member.id);
+        }
+      }
+    }
+    return drop;
+  }
+
+  /**
+   * Deletes duplicate rows and their keystore entries, returning the rows
+   * that should remain visible to the shell. Call after saving the latest
+   * `/api/health` identity so the comparison includes the newly learned id.
+   */
+  async foldSameComputers(context: common.Context, active: string | undefined): Promise<Pairing[]> {
+    const rows = await this.loadAll(context);
+    for (const id of PairingStore.duplicates(rows, active)) {
+      await this.forget(context, id);
+    }
+    return this.loadAll(context);
   }
 
   /**

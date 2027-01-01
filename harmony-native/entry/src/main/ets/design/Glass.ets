@@ -2,6 +2,7 @@ import { curves } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { settings } from '@kit.BasicServicesKit';
 import { Palette, Theme, Tokens } from './Tokens';
+import { SettingsStore } from '../features/settings/SettingsStore';
 
 /**
  * The floating glass surfaces and the shared press feedback (Livo-Harmony's
@@ -22,11 +23,11 @@ import { Palette, Theme, Tokens } from './Tokens';
 export class GlassSurface {
   /** A round 40-36pt action (`PageHeader`'s trailing circle). */
   static fill(dark: boolean): string {
-    return dark ? 'rgba(20, 22, 28, 0.72)' : 'rgba(255, 255, 255, 0.78)';
+    return dark ? 'rgba(20, 22, 28, 0.72)' : 'rgba(255, 255, 255, 0.66)';
   }
 
   static rim(dark: boolean): string {
-    return dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.92)';
+    return dark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.98)';
   }
 
   /** The blur radius by appearance: darker glass can take less, as Livo sets
@@ -36,11 +37,11 @@ export class GlassSurface {
   }
 
   static shadowColor(dark: boolean): string {
-    return dark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(15, 23, 42, 0.12)';
+    return dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.18)';
   }
 
   static shadowRadius(dark: boolean): number {
-    return dark ? 10 : 8;
+    return dark ? 12 : 14;
   }
 
   /** The floating dock / capsule bar (a tab pill, a search bar): a step more
@@ -121,13 +122,13 @@ export function pressDuration(pressed: boolean): number {
 }
 
 /** Treat an unreadable system effects preference as a request for a still surface. */
-export function floatingEffects(context: common.Context | undefined): boolean {
-  if (context === undefined || !canIUse('SystemCapability.ArkUI.ArkUI.Full')
+export function floatingEffects(context: common.Context | undefined, enabled: boolean = true): boolean {
+  if (!enabled || context === undefined || !canIUse('SystemCapability.ArkUI.ArkUI.Full')
     || !canIUse('SystemCapability.Applications.Settings.Core')) {
     return false;
   }
   try {
-    const scale = settings.getValueSync(context, settings.display.ANIMATOR_DURATION_SCALE, '1');
+    const scale = settings.getValueSync(context, 'animator_duration_scale', '1');
     return Number(scale) > 0;
   } catch (e) {
     return false;
@@ -198,6 +199,24 @@ export struct GlassIconButton {
   onTap: (() => void) | undefined = undefined;
 
   @State private pressed: boolean = false;
+  @State private effectsEnabled: boolean = false;
+  private settingsUnsubscribe: (() => void) | undefined = undefined;
+
+  aboutToAppear(): void {
+    this.refreshEffects();
+    this.settingsUnsubscribe = SettingsStore.onChange(() => this.refreshEffects());
+  }
+
+  aboutToDisappear(): void {
+    this.settingsUnsubscribe?.();
+    this.settingsUnsubscribe = undefined;
+  }
+
+  private refreshEffects(): void {
+    const context = this.getUIContext().getHostContext();
+    this.effectsEnabled = floatingEffects(context, SettingsStore.visualEffectsEnabled()) &&
+      !SettingsStore.reduceMotionEnabled();
+  }
 
   build() {
     Row() {
@@ -209,19 +228,26 @@ export struct GlassIconButton {
     .height(this.diameter)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(circleGlass(this.dark).fill)
-    .backdropBlur(circleGlass(this.dark).blur)
+    .backgroundColor(this.effectsEnabled ? circleGlass(this.dark).fill : Theme.of(this.dark).bg)
+    .backdropBlur(this.effectsEnabled ? circleGlass(this.dark).blur : 0)
     .borderRadius(this.diameter / 2)
+    .clip(true)
     .border({ width: 0.8, color: circleGlass(this.dark).rim })
     .shadow({
-      radius: circleGlass(this.dark).shadowRadius,
+      radius: this.effectsEnabled ? circleGlass(this.dark).shadowRadius : 0,
       color: circleGlass(this.dark).shadowColor,
       offsetX: 0,
       offsetY: 2
     })
-    .scale({ x: pressScale(this.pressed), y: pressScale(this.pressed) })
+    .scale({
+      x: this.effectsEnabled ? pressScale(this.pressed) : 1,
+      y: this.effectsEnabled ? pressScale(this.pressed) : 1
+    })
     .opacity(pressOpacity(this.pressed))
-    .animation({ duration: pressDuration(this.pressed), curve: pressCurve(this.pressed) })
+    .animation({
+      duration: this.effectsEnabled ? pressDuration(this.pressed) : 0,
+      curve: pressCurve(this.pressed)
+    })
     .accessibilityText(this.label)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {

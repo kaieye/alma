@@ -16,6 +16,8 @@ export class GroupableThread {
   id: string = '';
   workspaceId: string | undefined = undefined;
   isFavorited: boolean = false;
+  /** Whether a person explicitly renamed this chat (`metadata.titleByUser`). */
+  titleByUser: boolean = false;
   isGenerating: boolean = false;
   /** ISO timestamps; compared lexicographically (both are UTC). */
   updatedAt: string = '';
@@ -597,11 +599,11 @@ export class ThreadGrouping {
    * The chats a group card lists, and how many "Show all" would add.
    *
    * Folded, the first `limit` show, plus the open chat when it sits further
-   * down (so the page beside the list keeps its row). `hidden` is null when
-   * the group is too short to fold at all.
+   * down (so the page beside the list keeps its row), plus chats waiting for
+   * the person. `hidden` is null when the group is too short to fold at all.
    */
   static folded(threads: GroupableThread[], revealed: boolean, openId: string | undefined,
-    limit: number = ThreadGrouping.RECENT_LIMIT): FoldedResult {
+    limit: number = ThreadGrouping.RECENT_LIMIT, kept: string[] = []): FoldedResult {
     if (threads.length <= limit) {
       return new FoldedResult(threads, undefined);
     }
@@ -609,11 +611,14 @@ export class ThreadGrouping {
       return new FoldedResult(threads, threads.length - limit);
     }
     const shown = threads.slice(0, limit);
+    const keep = new Set<string>(kept);
     if (openId !== undefined) {
+      keep.add(openId);
+    }
+    if (keep.size > 0) {
       for (let i = limit; i < threads.length; i++) {
-        if (threads[i].id === openId) {
+        if (keep.has(threads[i].id)) {
           shown.push(threads[i]);
-          break;
         }
       }
     }
@@ -626,5 +631,74 @@ export class ThreadGrouping {
       return 0;
     }
     return a > b ? -1 : 1;
+  }
+}
+
+/** The three project filters shared by Android and iOS. Ticked filters narrow
+ *  together; storage is a JSON object from project id to the same bit mask. */
+export class ProjectChatFilter {
+  static readonly UNRENAMED: number = 1;
+  static readonly WAITING: number = 2;
+  static readonly UNREAD: number = 4;
+  static readonly KEY: string = 'alma.projectChatFilters';
+  static readonly ALL: number = ProjectChatFilter.UNRENAMED | ProjectChatFilter.WAITING | ProjectChatFilter.UNREAD;
+
+  static decode(raw: string): Map<string, number> {
+    const out = new Map<string, number>();
+    if (raw.length === 0) {
+      return out;
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, Object>;
+      for (const key of Object.keys(parsed)) {
+        const value = parsed[key];
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+          continue;
+        }
+        const mask = (Math.trunc(value as number) & ProjectChatFilter.ALL);
+        if (mask !== 0) {
+          out.set(key, mask);
+        }
+      }
+    } catch (e) {
+      return out;
+    }
+    return out;
+  }
+
+  static encode(filters: Map<string, number>): string {
+    const keys = Array.from(filters.keys()).sort();
+    const plain: Record<string, Object> = {};
+    for (const key of keys) {
+      const mask = (Math.trunc(filters.get(key) ?? 0) & ProjectChatFilter.ALL);
+      if (key.length > 0 && mask !== 0) {
+        plain[key] = mask;
+      }
+    }
+    return Object.keys(plain).length > 0 ? JSON.stringify(plain) : '';
+  }
+
+  static matches(mask: number, thread: GroupableThread, waiting: boolean, unread: boolean): boolean {
+    if ((mask & ProjectChatFilter.UNRENAMED) !== 0 && thread.titleByUser) {
+      return false;
+    }
+    if ((mask & ProjectChatFilter.WAITING) !== 0 && !waiting) {
+      return false;
+    }
+    if ((mask & ProjectChatFilter.UNREAD) !== 0 && !unread) {
+      return false;
+    }
+    return true;
+  }
+
+  /** Apply the selected filters and retain the open chat, as both phones do. */
+  static filtered(threads: GroupableThread[], mask: number, waitingIds: Set<string>, unreadIds: Set<string>,
+    openId: string | undefined, workingIds: Set<string> = new Set<string>()): GroupableThread[] {
+    if (mask === 0) {
+      return threads;
+    }
+    return threads.filter((thread: GroupableThread) => thread.id === openId ||
+      ProjectChatFilter.matches(mask, thread, waitingIds.has(thread.id),
+        !thread.isGenerating && !workingIds.has(thread.id) && unreadIds.has(thread.id)));
   }
 }

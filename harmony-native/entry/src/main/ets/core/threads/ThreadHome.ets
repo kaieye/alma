@@ -42,10 +42,13 @@ export class ThreadHome {
   }
 
   static landing(shown: string, launch: string, personal: boolean, wide: boolean, switchedHost: boolean): string {
-    if (shown === 'herdr' || (shown === 'both' && launch === 'herdr' && !switchedHost)) {
+    // iOS treats a herdr launch choice as the normal home when this phone is
+    // set to Alma only; it must not fall through to the chat list.
+    const effectiveLaunch = shown === 'alma' && launch === 'herdr' ? 'home' : launch;
+    if (shown === 'herdr' || (shown === 'both' && effectiveLaunch === 'herdr' && !switchedHost)) {
       return 'herdr';
     }
-    return switchedHost || launch === 'chats' || !personal || wide ? 'chats' : 'home';
+    return switchedHost || effectiveLaunch === 'chats' || !personal || wide ? 'chats' : 'home';
   }
 }
 

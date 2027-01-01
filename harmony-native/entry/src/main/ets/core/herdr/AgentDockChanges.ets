@@ -1,4 +1,4 @@
-import { WorkspaceChangeGroup, WorkspaceFileWrite } from '../workspace/WorkspaceFileChanges';
+import { FileLineDiff, WorkspaceChangeGroup, WorkspaceFileWrite } from '../workspace/WorkspaceFileChanges';
 import { AgentChatItem, AgentChatKind, Wire } from './HerdrModels';
 
 /** Publishes only tool rows to the dock, without copying the displayed chat
@@ -90,7 +90,10 @@ export class AgentDockChanges {
     write.action = action;
     write.timestamp = item.time;
     const file = files.get(path) ?? new WorkspaceChangeGroup(path);
-    file.append(write);
+    file.writes.push(write);
+    const counts = FileLineDiff.compare(before, after);
+    file.added += counts.added;
+    file.removed += counts.removed;
     files.set(path, file);
   }
 

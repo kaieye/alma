@@ -11,6 +11,7 @@ import {
   HerdrPane,
   HerdrSnapshot,
   HerdrTab,
+  HerdrTabDates,
   HerdrWorkspace,
   Wire
 } from '../../main/ets/core/herdr/HerdrModels';
@@ -23,6 +24,8 @@ import {
   HerdrFeed,
   HerdrSnapshotDelta
 } from '../../main/ets/core/herdr/HerdrModel';
+import { HerdrClient } from '../../main/ets/core/networking/HerdrClient';
+import { LocalHerdrLater } from '../../main/ets/core/herdr/LocalHerdrLater';
 import { ChatFollow, ChatLoad, PaneChatFeed, PaneScreenFeed } from '../../main/ets/core/herdr/PaneFeeds';
 import { SNAPSHOT_DELTAS_FIXTURE } from './HerdrSnapshotDeltaFixture';
 
@@ -107,6 +110,59 @@ export default function herdrModelTest() {
       expect((snap.tab('w1:t0') as HerdrTab).isNamed()).assertFalse();
       expect((snap.tab('w1:t0') as HerdrTab).displayName()).assertEqual('Tab 1');
       expect((snap.tab('w2:t0') as HerdrTab).displayName()).assertEqual('Tab 1');
+    });
+
+    it('parses host Later and Done tab timestamps', 0, () => {
+      const dates = HerdrTabDates.from(obj(`{"tabs":{"t1":1700000000123," t2 ":1700000000456,"bad":"later","zero":0}}`));
+      expect(dates !== undefined).assertTrue();
+      if (dates !== undefined) {
+        expect(dates.size).assertEqual(2);
+        expect(dates.get('t1')).assertEqual(1700000000123);
+        expect(dates.get('t2')).assertEqual(1700000000456);
+        expect(dates.has('bad')).assertFalse();
+        expect(dates.has('zero')).assertFalse();
+      }
+      expect(HerdrTabDates.from(obj(`{"other":{}}`)) === undefined).assertTrue();
+    });
+
+    it('keeps and merges local Later entries until a host write is possible', 0, () => {
+      const local = LocalHerdrLater.parse(`{"t1":3000,"t2":2000,"expired":900,"bad":"x"}`, 1000);
+      expect(local.size).assertEqual(2);
+      const remote = new Map<string, number>([['t1', 4000], ['t2', 1500], ['t3', 5000]]);
+      const active = LocalHerdrLater.active(local, remote, 1000);
+      expect(active.get('t1')).assertEqual(4000);
+      expect(active.get('t2')).assertEqual(2000);
+      expect(active.get('t3')).assertEqual(5000);
+      const pending = LocalHerdrLater.toSync(local, remote, 1000);
+      expect(pending.size).assertEqual(1);
+      expect(pending.get('t2')).assertEqual(2000);
+      expect(LocalHerdrLater.encode(new Map<string, number>([['z', 9], ['a', 7]])))
+        .assertEqual('{"a":7,"z":9}');
+    });
+
+    it('keeps a workspace alive only when closing its last agent tab', 0, () => {
+      const snap = snapshotOf(`{
+        "workspaces":[{"workspace_id":"w1","label":"repo","folder":"/repo"}],
+        "tabs":[{"tab_id":"t1","workspace_id":"w1","number":1}],
+        "panes":[{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude","cwd":"/repo"}]
+      }`);
+      const tab = snap.tabs[0];
+      expect(HerdrClient.tabRunsAgent(snap, tab.id)).assertTrue();
+      const keep = HerdrClient.keepWorkspaceParams(snap, tab);
+      expect(keep !== undefined).assertTrue();
+      if (keep !== undefined) {
+        expect(keep['workspace_id']).assertEqual('w1');
+        expect(keep['focus']).assertEqual(false);
+        expect(keep['cwd']).assertEqual('/repo');
+      }
+
+      const twoTabs = snapshotOf(`{
+        "workspaces":[{"workspace_id":"w1","label":"repo","folder":"/repo"}],
+        "tabs":[{"tab_id":"t1","workspace_id":"w1"},{"tab_id":"t2","workspace_id":"w1"}],
+        "panes":[{"pane_id":"p1","workspace_id":"w1","tab_id":"t1","agent":"claude"}]
+      }`);
+      expect(HerdrClient.keepWorkspaceParams(twoTabs, twoTabs.tabs[0]) === undefined).assertTrue();
+      expect(HerdrClient.tabRunsAgent(twoTabs, twoTabs.tabs[0].id)).assertTrue();
     });
 
     it('status ordering and labels', 0, () => {
@@ -387,6 +443,18 @@ export default function herdrModelTest() {
       const asking = AgentAttention.homeOrder(snap, AgentSort.Status, ['t1']);
       expect(asking.needsYou.map((r) => r.tab.id).join(',')).assertEqual('t1');
       expect(asking.pinned.map((t) => t.id).join(',')).assertEqual('t1');
+    });
+
+    it('moves Later and Done tabs out of the main sections in host timestamp order', 0, () => {
+      const later = new Map<string, number>([['t2', 2000], ['t5', 1000]]);
+      const done = new Map<string, number>([['t3', 1000], ['t4', 3000]]);
+      const order = AgentAttention.homeOrder(snap, AgentSort.Status, [], later, done);
+      expect(order.later.map((tab: HerdrTab) => tab.id).join(',')).assertEqual('t5,t2');
+      expect(order.done.map((tab: HerdrTab) => tab.id).join(',')).assertEqual('t4,t3');
+      expect(order.working.map((tab: HerdrTab) => tab.id).join(',')).assertEqual('');
+      expect(order.settled.map((tab: HerdrTab) => tab.id).join(',')).assertEqual('');
+      expect(order.needsYou.length).assertEqual(1);
+      expect(order.needsYou[0].tab.id).assertEqual('t1');
     });
 
     it('groups every workspace with its chats for the By Workspace layout', 0, () => {

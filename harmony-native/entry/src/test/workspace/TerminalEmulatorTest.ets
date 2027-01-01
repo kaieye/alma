@@ -171,6 +171,36 @@ export default function terminalEmulatorTest() {
       expect(screen.applicationCursor()).assertFalse();
     });
 
+    it('routes alternate-screen swipes through application cursor keys', 0, () => {
+      const screen = new TerminalEmulator(10, 2);
+      expect(screen.swipeIsWheel()).assertFalse();
+      screen.feed('\u001b[?1h\u001b[?1049h');
+      expect(screen.swipeIsWheel()).assertTrue();
+      expect(screen.wheelInput(true, 2, 1)).assertEqual('\u001bOA');
+      expect(screen.wheelInput(false, 2, 1)).assertEqual('\u001bOB');
+      screen.feed('\u001b[?1049l');
+      expect(screen.swipeIsWheel()).assertFalse();
+    });
+
+    it('routes mouse-enabled wheel steps as SGR or legacy xterm reports', 0, () => {
+      const sgr = new TerminalEmulator(80, 24);
+      sgr.feed('\u001b[?1000;1006h');
+      expect(sgr.swipeIsWheel()).assertTrue();
+      expect(sgr.wheelInput(true, 3, 4)).assertEqual('\u001b[<64;4;5M');
+      expect(sgr.wheelInput(false, 3, 4)).assertEqual('\u001b[<65;4;5M');
+      sgr.feed('\u001b[?1000l');
+      expect(sgr.swipeIsWheel()).assertFalse();
+
+      const legacy = new TerminalEmulator(80, 24);
+      legacy.feed('\u001b[?1002h');
+      const up = legacy.wheelInput(true, 0, 0);
+      expect(up.length).assertEqual(6);
+      expect(up.substring(0, 3)).assertEqual('\u001b[M');
+      expect(up.charCodeAt(3)).assertEqual(96);
+      expect(up.charCodeAt(4)).assertEqual(33);
+      expect(up.charCodeAt(5)).assertEqual(33);
+    });
+
     it('hides the cursor when the program asks', 0, () => {
       const screen = new TerminalEmulator(10, 2);
       expect(screen.isCursorVisible()).assertTrue();
@@ -280,6 +310,13 @@ export default function terminalEmulatorTest() {
       expect(shown.includes('>')).assertTrue();
       expect(shown.includes('\ue0b6')).assertFalse();
       expect(shown.includes('chos1nz~')).assertTrue();
+    });
+
+    it('keeps private-use glyphs intact when a Nerd Font is selected', 0, () => {
+      const emu = new TerminalEmulator(20, 2);
+      emu.feed('\uf126');
+      const rows = emu.render(TerminalSchemeStore.alma(false), false, true);
+      expect(rows[0].text().charAt(0)).assertEqual('\uf126');
     });
   });
 }

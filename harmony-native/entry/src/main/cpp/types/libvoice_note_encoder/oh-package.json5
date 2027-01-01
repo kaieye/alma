@@ -1,0 +1,6 @@
+{
+  "name": "libvoice_note_encoder.so",
+  "types": "./Index.d.ts",
+  "version": "1.0.0",
+  "description": "AAC-LC voice-note encoder"
+}

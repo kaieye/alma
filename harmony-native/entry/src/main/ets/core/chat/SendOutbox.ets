@@ -1,4 +1,5 @@
 import { ReplyTo } from './MessageReply';
+import { VoiceSend } from './VoiceNote';
 
 /** The recoverable portion of a send, scoped by the caller to a host and thread. */
 export class OutboxEntry {
@@ -8,14 +9,17 @@ export class OutboxEntry {
   readonly model: string;
   readonly effort: string;
   readonly reply: ReplyTo | undefined;
+  readonly voice: VoiceSend | undefined;
 
-  constructor(id: string, text: string, at: number, model: string, effort: string, reply: ReplyTo | undefined) {
+  constructor(id: string, text: string, at: number, model: string, effort: string, reply: ReplyTo | undefined,
+    voice?: VoiceSend) {
     this.id = id;
     this.text = text;
     this.at = at;
     this.model = model;
     this.effort = effort;
     this.reply = reply;
+    this.voice = voice;
   }
 }
 
@@ -23,7 +27,7 @@ export class SendOutbox {
   private static readonly MAX_AGE_MS: number = 7 * 24 * 60 * 60 * 1000;
 
   static encode(entries: OutboxEntry[]): string {
-    return JSON.stringify(entries.filter((entry: OutboxEntry) => entry.text.trim().length > 0));
+    return JSON.stringify(entries.filter((entry: OutboxEntry) => entry.text.trim().length > 0 || entry.voice !== undefined));
   }
 
   static decode(value: string, now: number = Date.now()): OutboxEntry[] {
@@ -45,8 +49,9 @@ export class SendOutbox {
       const id = row['id'];
       const text = row['text'];
       const at = row['at'];
+      const voice = VoiceSend.from(row['voice']);
       if (typeof id !== 'string' || !id.startsWith('optimistic-') || typeof text !== 'string'
-        || text.trim().length === 0 || typeof at !== 'number' || !Number.isFinite(at)
+        || (text.trim().length === 0 && voice === undefined) || typeof at !== 'number' || !Number.isFinite(at)
         || at <= now - SendOutbox.MAX_AGE_MS) {
         continue;
       }
@@ -55,7 +60,7 @@ export class SendOutbox {
       const reply = row['reply'];
       entries.set(id, new OutboxEntry(id, text, at, typeof model === 'string' ? model : '',
         typeof effort === 'string' ? effort : '', reply !== null && typeof reply === 'object'
-          ? ReplyTo.from(reply as Record<string, Object>) : undefined));
+          ? ReplyTo.from(reply as Record<string, Object>) : undefined, voice));
     }
     return Array.from(entries.values());
   }
@@ -65,6 +70,16 @@ export class SendOutbox {
       return '';
     }
     return `host-${encodeURIComponent(hostId)}/thread-${encodeURIComponent(threadId)}.json`;
+  }
+
+  /** Destination entries win when a draft send with the same id was already moved. */
+  static merge(destination: OutboxEntry[], moved: OutboxEntry[]): OutboxEntry[] {
+    const entries = new Map<string, OutboxEntry>();
+    for (const entry of destination) entries.set(entry.id, entry);
+    for (const entry of moved) {
+      if (!entries.has(entry.id)) entries.set(entry.id, entry);
+    }
+    return Array.from(entries.values());
   }
 }
 

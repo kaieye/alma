@@ -3,7 +3,12 @@ import { HostTransport } from './HostTransport';
 import { PendingQuestion, QuestionAnswer } from './HandoffQuestions';
 import { PendingApproval } from './HandoffApprovals';
 import { ReplyTo } from '../chat/MessageReply';
+import { ScheduledSend } from '../chat/ScheduledSend';
+import { VoiceNote } from '../chat/VoiceNote';
 import { StreamTextPart } from '../chat/ChatTextStream';
+import { ActivityItem } from '../chat/ActivityFolding';
+import { ToolGroupSummaryBackend, ToolGroupSummaryResponse } from '../chat/ToolGroupSummaries';
+import { SideAgent, SideChat, SideChatCreated, SideChatRow, SideRecord } from '../chat/SideChat';
 import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
 import { Base64 } from '../images/Base64';
@@ -37,10 +42,43 @@ import {
  * `onRevoked` so the shell can forget the pairing (iOS behaviour,
  * `PARITY.md` §"Divergence that changes behaviour").
  */
-export class AlmaApi {
+/** One HTTP response from the paired host, preserving status for newer and
+ * optional endpoints whose absence has a meaningful UI state. */
+export class ApiRawResponse {
+  status: number = 0;
+  text: string = '';
+}
+
+/** An HTTP failure whose status changes the UI state (for example, an older host without Recently Deleted). */
+export class ApiRequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Binary body and MIME type from a paired host resource request. */
+export class WidgetAssetData {
+  readonly body: Uint8Array;
+  readonly contentType: string;
+
+  constructor(body: Uint8Array, contentType: string) {
+    this.body = body;
+    this.contentType = contentType;
+  }
+}
+
+export class AlmaApi implements ToolGroupSummaryBackend {
   private readonly client: HostTransport;
   private readonly device: DeviceHeaders | undefined;
   private revoked: boolean = false;
+  /** Immutable gallery previews and originals share their mobile cache keys. */
+  private readonly chatImageCache: Map<string, Uint8Array> = new Map<string, Uint8Array>();
+  private readonly widgetShareCache: Map<string, WidgetShareInfo> = new Map<string, WidgetShareInfo>();
+  private widgetShareListLoaded: boolean = false;
+  private widgetShareFlight: Promise<void> | undefined = undefined;
 
   constructor(client: HostTransport, device?: DeviceHeaders) {
     this.client = client;
@@ -152,6 +190,110 @@ export class AlmaApi {
     }
   }
 
+  /** `GET /api/threads/:id/subagent-messages` — stored subagent transcripts,
+   *  keyed by the parent Task / Agent tool call. */
+  async subagentMessages(threadId: string): Promise<SubagentTranscriptRow[]> {
+    const body = await this.getText(`/api/threads/${encodeURIComponent(threadId)}/subagent-messages`);
+    if (body === undefined) return [];
+    try {
+      const parsed = JSON.parse(body) as Object;
+      if (!Array.isArray(parsed)) return [];
+      const rows: SubagentTranscriptRow[] = [];
+      for (const value of parsed as Object[]) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+        const raw = value as Record<string, Object>;
+        const toolCallId = AlmaApi.stringField(raw, 'parentToolCallId');
+        const message = ChatMessageDto.from(raw);
+        if (toolCallId === undefined || message === undefined) continue;
+        const metadata = objectAt(raw, 'metadata');
+        const row = new SubagentTranscriptRow();
+        row.toolCallId = toolCallId;
+        row.taskId = AlmaApi.stringField(metadata ?? {}, 'subagentTaskId') ?? AlmaApi.subagentTaskIdFromMessageId(message.id);
+        row.message = message;
+        rows.push(row);
+      }
+      return rows;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /** `GET /api/threads/:id/subagents/live` — full current snapshots from
+   *  the running-turn accumulator. These replace, rather than append to, the
+   *  stored transcript while a subagent is live (PM-492). */
+  async liveSubagents(threadId: string): Promise<SubagentTranscriptRow[]> {
+    const body = await this.getText(`/api/threads/${encodeURIComponent(threadId)}/subagents/live`);
+    if (body === undefined) return [];
+    try {
+      const parsed = JSON.parse(body) as Object;
+      if (!Array.isArray(parsed)) return [];
+      const rows: SubagentTranscriptRow[] = [];
+      for (const value of parsed as Object[]) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) continue;
+        const snapshot = value as Record<string, Object>;
+        const context = objectAt(snapshot, 'context');
+        const rawMessage = objectAt(snapshot, 'message');
+        const toolCallId = context === undefined ? undefined : AlmaApi.stringField(context, 'parentToolCallId');
+        if (toolCallId === undefined || rawMessage === undefined) continue;
+        const messageId = AlmaApi.stringField(rawMessage, 'id');
+        if (messageId === undefined) continue;
+        const wrapped: Record<string, Object> = {};
+        wrapped['id'] = messageId;
+        wrapped['threadId'] = threadId;
+        wrapped['message'] = rawMessage;
+        const message = ChatMessageDto.from(wrapped);
+        if (message === undefined) continue;
+        const row = new SubagentTranscriptRow();
+        row.toolCallId = toolCallId;
+        row.taskId = AlmaApi.stringField(context ?? {}, 'taskId');
+        row.message = message;
+        rows.push(row);
+      }
+      return rows;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  private static subagentTaskIdFromMessageId(messageId: string): string | undefined {
+    const base = messageId.split('--').pop() ?? messageId;
+    if (!base.startsWith('subagent-')) return undefined;
+    const tail = base.substring('subagent-'.length);
+    const lastDash = tail.lastIndexOf('-');
+    if (lastDash <= 0) return undefined;
+    const timestamp = tail.substring(lastDash + 1);
+    if (timestamp.length === 0 || !/^\d+$/.test(timestamp)) return undefined;
+    const taskId = tail.substring(0, lastDash);
+    return taskId.length > 0 ? taskId : undefined;
+  }
+
+  /**
+   * `PUT /api/threads/:id/scheduled-send` — the host stores and fires this
+   * even when the phone is asleep. The response includes the normalized time.
+   */
+  async setScheduledSend(threadId: string, text: string, at: number): Promise<ScheduledSend | undefined> {
+    const response = await this.request('PUT', ScheduledSend.path(threadId),
+      JSON.stringify(ScheduledSend.requestBody(text, at)));
+    if (response === undefined) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(response) as Record<string, Object>;
+      const scheduled = parsed['scheduledSend'];
+      if (scheduled === undefined || scheduled === null || typeof scheduled !== 'object' || Array.isArray(scheduled)) {
+        return undefined;
+      }
+      return ScheduledSend.from(scheduled as Record<string, Object>);
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /** `DELETE /api/threads/:id/scheduled-send`. */
+  async cancelScheduledSend(threadId: string): Promise<boolean> {
+    return (await this.request('DELETE', ScheduledSend.path(threadId), undefined)) !== undefined;
+  }
+
   /** `POST /api/threads` — a new empty conversation. */
   async createThread(title: string, model?: string, workspaceId?: string): Promise<ThreadSummary | undefined> {
     const body: Record<string, Object> = {};
@@ -170,6 +312,148 @@ export class AlmaApi {
       return ThreadSummary.from(JSON.parse(text) as Record<string, Object>);
     } catch (e) {
       return undefined;
+    }
+  }
+
+  /** `GET /api/side-chats?parent=...`; undefined means this host has no route
+   *  yet or the request failed, as the phone clients handle older hosts. */
+  async sideChats(parent: string): Promise<SideChatRow[] | undefined> {
+    const response = await this.requestResponse('GET', `/api/side-chats?parent=${encodeURIComponent(parent)}`, undefined);
+    if (response.status < 200 || response.status > 299) return undefined;
+    try {
+      const parsed = JSON.parse(response.text) as Object;
+      if (!Array.isArray(parsed)) return [];
+      const out: SideChatRow[] = [];
+      for (const raw of parsed as Object[]) {
+        const row = SideChatRow.from(raw);
+        if (row !== undefined) out.push(row);
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /** Whether this host supports agent-session side chats. */
+  async keepsSideChats(): Promise<boolean> {
+    return await this.sideChats(`${SideAgent.PREFIX}${SideAgent.LOCAL_HOST}:`) !== undefined;
+  }
+
+  /** Branch at `messageId` and attach the side record exactly as the phones do. */
+  async branchSideChat(id: string, messageId: string, title: string, run: boolean): Promise<SideChatCreated | undefined> {
+    const body: Record<string, Object> = {};
+    body['targetMessageId'] = messageId;
+    body['title'] = title;
+    const side: Record<string, Object> = {};
+    side['run'] = run;
+    body['side'] = side;
+    const response = await this.requestResponse('POST', `/api/threads/${encodeURIComponent(id)}/branch`, JSON.stringify(body));
+    return response.status >= 200 && response.status <= 299 ? this.sideChatCreated(response.text, id, run) : undefined;
+  }
+
+  /** Creates a side chat about a coding agent session in its project when
+   *  that folder exists on this host. */
+  async createSideChat(agent: SideAgent, title: string, model: string | undefined, run: boolean,
+    workspaceId: string | undefined): Promise<SideChatCreated | undefined> {
+    const body: Record<string, Object> = {};
+    body['title'] = title;
+    body['sideChat'] = agent.json();
+    const side: Record<string, Object> = {};
+    side['run'] = run;
+    body['side'] = side;
+    if (model !== undefined && model.length > 0) body['model'] = model;
+    if (workspaceId !== undefined && workspaceId.length > 0) body['workspaceId'] = workspaceId;
+    else body['noProject'] = true;
+    const response = await this.requestResponse('POST', '/api/threads', JSON.stringify(body));
+    if (response.status < 200 || response.status > 299) return undefined;
+    if (!this.responseHasSideAgent(response.text)) {
+      try {
+        const raw = JSON.parse(response.text) as Record<string, Object>;
+        const oldThread = ThreadSummary.from(raw);
+        if (oldThread !== undefined) await this.deleteThread(oldThread.id);
+      } catch (_) {
+        // No usable thread id to remove.
+      }
+      return undefined;
+    }
+    const created = this.sideChatCreated(response.text, agent.parent(), run, agent);
+    return created;
+  }
+
+  /** `PUT /api/threads/:id`, preserving the host timestamp for a preference flip. */
+  async saveSide(id: string, record: SideRecord): Promise<boolean> {
+    const metadata: Record<string, Object> = {};
+    metadata['side'] = record.json();
+    const body: Record<string, Object> = { 'skipUpdatedAt': true, 'metadata': metadata };
+    return await this.request('PUT', `/api/threads/${encodeURIComponent(id)}`, JSON.stringify(body)) !== undefined;
+  }
+
+  /** `POST /api/refs/snippets` — the reference a main chat can bring back. */
+  async createSnippet(threadId: string, messageId: string | undefined, text: string, title: string): Promise<string | undefined> {
+    const body: Record<string, Object> = { 'threadId': threadId, 'text': text, 'title': title };
+    if (messageId !== undefined) {
+      body['messageId'] = messageId;
+    }
+    const response = await this.request('POST', '/api/refs/snippets', JSON.stringify(body));
+    if (response === undefined) return undefined;
+    try {
+      const uri = AlmaApi.stringField(JSON.parse(response) as Record<string, Object>, 'uri');
+      return uri !== undefined && uri.length > 0 ? uri : undefined;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  /** Resolve an agent's cwd to the host's workspace (`POST /api/workspaces/resolve-path`). */
+  async resolveWorkspacePath(path: string): Promise<Workspace | undefined> {
+    const response = await this.request('POST', '/api/workspaces/resolve-path', JSON.stringify({ 'path': path }));
+    if (response === undefined) return undefined;
+    try {
+      const raw = JSON.parse(response) as Record<string, Object>;
+      const id = AlmaApi.stringField(raw, 'id');
+      if (id === undefined) return undefined;
+      const workspace = new Workspace();
+      workspace.id = id;
+      workspace.name = AlmaApi.stringField(raw, 'name') ?? '';
+      workspace.path = AlmaApi.stringField(raw, 'path') ?? '';
+      workspace.isTemporary = AlmaApi.boolField(raw, 'isTemporary') ?? false;
+      workspace.isWorktree = AlmaApi.boolField(raw, 'isWorktree') ?? false;
+      workspace.parentWorkspaceId = AlmaApi.stringField(raw, 'parentWorkspaceId');
+      workspace.threadCount = AlmaApi.numberField(raw, 'threadCount') ?? 0;
+      return workspace;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  private sideChatCreated(text: string, parent: string, run: boolean, agent?: SideAgent): SideChatCreated | undefined {
+    try {
+      const raw = JSON.parse(text) as Record<string, Object>;
+      const thread = ThreadSummary.from(raw);
+      if (thread === undefined) return undefined;
+      const metadataValue = raw['metadata'];
+      const metadata = metadataValue !== undefined && metadataValue !== null && typeof metadataValue === 'object' && !Array.isArray(metadataValue)
+        ? metadataValue as Record<string, Object> : ({} as Record<string, Object>);
+      const pathValue = metadata['activePath'];
+      const activePathCount = Array.isArray(pathValue) ? pathValue.length : 0;
+      const recorded = SideRecord.from(metadata['side']);
+      const selectedAgent = SideAgent.from(metadata['sideChat']) ?? agent;
+      const base = recorded?.base ?? activePathCount;
+      const side = new SideChat(recorded ?? new SideRecord(parent, base, run), selectedAgent);
+      return new SideChatCreated(thread, side, base);
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  private responseHasSideAgent(text: string): boolean {
+    try {
+      const raw = JSON.parse(text) as Record<string, Object>;
+      const metadata = raw['metadata'];
+      if (metadata === undefined || metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
+      return SideAgent.from((metadata as Record<string, Object>)['sideChat']) !== undefined;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -324,6 +608,83 @@ export class AlmaApi {
   }
 
   /**
+   * `POST /api/voice-notes` stores raw audio in the host gallery cache. The
+   * returned `VoiceNote` is sent in `userMessageMetadata.voice`, alongside the
+   * recognized words, matching the mobile clients.
+   */
+  async uploadVoiceNote(data: Uint8Array, mediaType: string = 'audio/mp4', filename: string = 'voice.m4a'):
+    Promise<VoiceNoteUploadResult> {
+    if (data.length === 0) {
+      return new VoiceNoteUploadResult(0, undefined);
+    }
+    const headers = new Map<string, string>();
+    headers.set('accept', 'application/json');
+    headers.set('content-type', mediaType);
+    headers.set('x-alma-filename', filename);
+    const response = await this.client.fetch('POST', '/api/voice-notes', headers, data);
+    this.inspect(response);
+    if (response.status < 200 || response.status > 299) {
+      Logger.warn(`upload voice note -> ${response.status}`);
+      return new VoiceNoteUploadResult(response.status, undefined);
+    }
+    try {
+      const parsed = JSON.parse(decodeUtf8(response.body)) as Record<string, Object>;
+      return new VoiceNoteUploadResult(response.status, VoiceNote.from(parsed));
+    } catch (e) {
+      return new VoiceNoteUploadResult(response.status, undefined);
+    }
+  }
+
+  /** Downloads a host voice capsule through the paired HTTP transport. */
+  async voiceNoteData(url: string): Promise<Uint8Array | undefined> {
+    if (url.length === 0) {
+      return undefined;
+    }
+    return this.imageData(url);
+  }
+
+  /** Fetches the computer's spoken version of one reply chunk. */
+  async voiceAudio(text: string): Promise<Uint8Array | undefined> {
+    if (text.length === 0) {
+      return undefined;
+    }
+    const headers = new Map<string, string>();
+    headers.set('accept', 'audio/wav');
+    headers.set('content-type', 'application/json');
+    this.device?.apply(headers);
+    const body = new util.TextEncoder().encodeInto(JSON.stringify({ 'text': text }));
+    const response = await this.client.fetch('POST', '/api/tts/generate', headers, body);
+    this.inspect(response);
+    if (response.status < 200 || response.status > 299 || response.body.length === 0) {
+      Logger.warn(`api POST /api/tts/generate -> ${response.status}`);
+      return undefined;
+    }
+    const mediaType = response.headers.get('content-type') ?? '';
+    if (mediaType.length > 0 && !mediaType.startsWith('audio/')) {
+      Logger.warn('api POST /api/tts/generate returned non-audio data');
+      return undefined;
+    }
+    return response.body;
+  }
+
+  /** `POST /api/dictation/polish` — clean up one held dictation transcript. */
+  async polishDictation(text: string): Promise<string | undefined> {
+    if (text.trim().length === 0) {
+      return undefined;
+    }
+    const response = await this.request('POST', '/api/dictation/polish', JSON.stringify({ 'text': text }));
+    if (response === undefined) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(response) as Record<string, Object>;
+      return AlmaApi.stringField(parsed, 'text');
+    } catch (e) {
+      return undefined;
+    }
+  }
+
+  /**
    * Fetches the bytes an image src names (`imageData` on Android/iOS): a
    * `data:` base64 URL, a host-local URL (`http://localhost:23001/api/…`) or
    * `/api/…` path fetched over the paired transport, a file on the host
@@ -360,6 +721,39 @@ export class AlmaApi {
       return AlmaApi.remoteBytes(src);
     }
     return undefined;
+  }
+
+  /** The chat row's server-sized image copy. Full-screen viewers keep using
+   * imageData(), so they always ask for the original. */
+  async chatImageData(src: string, tall: number): Promise<Uint8Array | undefined> {
+    const local = tall > 0 && !src.startsWith('data:') ? AlmaApi.localImagePath(src) : undefined;
+    if (local === undefined || !AlmaApi.hasSmallCopy(local)) return this.imageData(src);
+    const baseKey = local;
+    const whole = this.chatImageCache.get(`${baseKey}\nwhole`);
+    if (whole !== undefined) return whole;
+    const small = this.chatImageCache.get(`${baseKey}\nsmall`);
+    if (small !== undefined) return small;
+    const path = `${local}${local.includes('?') ? '&' : '?'}preview=${Math.max(1, Math.round(tall))}`;
+    const response = await this.client.fetch('GET', path, new Map<string, string>());
+    this.inspect(response);
+    if (response.status < 200 || response.status > 299 || response.body.length === 0) return undefined;
+    const isSmall = response.headers.get('x-alma-preview') !== undefined;
+    this.chatImageCache.set(`${baseKey}\n${isSmall ? 'small' : 'whole'}`, response.body);
+    while (this.chatImageCache.size > 64) {
+      let first: string | undefined = undefined;
+      for (const key of this.chatImageCache.keys()) {
+        first = key;
+        break;
+      }
+      if (first === undefined) break;
+      this.chatImageCache.delete(first);
+    }
+    return response.body;
+  }
+
+  private static hasSmallCopy(path: string): boolean {
+    return path.startsWith('/api/gallery/cache/') || path.startsWith('/api/files-abs-binary?') ||
+      path.startsWith('/api/herdr/image/') || path.startsWith('/api/herdr/sent?') || path.startsWith('/api/herdr/file?');
   }
 
   /** A host-local or backend path (`/api/…`), else undefined. */
@@ -531,6 +925,69 @@ export class AlmaApi {
     return text !== undefined;
   }
 
+  /** The subagent detail's task status; 404 means the registry has forgotten
+   *  this task, while other HTTP failures are retried by the caller. */
+  async subagentTaskDetail(taskId: string): Promise<AgentTaskDetail | undefined> {
+    const response = await this.requestResponse('GET', `/api/agents/tasks/${encodeURIComponent(taskId)}`, undefined);
+    if (response.status === 404) return undefined;
+    if (response.status < 200 || response.status > 299) {
+      throw new Error(`GET /api/agents/tasks/${taskId} returned HTTP ${response.status}`);
+    }
+    try {
+      return this.parseAgentTaskDetail(JSON.parse(response.text) as Record<string, Object>, taskId);
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  /** `POST /api/agents/tasks/:id/resume` with the new id/status, for the
+   *  chat's inline Resume action. `resumeAgentTask` remains the boolean API
+   *  used by the Agents screen. */
+  async resumeAgentTaskState(taskId: string): Promise<AgentTaskDetail | undefined> {
+    const response = await this.requestResponse('POST', `/api/agents/tasks/${encodeURIComponent(taskId)}/resume`, '{}');
+    if (response.status < 200 || response.status > 299) {
+      throw new Error(`POST /api/agents/tasks/${taskId}/resume returned HTTP ${response.status}`);
+    }
+    try {
+      return this.parseAgentTaskDetail(JSON.parse(response.text) as Record<string, Object>, '');
+    } catch (_) {
+      return new AgentTaskDetail();
+    }
+  }
+
+  private parseAgentTaskDetail(parsed: Record<string, Object>, fallbackTaskId: string): AgentTaskDetail {
+    const detail = new AgentTaskDetail();
+    const task = objectAt(parsed, 'task');
+    if (task !== undefined) {
+      detail.id = AlmaApi.stringField(task, 'id') ?? fallbackTaskId;
+      detail.description = AlmaApi.stringField(task, 'description') ?? '';
+      detail.prompt = AlmaApi.stringField(task, 'prompt') ?? '';
+      detail.type = AlmaApi.stringField(task, 'type') ?? '';
+      detail.model = AlmaApi.stringField(task, 'model') ?? '';
+      detail.status = AlmaApi.stringField(task, 'status') ?? '';
+      detail.updatedAt = AlmaApi.stringField(task, 'updatedAt') ?? '';
+      const result = task['result'];
+      if (typeof result === 'string') {
+        detail.result = result as string;
+      } else {
+        const resultObject = objectAt(task, 'result');
+        detail.result = AlmaApi.stringField(resultObject ?? {}, 'result') ?? '';
+        detail.error = AlmaApi.stringField(resultObject ?? {}, 'error') ?? '';
+      }
+    }
+    const messages = AlmaApi.arrayField(parsed, 'messages');
+    if (messages !== undefined) {
+      for (const raw of messages) {
+        const message = new AgentTaskMessage();
+        message.role = AlmaApi.stringField(raw, 'role') ?? '';
+        message.content = AlmaApi.stringField(raw, 'content') ?? '';
+        message.createdAt = AlmaApi.stringField(raw, 'createdAt') ?? '';
+        detail.messages.push(message);
+      }
+    }
+    return detail;
+  }
+
   /**
    * `POST /api/messages/:messageId/reactions` — add or remove one emoji
    * reaction (`op: 'add' | 'remove'`).
@@ -664,30 +1121,7 @@ export class AlmaApi {
     }
     try {
       const parsed = JSON.parse(text) as Record<string, Object>;
-      const detail = new AgentTaskDetail();
-      const task = parsed['task'];
-      if (task !== undefined && typeof task === 'object') {
-        const t = task as Record<string, Object>;
-        detail.id = AlmaApi.stringField(t, 'id') ?? taskId;
-        detail.description = AlmaApi.stringField(t, 'description') ?? '';
-        detail.prompt = AlmaApi.stringField(t, 'prompt') ?? '';
-        detail.type = AlmaApi.stringField(t, 'type') ?? '';
-        detail.model = AlmaApi.stringField(t, 'model') ?? '';
-        detail.status = AlmaApi.stringField(t, 'status') ?? '';
-        detail.result = AlmaApi.stringField(t, 'result') ?? '';
-        detail.updatedAt = AlmaApi.stringField(t, 'updatedAt') ?? '';
-      }
-      const messages = AlmaApi.arrayField(parsed, 'messages');
-      if (messages !== undefined) {
-        for (const raw of messages) {
-          const m = new AgentTaskMessage();
-          m.role = AlmaApi.stringField(raw, 'role') ?? '';
-          m.content = AlmaApi.stringField(raw, 'content') ?? '';
-          m.createdAt = AlmaApi.stringField(raw, 'createdAt') ?? '';
-          detail.messages.push(m);
-        }
-      }
-      return detail;
+      return this.parseAgentTaskDetail(parsed, taskId);
     } catch (e) {
       return undefined;
     }
@@ -891,10 +1325,13 @@ export class AlmaApi {
         const id = AlmaApi.stringField(raw, 'id');
         if (id !== undefined) {
           const model = new ModelInfo();
+          const providerId = AlmaApi.stringField(raw, 'providerId') ?? '';
           model.id = id;
+          model.modelId = id;
           model.name = AlmaApi.stringField(raw, 'name') ?? id;
-          model.providerId = AlmaApi.stringField(raw, 'providerId') ?? '';
+          model.providerId = providerId;
           model.providerName = AlmaApi.stringField(raw, 'providerName') ?? '';
+          model.agent = AlmaApi.stringField(raw, 'providerType') === 'acp';
           const caps = raw['capabilities'];
           if (caps !== undefined && typeof caps === 'object') {
             const capabilities = caps as Record<string, Object>;
@@ -918,9 +1355,12 @@ export class AlmaApi {
   }
 
   /** `PUT /api/threads/:id` — archive or unarchive a conversation. */
-  async setThreadArchived(id: string, archived: boolean): Promise<boolean> {
+  async setThreadArchived(id: string, archived: boolean, previousStatus: string = 'inbox'): Promise<boolean> {
     const metadata: Record<string, Object> = {};
     metadata['gtdStatus'] = archived ? 'archived' : 'inbox';
+    if (archived) {
+      metadata['archivedFrom'] = previousStatus.length > 0 && previousStatus !== 'archived' ? previousStatus : 'inbox';
+    }
     const body: Record<string, Object> = {};
     body['metadata'] = metadata;
     const text = await this.request('PUT', `/api/threads/${encodeURIComponent(id)}`, JSON.stringify(body));
@@ -963,6 +1403,15 @@ export class AlmaApi {
     return text !== undefined;
   }
 
+  /** `PUT /api/threads/:id` — unarchive under the prior status and clear its saved source. */
+  async restoreArchivedThread(id: string, status: string): Promise<boolean> {
+    const metadata: Record<string, Object | null> = { 'gtdStatus': status, 'archivedFrom': null };
+    const bodyValue: Record<string, Object> = {};
+    bodyValue['metadata'] = metadata;
+    const body = JSON.stringify(bodyValue);
+    return await this.request('PUT', `/api/threads/${encodeURIComponent(id)}`, body) !== undefined;
+  }
+
   /** `PUT /api/threads/:id` — set a chat's labels (`metadata.labelIds`). */
   async setThreadLabels(id: string, labelIds: string[]): Promise<boolean> {
     const metadata: Record<string, Object> = {};
@@ -973,14 +1422,19 @@ export class AlmaApi {
     return text !== undefined;
   }
 
+  /** `POST /api/threads/:id/read` — a read here syncs to the host and other devices. */
+  async markThreadRead(id: string): Promise<boolean> {
+    return (await this.request('POST', `/api/threads/${encodeURIComponent(id)}/read`, '{}')) !== undefined;
+  }
+
   /** `GET /api/trash/threads` — Recently Deleted, newest deleted first. */
   async trashedThreads(): Promise<TrashedThread[]> {
-    const text = await this.request('GET', '/api/trash/threads', undefined);
-    if (text === undefined) {
-      return [];
+    const response = await this.requestResponse('GET', '/api/trash/threads', undefined);
+    if (response.status < 200 || response.status > 299) {
+      throw new ApiRequestError(response.status, `GET /api/trash/threads returned HTTP ${response.status}`);
     }
     try {
-      const parsed = JSON.parse(text) as Record<string, Object>;
+      const parsed = JSON.parse(response.text) as Record<string, Object>;
       const rows = AlmaApi.arrayField(parsed, 'threads');
       if (rows === undefined) {
         return [];
@@ -1000,12 +1454,13 @@ export class AlmaApi {
 
   /** `POST /api/trash/threads/:id/restore` — back on the list. */
   async restoreThread(id: string): Promise<ThreadSummary | undefined> {
-    const text = await this.request('POST', `/api/trash/threads/${encodeURIComponent(id)}/restore`, '{}');
-    if (text === undefined) {
-      return undefined;
+    const path = `/api/trash/threads/${encodeURIComponent(id)}/restore`;
+    const response = await this.requestResponse('POST', path, '{}');
+    if (response.status < 200 || response.status > 299) {
+      throw new ApiRequestError(response.status, `POST ${path} returned HTTP ${response.status}`);
     }
     try {
-      const parsed = JSON.parse(text) as Record<string, Object>;
+      const parsed = JSON.parse(response.text) as Record<string, Object>;
       const thread = parsed['thread'];
       if (thread !== undefined && typeof thread === 'object') {
         return ThreadSummary.from(thread as Record<string, Object>);
@@ -1018,10 +1473,12 @@ export class AlmaApi {
 
   /** `DELETE /api/trash/threads/:id` — out of Recently Deleted for good. */
   async purgeThread(id: string): Promise<boolean> {
-    const headers = new Map<string, string>();
-    headers.set('accept', 'application/json');
-    const response = await this.client.fetch('DELETE', `/api/trash/threads/${encodeURIComponent(id)}`, headers);
-    return response.status >= 200 && response.status <= 299;
+    const path = `/api/trash/threads/${encodeURIComponent(id)}`;
+    const response = await this.requestResponse('DELETE', path, undefined);
+    if (response.status < 200 || response.status > 299) {
+      throw new ApiRequestError(response.status, `DELETE ${path} returned HTTP ${response.status}`);
+    }
+    return true;
   }
 
   /** `GET /api/settings` — the host's settings (ui.projectThreadSort / Order etc.). */
@@ -1060,6 +1517,24 @@ export class AlmaApi {
       }
     }
     const ui: Record<string, Object> = {};
+    ui['projectThreadOrder'] = map;
+    const body: Record<string, Object> = {};
+    body['ui'] = ui;
+    const text = await this.request('PUT', '/api/settings', JSON.stringify(body));
+    return text !== undefined;
+  }
+
+  /** `PUT /api/settings` — enable manual order and persist the dragged rows together. */
+  async setProjectThreadManualOrder(order: ProjectThreadOrder): Promise<boolean> {
+    const map: Record<string, Object> = {};
+    for (const projectId of order.projectIds()) {
+      const ids = order.idsFor(projectId);
+      if (ids.length > 0) {
+        map[projectId] = ids;
+      }
+    }
+    const ui: Record<string, Object> = {};
+    ui['projectThreadSort'] = 'manual';
     ui['projectThreadOrder'] = map;
     const body: Record<string, Object> = {};
     body['ui'] = ui;
@@ -1197,6 +1672,37 @@ export class AlmaApi {
     return this.putSettings(BackgroundModelInfo.body(kind, id));
   }
 
+  /** `POST /api/translate/live` — translates one or more completed prose blocks. */
+  async translateLive(segments: string[], source: string, target: string): Promise<LiveTranslationResponse | undefined> {
+    const body: Record<string, Object> = {};
+    body['segments'] = segments;
+    body['source'] = source;
+    body['target'] = target;
+    const text = await this.request('POST', '/api/translate/live', JSON.stringify(body));
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(text) as Record<string, Object>;
+      const result = new LiveTranslationResponse();
+      const translations = parsed['translations'];
+      if (Array.isArray(translations)) {
+        for (const value of translations as Object[]) {
+          result.translations.push(typeof value === 'string' ? value as string : '');
+        }
+      }
+      const skipped = parsed['skipped'];
+      if (Array.isArray(skipped)) {
+        for (const value of skipped as Object[]) {
+          result.skipped.push(value === true);
+        }
+      }
+      return result;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
   /** `PUT /api/settings` `skillExtraction.<key>` — the Skills page's two
    *  switches. */
   async setSkillExtraction(key: string, on: boolean): Promise<boolean> {
@@ -1280,6 +1786,126 @@ export class AlmaApi {
     } catch (e) {
       return out;
     }
+  }
+
+  /** The share record for a widgetRenderer card, loaded from the phone clients' existing endpoint. */
+  async widgetShare(sourceKey: string, refresh: boolean = false): Promise<WidgetShareInfo | undefined> {
+    if (!refresh && this.widgetShareCache.has(sourceKey)) return this.widgetShareCache.get(sourceKey);
+    if (refresh) this.widgetShareListLoaded = false;
+    if (!this.widgetShareListLoaded) {
+      if (this.widgetShareFlight === undefined) this.widgetShareFlight = this.loadWidgetShareList(refresh);
+      try {
+        await this.widgetShareFlight;
+      } catch (_) {
+        this.widgetShareListLoaded = false;
+        this.widgetShareFlight = undefined;
+      }
+    }
+    return this.widgetShareCache.get(sourceKey);
+  }
+
+  private async loadWidgetShareList(refresh: boolean): Promise<void> {
+    let response: ApiRawResponse;
+    try {
+      response = await this.requestResponse('GET', refresh ? '/api/cards/shares?refresh=1' : '/api/cards/shares', undefined);
+    } catch (_) {
+      this.widgetShareListLoaded = false;
+      this.widgetShareFlight = undefined;
+      return;
+    }
+    if (response.status < 200 || response.status > 299) {
+      this.widgetShareListLoaded = false;
+      this.widgetShareFlight = undefined;
+      return;
+    }
+    try {
+      const body = JSON.parse(response.text) as Record<string, Object>;
+      const rows = AlmaApi.arrayField(body, 'shares') ?? [];
+      this.widgetShareCache.clear();
+      for (const raw of rows) {
+        const info = WidgetShareInfo.from(raw);
+        if (info !== undefined) this.widgetShareCache.set(info.sourceKey, info);
+      }
+      this.widgetShareListLoaded = true;
+    } catch (_) {
+      this.widgetShareListLoaded = false;
+    }
+    this.widgetShareFlight = undefined;
+  }
+
+  /** Publishes a raw widgetRenderer card through the phone clients' existing POST /api/cards/share route. */
+  async shareWidget(sourceKey: string, title: string, description: string, html: string,
+    dark: boolean, cardId: string = ''): Promise<WidgetShareInfo | undefined> {
+    const body: Record<string, Object> = { 'sourceKey': sourceKey, 'dark': dark, 'html': html };
+    if (title.length > 0) body['title'] = title;
+    if (description.length > 0) body['description'] = description;
+    if (cardId.length > 0) body['cardId'] = cardId;
+    const response = await this.requestResponse('POST', '/api/cards/share', JSON.stringify(body));
+    if (response.status < 200 || response.status > 299) return undefined;
+    try {
+      const info = WidgetShareInfo.from(JSON.parse(response.text) as Record<string, Object>);
+      if (info !== undefined) {
+        this.widgetShareCache.set(sourceKey, info);
+        this.widgetShareListLoaded = false;
+      }
+      return info;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  async updateWidgetShareExpiry(sourceKey: string, slug: string, days: number): Promise<WidgetShareInfo | undefined> {
+    const body = JSON.stringify({ 'sourceKey': sourceKey, 'slug': slug, 'expiresInDays': days });
+    const response = await this.requestResponse('PATCH', '/api/cards/share', body);
+    return this.updatedWidgetShare(response, sourceKey);
+  }
+
+  async updateWidgetSharePasscode(sourceKey: string, slug: string, passcode: string): Promise<WidgetShareInfo | undefined> {
+    const body = JSON.stringify({ 'sourceKey': sourceKey, 'slug': slug, 'passcode': passcode });
+    const response = await this.requestResponse('PATCH', '/api/cards/share', body);
+    return this.updatedWidgetShare(response, sourceKey);
+  }
+
+  private updatedWidgetShare(response: ApiRawResponse, sourceKey: string): WidgetShareInfo | undefined {
+    if (response.status < 200 || response.status > 299) return undefined;
+    try {
+      const info = WidgetShareInfo.from(JSON.parse(response.text) as Record<string, Object>);
+      if (info !== undefined) this.widgetShareCache.set(sourceKey, info);
+      return info;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  async unshareWidget(sourceKey: string, slug: string): Promise<boolean> {
+    const path = `/api/cards/share?sourceKey=${encodeURIComponent(sourceKey)}&slug=${encodeURIComponent(slug)}`;
+    const response = await this.requestResponse('DELETE', path, undefined);
+    if (response.status < 200 || response.status > 299) return false;
+    this.widgetShareCache.delete(sourceKey);
+    this.widgetShareListLoaded = false;
+    return true;
+  }
+
+  /** The mobile message link action, backed by the host's herdr open-url route. */
+  async openUrlOnComputer(url: string): Promise<boolean | undefined> {
+    const response = await this.requestResponse('POST', '/api/herdr/open-url',
+      JSON.stringify({ 'url': url, 'chrome': true }));
+    if (response.status === 404) return undefined;
+    return response.status >= 200 && response.status <= 299;
+  }
+
+  /** Fetches one companion asset using the exact `/api/cards/:id/assets/*`
+   * route the iOS and Android widget WebViews load through their paired host. */
+  async widgetAssetData(path: string): Promise<WidgetAssetData | undefined> {
+    if (!path.startsWith('/api/cards/') || !path.includes('/assets/')) return undefined;
+    const headers = new Map<string, string>();
+    headers.set('accept', '*/*');
+    this.device?.apply(headers);
+    const response = await this.client.fetch('GET', path, headers);
+    this.inspect(response);
+    if (response.status < 200 || response.status > 299) return undefined;
+    const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
+    return new WidgetAssetData(response.body, contentType.split(';', 1)[0].trim());
   }
 
   /** `GET /api/plugins/commands` — the commands the host's plugins registered. */
@@ -1422,8 +2048,13 @@ export class AlmaApi {
     return this.request('GET', path, undefined);
   }
 
-  /** A request returning the response body as text, or undefined on a non-2xx. */
-  private async request(method: string, path: string, jsonBody: string | undefined): Promise<string | undefined> {
+  /**
+   * Calls a host endpoint while preserving its HTTP status. Settings pages use
+   * this for optional routes such as quotas, where an older host's 400/404
+   * needs to be distinguished from a network failure. Device identity and the
+   * encrypted HostTransport still apply to every request.
+   */
+  async requestResponse(method: string, path: string, jsonBody: string | undefined): Promise<ApiRawResponse> {
     const headers = new Map<string, string>();
     headers.set('accept', 'application/json');
     this.device?.apply(headers);
@@ -1434,15 +2065,30 @@ export class AlmaApi {
     }
     const response: TunnelHttpResponse = await this.client.fetch(method, path, headers, body);
     this.inspect(response);
+    const out = new ApiRawResponse();
+    out.status = response.status;
+    try {
+      out.text = decodeUtf8(response.body);
+    } catch (e) {
+      out.text = '';
+    }
+    return out;
+  }
+
+  /** POST used by the phone clients' generated tool and step summaries. */
+  async post(path: string, body: Record<string, Object>): Promise<ToolGroupSummaryResponse> {
+    const response = await this.requestResponse('POST', path, JSON.stringify(body));
+    return new ToolGroupSummaryResponse(response.status, response.text);
+  }
+
+  /** A request returning the response body as text, or undefined on a non-2xx. */
+  private async request(method: string, path: string, jsonBody: string | undefined): Promise<string | undefined> {
+    const response = await this.requestResponse(method, path, jsonBody);
     if (response.status < 200 || response.status > 299) {
       Logger.warn(`api ${method} ${path} -> ${response.status}`);
       return undefined;
     }
-    try {
-      return decodeUtf8(response.body);
-    } catch (e) {
-      return undefined;
-    }
+    return response.text;
   }
 
   static stringField(obj: Record<string, Object>, key: string): string | undefined {
@@ -1609,6 +2255,12 @@ export class UpdateCheckResult {
   message: string | undefined = undefined;
 }
 
+/** The index-aligned response from `POST /api/translate/live`. */
+export class LiveTranslationResponse {
+  translations: string[] = [];
+  skipped: boolean[] = [];
+}
+
 export class DiscoveredAgent {
   name: string = '';
   type: string = '';
@@ -1633,6 +2285,7 @@ export class AgentTaskDetail {
   model: string = '';
   status: string = '';
   result: string = '';
+  error: string = '';
   updatedAt: string = '';
   messages: AgentTaskMessage[] = [];
 }
@@ -1644,6 +2297,13 @@ export class AgentTask {
   type: string = '';
   status: string = '';
   updatedAt: string = '';
+}
+
+/** One stored or live ordinary-chat subagent transcript. */
+export class SubagentTranscriptRow {
+  toolCallId: string = '';
+  taskId: string | undefined = undefined;
+  message: ChatMessageDto = new ChatMessageDto();
 }
 
 /** The `GET /api/agents` answer: installed CLIs, running tasks, recent ones. */
@@ -1687,13 +2347,28 @@ export class Workspace {
 
 /** One model the host offers (`GET /api/models`). */
 export class ModelInfo {
+  /** `<providerId>:<modelId>`, the key a chat stores as its model. */
   id: string = '';
   name: string = '';
   providerId: string = '';
   providerName: string = '';
+  /** The model's own id without its provider prefix (`GET /api/models` `id`). */
+  modelId: string = '';
   /** Whether the model supports reasoning effort levels. */
   reasoning: boolean = false;
   reasoningLevels: string[] = [];
+  /** An ACP agent rather than a provider's model (`providerType: "acp"`). */
+  agent: boolean = false;
+
+  /** A name without its resource path (Fireworks `accounts/<acct>/models/<name>`). */
+  static shortName(name: string): string {
+    if (!name.startsWith('accounts/')) return name;
+    const parts = name.split('/', 4);
+    if (parts.length !== 4 || parts[1].length === 0 || parts[3].length === 0) return name;
+    if (parts[2] !== 'models' && parts[2] !== 'routers') return name;
+    const model = parts[1] === 'fireworks' ? parts[3] : `${parts[1]}/${parts[3]}`;
+    return parts[2] === 'routers' ? `${model} · router` : model;
+  }
 }
 
 /** The fields of `/api/health` this client reads. */
@@ -1707,14 +2382,22 @@ export class HealthInfo {
 export class ThreadSummary {
   id: string = '';
   title: string = '';
+  /** The bot this is (or was) the 1:1 chat of (`metadata.botDm.botId`). */
+  botDmId: string | undefined = undefined;
   isGenerating: boolean = false;
   isFavorited: boolean = false;
+  /** Renamed by a person (`metadata.titleByUser`), not named by Alma. */
+  titleByUser: boolean = false;
+  /** Last read on any device (`metadata.readAt`), in epoch milliseconds. */
+  readAt: number | undefined = undefined;
   workspaceId: string | undefined = undefined;
   updatedAt: string = '';
   createdAt: string = '';
   model: string | undefined = undefined;
   /** The GTD status: "archived" keeps a chat off the list (metadata.gtdStatus). */
   gtdStatus: string = '';
+  /** The GTD status to restore when leaving Archived (`metadata.archivedFrom`). */
+  archivedFrom: string | undefined = undefined;
   /** Labels the chat carries (`metadata.labelIds`). */
   labelIds: string[] = [];
   /** Pinned among the favorites (`isFavoritePinned` / `favoritePinnedOrder`). */
@@ -1724,6 +2407,10 @@ export class ThreadSummary {
   leadParentId: string | undefined = undefined;
   /** Desktop sidebar pin slot (1..3). */
   sidebarPinSlot: number | undefined = undefined;
+  /** A chat started for a background task (`metadata.personalRun`). */
+  isBackgroundRun: boolean = false;
+  /** Message the host will send later (`metadata.scheduledSend`). */
+  scheduledSend: ScheduledSend | undefined = undefined;
 
   /** True when the chat is archived on the host. */
   isArchived(): boolean {
@@ -1735,17 +2422,24 @@ export class ThreadSummary {
     const copy = new ThreadSummary();
     copy.id = this.id;
     copy.title = this.title;
+    copy.botDmId = this.botDmId;
     copy.isGenerating = this.isGenerating;
     copy.isFavorited = this.isFavorited;
+    copy.titleByUser = this.titleByUser;
+    copy.readAt = this.readAt;
     copy.workspaceId = this.workspaceId;
     copy.updatedAt = this.updatedAt;
     copy.createdAt = this.createdAt;
     copy.model = this.model;
     copy.gtdStatus = this.gtdStatus;
+    copy.archivedFrom = this.archivedFrom;
     copy.isFavoritePinned = this.isFavoritePinned;
     copy.favoritePinnedOrder = this.favoritePinnedOrder;
     copy.leadParentId = this.leadParentId;
     copy.sidebarPinSlot = this.sidebarPinSlot;
+    copy.isBackgroundRun = this.isBackgroundRun;
+    copy.scheduledSend = this.scheduledSend !== undefined
+      ? new ScheduledSend(this.scheduledSend.text, this.scheduledSend.at) : undefined;
     copy.labelIds = this.labelIds.slice();
     return copy;
   }
@@ -1774,7 +2468,14 @@ export class ThreadSummary {
     const metadata = raw['metadata'];
     if (metadata !== undefined && typeof metadata === 'object') {
       const meta = metadata as Record<string, Object>;
+      const botDm = objectAt(meta, 'botDm');
+      thread.botDmId = botDm === undefined ? undefined : AlmaApi.stringField(botDm, 'botId');
+      thread.titleByUser = AlmaApi.boolField(meta, 'titleByUser') ?? false;
+      thread.readAt = AlmaApi.numberField(meta, 'readAt');
+      thread.isBackgroundRun = meta['personalRun'] !== undefined && meta['personalRun'] !== null;
+      thread.scheduledSend = ScheduledSend.fromMetadata(meta);
       thread.gtdStatus = AlmaApi.stringField(meta, 'gtdStatus') ?? '';
+      thread.archivedFrom = AlmaApi.stringField(meta, 'archivedFrom');
       const labels = AlmaApi.arrayField(meta, 'labelIds');
       if (labels !== undefined) {
         for (const entry of labels) {
@@ -1901,6 +2602,18 @@ export class ProjectThreadOrder {
     this.map.set(projectId, ids.slice());
   }
 
+  /** Replace the visible order while keeping ids that are currently hidden. */
+  putVisible(projectId: string, visibleIds: string[]): void {
+    const visible = new Set<string>(visibleIds);
+    const ids = visibleIds.slice();
+    for (const id of this.idsFor(projectId)) {
+      if (!visible.has(id)) {
+        ids.push(id);
+      }
+    }
+    this.map.set(projectId, ids);
+  }
+
   idsFor(projectId: string): string[] {
     return this.map.get(projectId) ?? [];
   }
@@ -1976,8 +2689,21 @@ export class UploadedImage {
   filePath: string | undefined = undefined;
 }
 
+/** Upload status is retained so an older host's 404 can fall back to text. */
+export class VoiceNoteUploadResult {
+  readonly status: number;
+  readonly note: VoiceNote | undefined;
+
+  constructor(status: number, note: VoiceNote | undefined) {
+    this.status = status;
+    this.note = note;
+  }
+}
+
 /** One file/attachment part of a message. */
 export class MessageAttachment {
+  /** Original message part index. */
+  index: number = -1;
   mediaType: string = '';
   url: string = '';
   filename: string = '';
@@ -1985,6 +2711,10 @@ export class MessageAttachment {
 
 /** One tool-call part of a message: its name, state and the text of its input/output. */
 export class ToolCallPart {
+  /** Original message part index. */
+  index: number = -1;
+  /** `toolCallId` from the original UIMessage part. */
+  toolCallId: string = '';
   toolName: string = '';
   /** 'input-streaming' | 'input-available' | 'output-available' | 'output-error' ... */
   state: string = '';
@@ -1994,6 +2724,68 @@ export class ToolCallPart {
   outputText: string = '';
   /** The error message when the call failed. */
   errorText: string = '';
+  /** A completed widgetRenderer call becomes an Artifact Card in the chat. */
+  widgetHTML: string = '';
+  widgetTitle: string = '';
+  widgetDescription: string = '';
+  widgetCardId: string = '';
+  widgetVersion: number = 0;
+  widgetSeamless: boolean = false;
+  /** Original values needed by Task / Agent status and result handling. */
+  inputData: Object | undefined = undefined;
+  outputData: Object | undefined = undefined;
+  rawPart: Record<string, Object> | undefined = undefined;
+}
+
+/** The share state returned by the mobile clients' `/api/cards/shares` and share mutation routes. */
+export class WidgetShareInfo {
+  sourceKey: string = '';
+  cardId: string = '';
+  slug: string = '';
+  shareUrl: string = '';
+  title: string = '';
+  publishedHash: string = '';
+  currentHash: string = '';
+  visibility: string = 'unlisted';
+  viewCount: number = 0;
+  expiresAt: string = '';
+
+  static from(raw: Record<string, Object>): WidgetShareInfo | undefined {
+    const sourceKey = AlmaApi.stringField(raw, 'sourceKey');
+    const slug = AlmaApi.stringField(raw, 'slug');
+    const shareUrl = AlmaApi.stringField(raw, 'shareUrl');
+    if (sourceKey === undefined || sourceKey.length === 0 || slug === undefined || slug.length === 0 ||
+      shareUrl === undefined || shareUrl.length === 0) return undefined;
+    const info = new WidgetShareInfo();
+    info.sourceKey = sourceKey;
+    info.cardId = AlmaApi.stringField(raw, 'cardId') ?? '';
+    info.slug = slug;
+    info.shareUrl = shareUrl;
+    info.title = AlmaApi.stringField(raw, 'title') ?? '';
+    info.publishedHash = AlmaApi.stringField(raw, 'publishedHash') ?? '';
+    info.currentHash = AlmaApi.stringField(raw, 'currentHash') ?? '';
+    info.visibility = AlmaApi.stringField(raw, 'visibility') ?? 'unlisted';
+    info.viewCount = Math.max(0, AlmaApi.numberField(raw, 'viewCount') ?? 0);
+    info.expiresAt = AlmaApi.stringField(raw, 'expiresAt') ?? '';
+    return info;
+  }
+}
+
+/** One emoji the current user put on a message (`metadata.reactions`). */
+export class MessageReactionDto {
+  emoji: string = '';
+  reactedAt: string = '';
+
+  static from(raw: Object): MessageReactionDto | undefined {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const fields = raw as Record<string, Object>;
+    const emoji = AlmaApi.stringField(fields, 'emoji');
+    if (emoji === undefined || emoji.length === 0) return undefined;
+    const result = new MessageReactionDto();
+    result.emoji = emoji;
+    result.reactedAt = AlmaApi.stringField(fields, 'reactedAt') ?? '';
+    return result;
+  }
 }
 
 /** Formats an arbitrary JSON value (parsed or raw) for a tool input/output panel. */
@@ -2015,6 +2807,38 @@ export function formatToolPayload(value: Object | undefined): string {
   } catch (e) {
     return '';
   }
+}
+
+const CHAT_NO_OUTPUT_WORDS = '(?:no output|nothing to report|无输出|無輸出|没有输出|沒有輸出|无内容|出力なし)';
+const CHAT_NO_OUTPUT_BARE = new RegExp(`^[\\s"'\`*_“”「」『』]*${CHAT_NO_OUTPUT_WORDS}[\\s"'\`*_“”「」『』。.]*$`, 'iu');
+const CHAT_NO_OUTPUT_TAIL = new RegExp(`[(（]\\s*${CHAT_NO_OUTPUT_WORDS}\\s*[)）][\\s"'\`*_“”「」『』。.]*$`, 'iu');
+const CHAT_NO_OUTPUT_BRACKET_STRAY = new RegExp(`^[\\s"'\`*_“”「」『』]*[(（]\\s*${CHAT_NO_OUTPUT_WORDS}[^()（）\\n]{0,16}[)）][\\s"'\`*_“”「」『』。.]*$`, 'iu');
+
+function chatWholeNoOutputSentinel(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length > 0 && (CHAT_NO_OUTPUT_BARE.test(trimmed) || CHAT_NO_OUTPUT_BRACKET_STRAY.test(trimmed));
+}
+
+function chatNoOutputSentinel(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length > 0 && (chatWholeNoOutputSentinel(trimmed) || CHAT_NO_OUTPUT_TAIL.test(trimmed));
+}
+
+/** The finished-reply counterpart of shared/lib/noOutputReply.ts. */
+function silentBotReply(message: Record<string, Object>, metadata: Record<string, Object>, role: string): boolean {
+  if (role !== 'assistant') return false;
+  const parts = AlmaApi.arrayField(message, 'parts') ?? [];
+  if (parts.length === 0) return false;
+  const types = parts.map((part: Record<string, Object>) => AlmaApi.stringField(part, 'type') ?? '');
+  const text = parts.filter((part: Record<string, Object>) => AlmaApi.stringField(part, 'type') === 'text')
+    .map((part: Record<string, Object>) => AlmaApi.stringField(part, 'text') ?? '').join('\n').trim();
+  const allText = types.every((type: string) => type === 'text');
+  if (allText && metadata['personal'] !== undefined && metadata['personal'] !== null && chatNoOutputSentinel(text)) {
+    return true;
+  }
+  if (!types.every((type: string) => type === 'text' || type === 'step-start' || type === 'reasoning')) return false;
+  const resources = AlmaApi.arrayField(metadata, 'endResources');
+  return (resources === undefined || resources.length === 0) && chatWholeNoOutputSentinel(text);
 }
 
 export class ChatMessageDto {
@@ -2039,11 +2863,52 @@ export class ChatMessageDto {
   toolState: string = '';
   /** Every tool part the message carries, for the expandable call cards. */
   tools: ToolCallPart[] = [];
+  /** Reasoning, tools, text and separators in their original wire order. */
+  activityItems: ActivityItem[] = [];
   /** File/image parts the message carries. */
   attachments: MessageAttachment[] = [];
   /** The message this one answers (`metadata.replyTo`), for the quote strip. */
   replyTo: ReplyTo | undefined = undefined;
+  /** The audio capsule stored in `metadata.voice`. */
+  voice: VoiceNote | undefined = undefined;
+  /** A compacted history row, which is not a reply to read aloud. */
+  isCompactionSummary: boolean = false;
+  /** A visible divider for a saved context compaction. */
+  isCompactionIndicator: boolean = false;
+  /** Reply id and kept-tail boundary for a mid-turn compaction. */
+  liveTurnMessageId: string | undefined = undefined;
+  compactedPartsBefore: number | undefined = undefined;
+  /** Number of wire parts, including parts the activity timeline does not draw. */
+  wirePartCount: number = 0;
+  compactedMessageCount: number | undefined = undefined;
+  originalTokens: number | undefined = undefined;
+  compactedTokens: number | undefined = undefined;
+  compactionSummary: string | undefined = undefined;
+  /** A reply the host marked as a repeated personal-chat answer. */
+  isHiddenRepeat: boolean = false;
+  /** Internal rows that the mobile bot messenger does not draw. */
+  isSilentReply: boolean = false;
+  isPersonalNudge: boolean = false;
+  isRecoveryInjected: boolean = false;
+  /** The reply hands off files or pages and therefore has user-facing content. */
+  hasEndResources: boolean = false;
+  /** Message-level fallback thinking time for older hosts without per-part stamps. */
+  reasoningDuration: number | undefined = undefined;
   createdAt: string = '';
+  /** Whether `metadata.botAuthor` identifies a bot-authored room reply. */
+  botAuthored: boolean = false;
+  /** Bot room author fields used by messenger grouping and its ran badge. */
+  botAuthorId: string = '';
+  botAuthorSlug: string = '';
+  botAuthorName: string = '';
+  botAuthorAvatar: string = '';
+  botAuthorColor: string = '';
+  botAuthorHarness: string = '';
+  botAuthorModelName: string = '';
+  /** Reactions owned by the current user; tapping one removes it. */
+  reactions: MessageReactionDto[] = [];
+  /** Whether this assistant row was posted whole by the personal agent. */
+  isPostedWhole: boolean = false;
 
   /**
    * The row's identity across the optimistic -> server swap: the send
@@ -2075,6 +2940,7 @@ export class ChatMessageDto {
       dto.role = AlmaApi.stringField(msg, 'role') ?? '';
       const parts = AlmaApi.arrayField(msg, 'parts');
       if (parts !== undefined) {
+        dto.wirePartCount = parts.length;
         const texts: string[] = [];
         const reasonings: string[] = [];
         for (let index = 0; index < parts.length; index++) {
@@ -2083,6 +2949,9 @@ export class ChatMessageDto {
           const text = AlmaApi.stringField(part, 'text');
           if (kind === 'reasoning' || kind === 'reasoning_text') {
             dto.addTextPart(index, true, text ?? '');
+            const duration = AlmaApi.numberField(part, 'reasoningDurationMs');
+            dto.activityItems.push(new ActivityItem(index, 'reasoning', text ?? '', '',
+              AlmaApi.stringField(part, 'state') ?? '', duration === undefined ? undefined : duration / 1000));
             if (text !== undefined) {
               reasonings.push(text);
             }
@@ -2092,10 +2961,12 @@ export class ChatMessageDto {
           // `tool-<name>` — not a plain "tool" type (`Models.kt:296-297`).
           if (kind === 'file') {
             const attachment = new MessageAttachment();
+            attachment.index = index;
             attachment.mediaType = AlmaApi.stringField(part, 'mediaType') ?? '';
             attachment.url = AlmaApi.stringField(part, 'url') ?? '';
             attachment.filename = AlmaApi.stringField(part, 'filename') ?? '';
             dto.attachments.push(attachment);
+            dto.activityItems.push(new ActivityItem(index, 'attachment'));
             continue;
           }
           if (kind !== undefined && (kind === 'dynamic-tool' || kind.startsWith('tool-'))) {
@@ -2113,15 +2984,48 @@ export class ChatMessageDto {
             // Carry the full tool part for the expandable card: input (or rawInput),
             // output (some hosts send `result`), and any error text.
             const tool = new ToolCallPart();
+            tool.index = index;
+            tool.toolCallId = AlmaApi.stringField(part, 'toolCallId') ?? '';
             tool.toolName = name !== undefined && name.length > 0 ? name : 'tool';
             tool.state = state ?? '';
             const rawInput = part['input'] ?? part['rawInput'];
+            tool.inputData = rawInput;
             tool.inputText = formatToolPayload(rawInput);
             const rawOutput = part['output'] ?? part['result'];
+            tool.outputData = rawOutput;
             tool.outputText = formatToolPayload(rawOutput);
             tool.errorText = AlmaApi.stringField(part, 'errorText') ?? '';
+            tool.rawPart = part;
             dto.tools.push(tool);
+            const input = objectAt(part, 'input') ?? objectAt(part, 'rawInput');
+            const output = objectAt(part, 'output') ?? objectAt(part, 'result');
+            const completionResult = (input === undefined ? undefined : AlmaApi.stringField(input, 'result')) ??
+              (output === undefined ? undefined : AlmaApi.stringField(output, 'result')) ?? '';
+            const hasCompletion = tool.toolName === 'AttemptCompletion' && completionResult.length > 0;
+            const isQuestion = tool.toolName === 'AskUserQuestion' || tool.toolName === 'ask_user_question';
+            const widgetHTML = tool.toolName === 'widgetRenderer' && input !== undefined
+              ? AlmaApi.stringField(input, 'html') : undefined;
+            const hasWidgetHTML = widgetHTML !== undefined && widgetHTML.length > 0;
+            if (tool.toolName === 'widgetRenderer' && tool.state !== 'input-streaming' && hasWidgetHTML) {
+              tool.widgetHTML = widgetHTML;
+              tool.widgetTitle = AlmaApi.stringField(input!, 'title') ?? '';
+              tool.widgetDescription = AlmaApi.stringField(input!, 'description') ?? '';
+              tool.widgetCardId = AlmaApi.stringField(input!, 'cardId') ?? '';
+              tool.widgetVersion = AlmaApi.numberField(input!, 'version') ?? 0;
+              tool.widgetSeamless = AlmaApi.boolField(input!, 'seamless') ?? false;
+            }
+            if (hasCompletion) {
+              dto.activityItems.push(new ActivityItem(index, 'completion-text', completionResult));
+              texts.push(completionResult);
+            } else if (tool.toolName !== 'AttemptCompletion') {
+              const exceptional = isQuestion || hasWidgetHTML;
+              dto.activityItems.push(new ActivityItem(index, exceptional ? 'tool-break' : 'tool', '', tool.toolName,
+                tool.state, undefined, AlmaApi.stringField(part, 'toolCallId') ?? ''));
+            }
             continue;
+          }
+          if (kind === 'text' && (text ?? '').length > 0) {
+            dto.activityItems.push(new ActivityItem(index, 'text', text ?? ''));
           }
           if (text !== undefined) {
             texts.push(text);
@@ -2141,7 +3045,56 @@ export class ChatMessageDto {
       dto.slotId = AlmaApi.stringField(meta, 'slotId');
       dto.optimisticId = AlmaApi.stringField(meta, 'optimisticId');
       dto.depth = AlmaApi.numberField(meta, 'depth');
+      dto.isCompactionSummary = meta['isCompactionSummary'] === true;
+      dto.isCompactionIndicator = meta['isCompactionIndicator'] === true;
+      dto.liveTurnMessageId = AlmaApi.stringField(meta, 'liveTurnMessageId');
+      dto.compactedPartsBefore = AlmaApi.numberField(meta, 'compactedPartsBefore');
+      dto.compactedMessageCount = AlmaApi.numberField(meta, 'compactedMessageCount');
+      dto.originalTokens = AlmaApi.numberField(meta, 'originalTokens');
+      dto.compactedTokens = AlmaApi.numberField(meta, 'compactedTokens');
+      dto.compactionSummary = AlmaApi.stringField(meta, 'compactionSummary');
+      const duplicateOf = AlmaApi.stringField(meta, 'personalDuplicateOf');
+      dto.isHiddenRepeat = duplicateOf !== undefined && duplicateOf.length > 0;
+      const endResources = AlmaApi.arrayField(meta, 'endResources');
+      dto.hasEndResources = endResources !== undefined && endResources.length > 0;
+      dto.reasoningDuration = AlmaApi.numberField(meta, 'reasoningDuration');
+      // The mobile clients use key presence: a present JSON null still marks
+      // a reply posted whole by the personal agent.
+      dto.isPostedWhole = dto.role === 'assistant' && meta['personal'] !== undefined;
+      dto.isPersonalNudge = dto.role === 'user' && meta['personalNudge'] === true;
+      const source = AlmaApi.stringField(meta, 'source');
+      dto.isRecoveryInjected = dto.role === 'user' && (meta['isRecoveryInjected'] === true || source === 'recovery' ||
+        dto.text.startsWith('[System: The app was restarted while you were in the middle of a task') ||
+        dto.text.startsWith('[System: The app was restarted mid-task'));
+      const rawMessage = objectAt(raw, 'message');
+      if (rawMessage !== undefined) dto.isSilentReply = silentBotReply(rawMessage, meta, dto.role);
+      const botAuthor = objectAt(meta, 'botAuthor');
+      const botId = botAuthor === undefined ? undefined :
+        (AlmaApi.stringField(botAuthor, 'botId') ?? AlmaApi.stringField(botAuthor, 'id'));
+      const botName = botAuthor === undefined ? undefined : AlmaApi.stringField(botAuthor, 'name');
+      dto.botAuthored = (botId !== undefined && botId.length > 0) || (botName !== undefined && botName.length > 0);
+      if (botAuthor !== undefined) {
+        dto.botAuthorId = botId ?? '';
+        dto.botAuthorSlug = AlmaApi.stringField(botAuthor, 'slug') ?? dto.botAuthorId;
+        dto.botAuthorName = botName ?? dto.botAuthorSlug;
+        dto.botAuthorAvatar = AlmaApi.stringField(botAuthor, 'avatar') ?? '';
+        dto.botAuthorColor = AlmaApi.stringField(botAuthor, 'color') ?? '';
+        dto.botAuthorHarness = AlmaApi.stringField(botAuthor, 'harness') ?? '';
+        dto.botAuthorModelName = AlmaApi.stringField(botAuthor, 'modelName') ?? '';
+      }
+      const reactionRows = AlmaApi.arrayField(meta, 'reactions');
+      if (reactionRows !== undefined) {
+        const seen = new Set<string>();
+        for (const reactionRaw of reactionRows) {
+          const reaction = MessageReactionDto.from(reactionRaw);
+          if (reaction !== undefined && !seen.has(reaction.emoji)) {
+            seen.add(reaction.emoji);
+            dto.reactions.push(reaction);
+          }
+        }
+      }
       dto.replyTo = ReplyTo.from(objectAt(meta, 'replyTo'));
+      dto.voice = VoiceNote.from(objectAt(meta, 'voice'));
       dto.streamEpoch = AlmaApi.stringField(meta, 'streamEpoch') ?? '';
       const sequence = AlmaApi.numberField(meta, 'streamSeq');
       if (sequence !== undefined && Number.isInteger(sequence) && sequence >= 0) {

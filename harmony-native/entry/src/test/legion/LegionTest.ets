@@ -38,6 +38,7 @@ class LegionTestTransport implements HostTransport {
   getState(): string { return 'ready'; }
   connect(): Promise<void> { return Promise.resolve(); }
   ready(): Promise<void> { return Promise.resolve(); }
+  resumeAfterForeground(awayMs: number): Promise<boolean> { return Promise.resolve(true); }
   close(): void {}
 
   fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse> {
@@ -210,6 +211,9 @@ export default function legionTest() {
       expect(alma?.threadId).assertEqual('t1');
       const herdr = legionOpenOf('herdr:p1');
       expect(herdr?.pane).assertEqual('p1');
+      const remote = legionOpenOf('herdr:ab12cd34ef56/p7');
+      expect(remote?.computerId).assertEqual('ab12cd34ef56');
+      expect(remote?.pane).assertEqual('p7');
       expect(legionOpenOf('nonsense') === undefined).assertTrue();
       expect(legionOpenOf('alma:') === undefined).assertTrue();
 

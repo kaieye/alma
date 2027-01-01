@@ -1,5 +1,5 @@
 import { describe, it, expect } from '@ohos/hypium';
-import { AvatarStyle, BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalRoutine, PersonalRoutineRun, PersonalToday, PersonalTodayRow } from '../../main/ets/core/personal/PersonalModels';
+import { AvatarStyle, BotDetail, BotGroupTargets, BotRoom, BotTemplate, PersonalBot, PersonalMemory, PersonalOverview, PersonalRoutine, PersonalRoutineRun, PersonalToday, PersonalTodayRow } from '../../main/ets/core/personal/PersonalModels';
 import { Wire } from '../../main/ets/core/herdr/HerdrModels';
 
 function obj(text: string): Record<string, Object> {
@@ -85,6 +85,51 @@ export default function personalTest() {
 
     it('rejects a Today row without its required id', 0, () => {
       expect(PersonalTodayRow.from(obj('{"title":"missing id"}')) === undefined).assertTrue();
+    });
+
+    it('routes Today message rows to the correct thread and keeps the message anchor', 0, () => {
+      const direct = PersonalTodayRow.from(obj('{"id":"run-1","messageId":"m-1","threadId":"thread-other"}')) as PersonalTodayRow;
+      const directTarget = direct.openTarget('personal-main');
+      expect(directTarget?.threadId).assertEqual('thread-other');
+      expect(directTarget?.messageId).assertEqual('m-1');
+      const main = PersonalTodayRow.from(obj('{"id":"run-2","messageId":"m-2"}')) as PersonalTodayRow;
+      const mainTarget = main.openTarget('personal-main');
+      expect(mainTarget?.threadId).assertEqual('personal-main');
+      expect(mainTarget?.messageId).assertEqual('m-2');
+    });
+
+    it('routes Today herdr results and run-only rows', 0, () => {
+      const pane = PersonalTodayRow.from(obj('{"id":"run-3","herdrPaneId":"pane-3"}')) as PersonalTodayRow;
+      expect(pane.openTarget('')?.kind).assertEqual('herdr');
+      expect(pane.openTarget('')?.id).assertEqual('pane-3');
+      const run = PersonalTodayRow.from(obj('{"id":"run-4","runThreadId":"run-thread"}')) as PersonalTodayRow;
+      expect(run.openTarget('')?.threadId).assertEqual('run-thread');
+      const empty = PersonalTodayRow.from(obj('{"id":"run-5"}')) as PersonalTodayRow;
+      expect(empty.openTarget('') === undefined).assertTrue();
+    });
+
+    it('reads bot prompt files, memberships and channel ownership', 0, () => {
+      const detail = BotDetail.from(obj('{"bot":{"id":"writer","channels":[{"platform":"telegram","chatId":"-1","name":"Design","botId":"writer"}]},"soul":"You are Writer.","user":"Ada prefers short answers.","groups":[{"id":"membership-1","botId":"writer","targetKind":"external_group","platform":"discord","targetId":"room-1","targetName":"Design Room","mode":"active","enabled":true}]}'));
+      expect(detail !== undefined).assertTrue();
+      if (detail !== undefined) {
+        expect(detail.bot.channels[0].displayName).assertEqual('Design');
+        expect(detail.bot.channels[0].botId).assertEqual('writer');
+        expect(detail.soul).assertEqual('You are Writer.');
+        expect(detail.user).assertEqual('Ada prefers short answers.');
+        expect(detail.groups.length).assertEqual(1);
+        expect(detail.groups[0].modeLabel).assertEqual('Active');
+      }
+      const older = BotDetail.from(obj('{"id":"alma","soul":"You are Alma."}'));
+      expect(older?.user).assertUndefined();
+    });
+
+    it('reads known external chats, Team channels, memberships and bindings', 0, () => {
+      const targets = BotGroupTargets.from(obj('{"targets":[{"targetId":"-10","platform":"telegram","targetName":"Updates"},{"targetId":"team/1","platform":"team","targetKind":"team_channel","targetName":"Design"},{}],"memberships":[{"id":"membership-2","targetId":"-10","targetName":"Updates"}],"bindings":[{"platform":"discord","chatId":"room-9","name":"Build","botId":"builder"}]}'));
+      expect(targets.targets.length).assertEqual(2);
+      expect(targets.targets[0].id).assertEqual('external_group:telegram:-10');
+      expect(targets.targets[1].targetKind).assertEqual('team_channel');
+      expect(targets.memberships.length).assertEqual(1);
+      expect(targets.bindings[0].botId).assertEqual('builder');
     });
 
     it('parses recent memories and filters incomplete rows', 0, () => {

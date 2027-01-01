@@ -113,7 +113,7 @@ export class WorkspaceScreenTwoFingerGesture {
     if (this.phase === 'pending') {
       const spread = Math.abs(distance - this.startDistance);
       const travel = WorkspaceScreenTwoFingerGesture.distance(midpoint, this.startMidpoint);
-      if (spread > this.startDistance * 0.08 && spread > travel) {
+      if (spread > this.startDistance * 0.08) {
         this.phase = 'pinching';
       } else if (travel > 10) {
         this.phase = 'scrolling';

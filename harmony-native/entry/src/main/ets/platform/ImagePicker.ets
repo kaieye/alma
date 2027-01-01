@@ -1,4 +1,6 @@
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { camera, cameraPicker } from '@kit.CameraKit';
+import { common } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { Logger } from './Logger';
 
@@ -46,6 +48,35 @@ export class ImagePicker {
       return picked;
     } catch (e) {
       Logger.warn(`image picker failed: ${JSON.stringify(e)}`);
+      return undefined;
+    }
+  }
+
+  /** Takes a photo in Harmony's system camera picker and snapshots its URI. */
+  static async capture(context: common.Context): Promise<PickedImage | undefined> {
+    try {
+      const profile: cameraPicker.PickerProfile = {
+        cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK
+      };
+      const result = await cameraPicker.pick(context,
+        [cameraPicker.PickerMediaType.PHOTO], profile);
+      if (result.resultCode !== 0 || result.resultUri.length === 0) {
+        return undefined;
+      }
+      const filename = ImagePicker.filenameOf(result.resultUri);
+      const data = ImagePicker.readBytes(result.resultUri);
+      if (data.length === 0) {
+        return undefined;
+      }
+      const picked = new PickedImage();
+      picked.data = data;
+      const ext = filename.substring(filename.lastIndexOf('.') + 1).toLowerCase();
+      const supported = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif'];
+      picked.filename = supported.indexOf(ext) >= 0 ? filename : 'photo.jpg';
+      picked.mediaType = ImagePicker.mediaTypeOf(picked.filename);
+      return picked;
+    } catch (e) {
+      Logger.warn(`camera capture failed: ${JSON.stringify(e)}`);
       return undefined;
     }
   }

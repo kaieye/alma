@@ -9,9 +9,9 @@ export { TerminalScheme };
  * `android-native/.../artifacts/TerminalFont.kt` (raw value, title, sample
  * prompt line, `defaultsKey`).
  *
- * ArkTS draws the app's own font table through `fontFamily`; the actual font
- * files live in the platform's resource bundle, not here. The pure data table
- * is what the Settings picker and its unit tests share.
+ * The regular Nerd Font faces are registered from `resources/rawfile` under
+ * these stable family names so Settings and every terminal surface use the
+ * same choice.
  */
 export class TerminalFontInfo {
   readonly rawValue: string;
@@ -52,6 +52,18 @@ export class TerminalFont {
   /** A font family name ArkUI's `fontFamily` can refer to. */
   static family(raw: string | undefined): string {
     return TerminalFont.parse(raw).rawValue;
+  }
+
+  /** Bundled regular face registered by `WorkspaceTerminalView`. */
+  static rawFile(raw: string | undefined): string {
+    const family = TerminalFont.parse(raw).rawValue;
+    if (family === 'hack') {
+      return 'HackNerdFontMono-Regular.ttf';
+    }
+    if (family === 'cascadia') {
+      return 'CaskaydiaCoveNerdFontMono-Regular.ttf';
+    }
+    return 'JetBrainsMonoNerdFontMono-Regular.ttf';
   }
 }
 
@@ -118,6 +130,46 @@ export class TerminalTextSize {
   /** How the row shows a size: "13 pt". */
   static label(size: number): string {
     return `${Math.round(TerminalTextSize.clamped(size))} pt`;
+  }
+}
+
+/** How a Herdr pane's terminal columns fit on the phone. The key is shared
+ * with the iOS and Android AgentScreen preferences. */
+export enum TerminalWidthMode {
+  Reflow = 'reflow',
+  Original = 'original',
+  Fit = 'fit'
+}
+
+export class TerminalPinchStart {
+  readonly mode: TerminalWidthMode;
+  readonly size: number;
+
+  constructor(mode: TerminalWidthMode, size: number) {
+    this.mode = mode;
+    this.size = size;
+  }
+}
+
+export class TerminalWidth {
+  static readonly DEFAULTS_KEY: string = 'agents.screen.layout';
+
+  static parse(raw: string | undefined): TerminalWidthMode {
+    if (raw === TerminalWidthMode.Original) return TerminalWidthMode.Original;
+    if (raw === TerminalWidthMode.Fit) return TerminalWidthMode.Fit;
+    return TerminalWidthMode.Reflow;
+  }
+
+  /** A fitted screen leaves Fit when the user steps its font size. */
+  static stepMode(mode: TerminalWidthMode): TerminalWidthMode {
+    return mode === TerminalWidthMode.Fit ? TerminalWidthMode.Reflow : mode;
+  }
+
+  /** A pinch on a fitted screen starts at its displayed size in Original. */
+  static pinchStart(mode: TerminalWidthMode, size: number, fitted: number): TerminalPinchStart {
+    return mode === TerminalWidthMode.Fit
+      ? new TerminalPinchStart(TerminalWidthMode.Original, TerminalTextSize.clamped(fitted))
+      : new TerminalPinchStart(mode, TerminalTextSize.clamped(size));
   }
 }
 

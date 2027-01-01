@@ -5,9 +5,19 @@ import { Wire } from '../herdr/HerdrModels';
 import { Utf8 } from '../markdown/Utf8';
 import {
   AvatarStyle,
+  BotDetail,
+  BotGroupMembership,
+  BotGroupTargets,
+  BotMemory,
+  BotMemoryHit,
   BotPastChat,
   BotProfileDraft,
+  BotGoal,
+  BotGoalTask,
   BotRoom,
+  PersonalBotOverview,
+  PersonalBotRunContext,
+  PersonalBotOrdering,
   BotTemplate,
   MemorySleep,
   PersonalActivity,
@@ -110,6 +120,53 @@ export class BotsClient {
     return PersonalBot.list(await this.request('GET', '/api/bots?all=1'));
   }
 
+  /** `GET /api/bots?all=1`, including the order flag used by both phones. */
+  async botsOverview(): Promise<PersonalBotOverview> {
+    const raw = await this.request('GET', '/api/bots?all=1');
+    const overview = new PersonalBotOverview();
+    overview.bots = PersonalBot.list(raw);
+    overview.templates = BotTemplate.list(raw);
+    overview.arranged = Wire.bool(raw, 'arranged');
+    if (overview.templates.length === 0) {
+      try {
+        overview.templates = await this.templates();
+      } catch (_) {
+        overview.templates = [];
+      }
+    }
+    return overview;
+  }
+
+  /** `POST /api/bots` — makes the custom bot used by the Room Members sheet. */
+  async createBot(name: string, description: string, slug: string, avatar: string, color: string): Promise<PersonalBot> {
+    const body: Record<string, Object> = {
+      'name': name.trim(),
+      'description': description.trim()
+    };
+    if (slug.trim().length > 0) body['slug'] = slug.trim();
+    if (avatar.trim().length > 0) body['avatar'] = avatar.trim();
+    if (color.trim().length > 0) body['color'] = color.trim();
+    const raw = await this.request('POST', '/api/bots', body);
+    const bot = PersonalBot.from(Wire.obj(raw, 'bot') ?? raw);
+    if (bot === undefined) throw new Error('The computer returned no bot.');
+    return bot;
+  }
+
+  /** Model fallbacks used by the iOS/Android bot and room captions. */
+  async botRunContext(): Promise<PersonalBotRunContext> {
+    const context = new PersonalBotRunContext();
+    const settings = await this.request('GET', '/api/settings');
+    const threads = await this.requestAny('GET', '/api/threads?fields=list');
+    const chat = Wire.obj(settings, 'chat');
+    context.defaultModel = chat === undefined ? '' : (Wire.str(chat, 'defaultModel') ?? '');
+    for (const row of WireObjects.rows(threads)) {
+      const id = Wire.str(row, 'id') ?? '';
+      const model = Wire.str(row, 'model') ?? '';
+      if (id.length > 0 && model.trim().length > 0) context.threadModels.set(id, model.trim());
+    }
+    return context;
+  }
+
   async routines(): Promise<PersonalRoutine[]> {
     return PersonalRoutine.list(WireObjects.rows(await this.requestAny('GET', '/api/cron/jobs')));
   }
@@ -179,6 +236,112 @@ export class BotsClient {
   async bot(id: string): Promise<PersonalBot | undefined> {
     const raw = await this.request('GET', `/api/bots/${encodeURIComponent(id)}`);
     return PersonalBot.from(Wire.obj(raw, 'bot') ?? raw);
+  }
+
+  /** `/api/bots/:id` detail, including SOUL.md, optional USER.md and memberships. */
+  async botDetail(id: string): Promise<BotDetail> {
+    const raw = await this.request('GET', `/api/bots/${encodeURIComponent(id)}`);
+    const detail = BotDetail.from(raw);
+    if (detail === undefined) {
+      throw new Error('The computer returned no bot detail.');
+    }
+    return detail;
+  }
+
+  /** Save the bot's SOUL.md through the host's supported route. */
+  async updateBotSoul(id: string, content: string): Promise<void> {
+    await this.request('PUT', `/api/bots/${encodeURIComponent(id)}/soul`, { 'content': content });
+  }
+
+  /** Save a bot-owned USER.md. An empty string returns to the owner's profile. */
+  async updateBotUser(id: string, content: string): Promise<void> {
+    await this.request('PUT', `/api/bots/${encodeURIComponent(id)}/user`, { 'content': content });
+  }
+
+  /**
+   * `GET /api/bots/:id/memory` — `MEMORY.md`, the daily notes and people.
+   * undefined when the host predates bot memory (404), as both phones treat
+   * it; a payload without any of the keys is unreadable, not empty.
+   */
+  async botMemory(id: string): Promise<BotMemory | undefined> {
+    try {
+      const raw = await this.request('GET', `/api/bots/${encodeURIComponent(id)}/memory`);
+      const memory = BotMemory.from(raw);
+      if (memory === undefined) {
+        throw new BotsError(500, "The computer's answer couldn't be read.");
+      }
+      return memory;
+    } catch (error) {
+      if (error instanceof BotsError && error.status === 404) {
+        return undefined;
+      }
+      throw error as Error;
+    }
+  }
+
+  /** `PUT /api/bots/:id/memory` — what the bot keeps in mind in every chat. */
+  async saveBotMemory(id: string, content: string): Promise<BotMemory | undefined> {
+    const raw = await this.request('PUT', `/api/bots/${encodeURIComponent(id)}/memory`, { 'content': content });
+    return BotMemory.from(raw);
+  }
+
+  /** `GET /api/bots/:id/memory/notes/:date` — one daily note's text. */
+  async botMemoryNote(id: string, date: string): Promise<string> {
+    const raw = await this.request('GET', `/api/bots/${encodeURIComponent(id)}/memory/notes/${encodeURIComponent(date)}`);
+    return Wire.str(raw, 'content') ?? '';
+  }
+
+  /** `GET /api/bots/:id/memory/search?q=&limit=` — a bot's own memories only. */
+  async searchBotMemory(id: string, query: string, limit: number = 20): Promise<BotMemoryHit[]> {
+    const path = `/api/bots/${encodeURIComponent(id)}/memory/search?q=${encodeURIComponent(query)}&limit=${limit}`;
+    const raw = await this.request('GET', path);
+    return BotMemoryHit.list(raw);
+  }
+
+  /** The known groups and all channel bindings, used to avoid stealing a chat silently. */
+  async groupTargets(): Promise<BotGroupTargets> {
+    try {
+      return BotGroupTargets.from(await this.request('GET', '/api/groups/targets'));
+    } catch (error) {
+      if (error instanceof BotsError && error.status === 404) return new BotGroupTargets();
+      throw error as Error;
+    }
+  }
+
+  /** Bind a known external chat to this bot; the host moves ownership if needed. */
+  async bindBotChannel(botId: string, platform: string, chatId: string, name: string): Promise<PersonalBot> {
+    const raw = await this.request('POST', `/api/bots/${encodeURIComponent(botId)}/channels`, {
+      'platform': platform,
+      'chatId': chatId,
+      'name': name
+    });
+    const bot = PersonalBot.from(Wire.obj(raw, 'bot') ?? raw);
+    if (bot === undefined) throw new Error('The computer returned no updated bot.');
+    return bot;
+  }
+
+  /** Remove this bot's channel binding; the chat returns to a standalone thread. */
+  async unbindBotChannel(botId: string, platform: string, chatId: string): Promise<void> {
+    const query = `platform=${encodeURIComponent(platform)}&chatId=${encodeURIComponent(chatId)}`;
+    await this.request('DELETE', `/api/bots/${encodeURIComponent(botId)}/channels?${query}`);
+  }
+
+  async joinBotGroup(botId: string, targetKind: string, platform: string, targetId: string,
+    targetName: string, mode: string): Promise<BotGroupMembership> {
+    const raw = await this.request('POST', `/api/bots/${encodeURIComponent(botId)}/groups`, {
+      'targetKind': targetKind,
+      'platform': platform,
+      'targetId': targetId,
+      'targetName': targetName.length > 0 ? targetName : targetId,
+      'mode': mode
+    });
+    const membership = BotGroupMembership.from(raw);
+    if (membership === undefined) throw new Error('The computer returned no group membership.');
+    return membership;
+  }
+
+  async leaveBotGroup(botId: string, membershipId: string): Promise<void> {
+    await this.request('DELETE', `/api/bots/${encodeURIComponent(botId)}/groups/${encodeURIComponent(membershipId)}`);
   }
 
   /**
@@ -335,6 +498,78 @@ export class BotsClient {
     return room;
   }
 
+  /** `PUT /api/bots/order`; an empty id list restores creation order. */
+  async orderBots(ids: string[]): Promise<void> {
+    await this.request('PUT', '/api/bots/order', { 'ids': ids });
+  }
+
+  private async changedRoom(method: string, path: string, body?: Record<string, Object>): Promise<BotRoom> {
+    const raw = await this.request(method, path, body);
+    const room = BotRoom.from(Wire.obj(raw, 'room') ?? raw);
+    if (room === undefined) { throw new Error('The computer returned no updated room.'); }
+    return room;
+  }
+
+  async addRoomMember(threadId: string, botId: string, role: string = 'member'): Promise<BotRoom> {
+    const body: Record<string, Object> = { 'botId': botId, 'role': role };
+    return this.changedRoom('POST', `/api/rooms/${encodeURIComponent(threadId)}/members`, body);
+  }
+
+  async removeRoomMember(threadId: string, botId: string): Promise<BotRoom> {
+    return this.changedRoom('DELETE', `/api/rooms/${encodeURIComponent(threadId)}/members/${encodeURIComponent(botId)}`);
+  }
+
+  async pauseRoom(threadId: string): Promise<BotRoom> {
+    return this.changedRoom('POST', `/api/rooms/${encodeURIComponent(threadId)}/pause`, {});
+  }
+
+  async resumeRoom(threadId: string): Promise<BotRoom> {
+    return this.changedRoom('POST', `/api/rooms/${encodeURIComponent(threadId)}/resume`, {});
+  }
+
+  async setRoomGoal(threadId: string, title: string, objective: string, acceptanceCriteria: string[]): Promise<BotGoal> {
+    const body: Record<string, Object> = {
+      'title': title,
+      'objective': objective,
+      'acceptanceCriteria': acceptanceCriteria
+    };
+    const raw = await this.request('PUT', `/api/rooms/${encodeURIComponent(threadId)}/goal`, body);
+    const goal = BotGoal.from(Wire.obj(raw, 'goal') ?? raw);
+    if (goal === undefined) { throw new Error('The computer returned no saved goal.'); }
+    return goal;
+  }
+
+  async updateRoomGoalStatus(threadId: string, status: string): Promise<BotGoal> {
+    const body: Record<string, Object> = { 'status': status };
+    const raw = await this.request('POST', `/api/rooms/${encodeURIComponent(threadId)}/goal/status`, body);
+    const goal = BotGoal.from(Wire.obj(raw, 'goal') ?? raw);
+    if (goal === undefined) { throw new Error('The computer returned no updated goal.'); }
+    return goal;
+  }
+
+  async startRoomGoal(threadId: string): Promise<BotGoal> {
+    const raw = await this.request('POST', `/api/rooms/${encodeURIComponent(threadId)}/goal/start`, {});
+    const goal = BotGoal.from(Wire.obj(raw, 'goal') ?? raw);
+    if (goal === undefined) { throw new Error('The computer returned no started goal.'); }
+    return goal;
+  }
+
+  async addRoomGoalTask(threadId: string, title: string, description: string, ownerBotId: string): Promise<BotGoalTask> {
+    const body: Record<string, Object> = { 'title': title, 'description': description, 'ownerBotId': ownerBotId };
+    const raw = await this.request('POST', `/api/rooms/${encodeURIComponent(threadId)}/goal/tasks`, body);
+    const task = BotGoalTask.from(Wire.obj(raw, 'task') ?? raw);
+    if (task === undefined) { throw new Error('The computer returned no saved task.'); }
+    return task;
+  }
+
+  async updateRoomGoalTask(threadId: string, taskId: string, status: string): Promise<BotGoalTask> {
+    const body: Record<string, Object> = { 'status': status };
+    const raw = await this.request('PUT', `/api/rooms/${encodeURIComponent(threadId)}/goal/tasks/${encodeURIComponent(taskId)}`, body);
+    const task = BotGoalTask.from(Wire.obj(raw, 'task') ?? raw);
+    if (task === undefined) { throw new Error('The computer returned no updated task.'); }
+    return task;
+  }
+
   async personal(): Promise<PersonalOverview> {
     return PersonalOverview.from(await this.request('GET', '/api/personal'));
   }
@@ -371,8 +606,9 @@ export class BotsClient {
     await this.request('POST', `/api/personal/approvals/${encodeURIComponent(approvalId)}`, body);
   }
 
-  async today(): Promise<PersonalToday> {
-    return PersonalToday.from(await this.request('GET', '/api/personal/today'));
+  async today(date: string, days: number, timezoneOffsetMinutes: number): Promise<PersonalToday> {
+    const query = `?date=${encodeURIComponent(date)}&days=${days}&tz=${timezoneOffsetMinutes}`;
+    return PersonalToday.from(await this.request('GET', `/api/personal/today${query}`));
   }
 
   /** The newest memories (`GET /api/memories?limit=8`), for the home summary. */

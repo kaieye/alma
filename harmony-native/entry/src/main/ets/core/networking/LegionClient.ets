@@ -4,6 +4,16 @@ import { Utf8 } from '../markdown/Utf8';
 import { HostTransport } from './HostTransport';
 import { DeviceHeaders } from '../../features/pairing/DeviceIdentity';
 
+/** A failed Legion request, retaining its HTTP status for optional endpoints. */
+export class LegionRequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** REST client for squad rosters and the active operation controls. */
 export class LegionClient {
   private readonly transport: HostTransport;
@@ -31,7 +41,7 @@ export class LegionClient {
         ? error as Record<string, Object> : undefined;
       const message = typeof error === 'string' ? error as string : nested !== undefined
         ? Wire.str(nested, 'message') ?? 'The legion action failed.' : `The computer answered with HTTP ${response.status}.`;
-      throw new Error(message);
+      throw new LegionRequestError(response.status, message);
     }
     if (raw === undefined) {
       throw new Error('The computer returned an invalid legion response.');
@@ -61,8 +71,15 @@ export class LegionClient {
 
   /** Returns no invented rows when the computer has no configured squads. */
   async squads(): Promise<LegionSquad[]> {
-    const raw = await this.request('GET', '/api/legion/squads');
-    return LegionSquad.list(raw);
+    try {
+      const raw = await this.request('GET', '/api/legion/squads');
+      return LegionSquad.list(raw);
+    } catch (error) {
+      if (error instanceof LegionRequestError && error.status === 404) {
+        return [];
+      }
+      throw new Error(error instanceof Error ? error.message : String(error));
+    }
   }
 
   async answer(op: string, ask: string, answer: string): Promise<LegionView | undefined> {

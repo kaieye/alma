@@ -10,13 +10,15 @@
  * closing marker may be the next delta, and flipping the style back and forth
  * is worse than showing the stars for one more frame.
  */
+import { TeXProse } from './MarkdownExtras';
+
 export enum InlineStyle {
   Plain,
   Bold,
   Italic,
   Code,
   Link,
-  /** Inline `$…$` LaTeX; the span's text is the LaTeX source. */
+  /** Inline `$…$`, `$$…$$`, or `\(…\)` LaTeX; text is the source. */
   Math
 }
 
@@ -25,11 +27,20 @@ export class InlineSpan {
   readonly style: InlineStyle;
   /** The href for a Link span, else empty. */
   readonly href: string;
+  /** Offset of the visible span text in the source line. */
+  readonly sourceStart: number;
+  /** Math delimiters, kept for source fallback; empty for non-math spans. */
+  readonly mathOpen: string;
+  readonly mathClose: string;
 
-  constructor(text: string, style: InlineStyle, href: string) {
+  constructor(text: string, style: InlineStyle, href: string, sourceStart: number = 0,
+    mathOpen: string = '', mathClose: string = '') {
     this.text = text;
     this.style = style;
     this.href = href;
+    this.sourceStart = sourceStart;
+    this.mathOpen = mathOpen;
+    this.mathClose = mathClose;
   }
 }
 
@@ -45,7 +56,7 @@ export class InlineMarkdown {
 
     const pushPlain = (end: number): void => {
       if (end > plainStart) {
-        spans.push(new InlineSpan(line.substring(plainStart, end), InlineStyle.Plain, ''));
+        spans.push(new InlineSpan(line.substring(plainStart, end), InlineStyle.Plain, '', plainStart));
       }
     };
 
@@ -57,7 +68,7 @@ export class InlineMarkdown {
         const close = line.indexOf('`', i + 1);
         if (close > i + 1) {
           pushPlain(i);
-          spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Code, ''));
+          spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Code, '', i + 1));
           i = close + 1;
           plainStart = i;
           continue;
@@ -71,7 +82,7 @@ export class InlineMarkdown {
         const close = line.indexOf('**', i + 2);
         if (close > i + 2) {
           pushPlain(i);
-          spans.push(new InlineSpan(line.substring(i + 2, close), InlineStyle.Bold, ''));
+          spans.push(new InlineSpan(line.substring(i + 2, close), InlineStyle.Bold, '', i + 2));
           i = close + 2;
           plainStart = i;
           continue;
@@ -85,12 +96,47 @@ export class InlineMarkdown {
         const close = line.indexOf('*', i + 1);
         if (close > i + 1 && line.charAt(close + 1) !== '*') {
           pushPlain(i);
-          spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Italic, ''));
+          spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Italic, '', i + 1));
           i = close + 1;
           plainStart = i;
           continue;
         }
         i += 1;
+        continue;
+      }
+
+      // Inline display math in prose, matching both mobile MathText rewrites.
+      // Block-level `$$` was already removed by MarkdownSplitter; this covers
+      // the same delimiter when it appears inside a prose line.
+      if (ch === '$' && line.charAt(i + 1) === '$') {
+        const close = line.indexOf('$$', i + 2);
+        if (close > i + 2) {
+          pushPlain(i);
+          spans.push(new InlineSpan(line.substring(i + 2, close), InlineStyle.Math, '', i + 2, '$$', '$$'));
+          i = close + 2;
+          plainStart = i;
+          continue;
+        }
+        i += 2;
+        continue;
+      }
+
+      // Inline `\(…\)` math is only converted when the body is not prose;
+      // TeXProse is shared with Harmony's display-math parser and is ported
+      // from both mobile renderers.
+      if (ch === '\\' && line.charAt(i + 1) === '(') {
+        const close = line.indexOf('\\)', i + 2);
+        if (close > i + 2) {
+          const body = line.substring(i + 2, close);
+          if (!TeXProse.isProse(body)) {
+            pushPlain(i);
+            spans.push(new InlineSpan(body, InlineStyle.Math, '', i + 2, '\\(', '\\)'));
+            i = close + 2;
+            plainStart = i;
+            continue;
+          }
+        }
+        i += 2;
         continue;
       }
 
@@ -107,7 +153,7 @@ export class InlineMarkdown {
           const afterOk = next !== '$' && !(next >= '0' && next <= '9');
           if (prev !== ' ' && prev !== '\t' && prev !== '\\' && prev !== '$' && afterOk) {
             pushPlain(i);
-            spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Math, ''));
+            spans.push(new InlineSpan(line.substring(i + 1, close), InlineStyle.Math, '', i + 1, '$', '$'));
             i = close + 1;
             plainStart = i;
             continue;
@@ -126,7 +172,7 @@ export class InlineMarkdown {
             pushPlain(i);
             const text = line.substring(i + 1, closeBracket);
             const href = target[1] ?? target[2];
-            spans.push(new InlineSpan(text, InlineStyle.Link, href));
+            spans.push(new InlineSpan(text, InlineStyle.Link, href, i + 1));
             i = closeBracket + 1 + target[0].length;
             plainStart = i;
             continue;
@@ -142,7 +188,7 @@ export class InlineMarkdown {
         const address = InlineMarkdown.webAddressAt(line, i);
         if (address.length > 0) {
           pushPlain(i);
-          spans.push(new InlineSpan(address, InlineStyle.Link, address));
+          spans.push(new InlineSpan(address, InlineStyle.Link, address, i + (ch === '<' ? 1 : 0)));
           i += address.length + (ch === '<' ? 2 : 0);
           plainStart = i;
           continue;
@@ -153,7 +199,7 @@ export class InlineMarkdown {
     }
     pushPlain(line.length);
     if (spans.length === 0) {
-      spans.push(new InlineSpan(line, InlineStyle.Plain, ''));
+      spans.push(new InlineSpan(line, InlineStyle.Plain, '', 0));
     }
     return spans;
   }

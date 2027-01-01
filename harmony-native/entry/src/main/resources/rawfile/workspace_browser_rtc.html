@@ -1,0 +1,211 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+    video { width: 100%; height: 100%; object-fit: contain; background: transparent; visibility: hidden; }
+    video.ready { visibility: visible; }
+  </style>
+</head>
+<body>
+  <video id="browser" autoplay playsinline></video>
+  <script>
+    (() => {
+      const video = document.getElementById('browser');
+      let peer;
+      let input;
+      let remoteStream;
+      let remoteDescriptionSet = false;
+      let answerSent = false;
+      let pendingIce = [];
+      let earlyIce = [];
+      let videoReported = false;
+      let videoFrames = 0;
+      let frameWatchVersion = 0;
+      let peerEpoch = 0;
+
+      function nativeEvent(event) {
+        try { window.almaBrowserRTCNative.event(JSON.stringify(event)); } catch (_) {}
+      }
+
+      function isCurrent(connection, epoch) {
+        return peer === connection && peerEpoch === epoch;
+      }
+
+      function emitIce(candidate, connection, epoch) {
+        if (!isCurrent(connection, epoch) || !candidate) return;
+        const value = {
+          candidate: candidate.candidate,
+          sdpMid: candidate.sdpMid,
+          sdpMLineIndex: candidate.sdpMLineIndex
+        };
+        if (answerSent) nativeEvent({ type: 'ice', candidate: value });
+        else earlyIce.push(value);
+      }
+
+      function reportVideo(connection, epoch) {
+        if (!isCurrent(connection, epoch) || videoReported || video.videoWidth < 1 || video.videoHeight < 1) return;
+        videoReported = true;
+        video.classList.add('ready');
+        nativeEvent({ type: 'video', ready: true, width: video.videoWidth, height: video.videoHeight });
+      }
+
+      function watchVideoFrames(connection, epoch) {
+        const version = ++frameWatchVersion;
+        if (typeof video.requestVideoFrameCallback === 'function') {
+          const nextFrame = () => {
+            if (version !== frameWatchVersion || !isCurrent(connection, epoch)) return;
+            if (video.readyState >= 2 && video.videoWidth > 0) {
+              reportVideo(connection, epoch);
+              videoFrames += 1;
+            }
+            video.requestVideoFrameCallback(nextFrame);
+          };
+          video.requestVideoFrameCallback(nextFrame);
+          return;
+        }
+        let lastTime = -1;
+        const checkFrame = () => {
+          if (version !== frameWatchVersion || !isCurrent(connection, epoch)) return;
+          if (video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== lastTime) {
+            reportVideo(connection, epoch);
+            videoFrames += 1;
+            lastTime = video.currentTime;
+          }
+          requestAnimationFrame(checkFrame);
+        };
+        requestAnimationFrame(checkFrame);
+      }
+
+      function addTrack(track, streams, connection, epoch) {
+        if (!isCurrent(connection, epoch)) return;
+        if (!remoteStream) {
+          remoteStream = streams.length > 0 ? streams[0] : new MediaStream();
+          video.srcObject = remoteStream;
+        }
+        if (!remoteStream.getTracks().some((oldTrack) => oldTrack.id === track.id)) remoteStream.addTrack(track);
+        if (track.kind === 'video') {
+          watchVideoFrames(connection, epoch);
+          track.addEventListener('unmute', () => {
+            if (!isCurrent(connection, epoch)) return;
+            const result = video.play();
+            if (result && typeof result.catch === 'function') result.catch(() => {});
+          });
+        }
+      }
+
+      function observeInput(channel, connection, epoch) {
+        if (!isCurrent(connection, epoch)) {
+          channel.close();
+          return;
+        }
+        if (channel.label !== 'input') return;
+        input = channel;
+        input.onopen = () => { if (isCurrent(connection, epoch)) nativeEvent({ type: 'input', open: true }); };
+        input.onclose = () => { if (isCurrent(connection, epoch)) nativeEvent({ type: 'input', open: false }); };
+        input.onerror = () => { if (isCurrent(connection, epoch)) nativeEvent({ type: 'input', open: false }); };
+        if (input.readyState === 'open') nativeEvent({ type: 'input', open: true });
+      }
+
+      function clearPeer() {
+        peerEpoch += 1;
+        const oldPeer = peer;
+        peer = undefined;
+        input = undefined;
+        remoteStream = undefined;
+        remoteDescriptionSet = false;
+        answerSent = false;
+        pendingIce = [];
+        earlyIce = [];
+        videoReported = false;
+        videoFrames = 0;
+        frameWatchVersion += 1;
+        video.srcObject = null;
+        video.classList.remove('ready');
+        if (oldPeer) {
+          oldPeer.ontrack = null;
+          oldPeer.ondatachannel = null;
+          oldPeer.onicecandidate = null;
+          oldPeer.onconnectionstatechange = null;
+          oldPeer.close();
+        }
+      }
+
+      async function accept(command) {
+        clearPeer();
+        const epoch = peerEpoch;
+        try {
+          const iceServers = JSON.parse(command.iceServers || '[]');
+          const connection = new RTCPeerConnection({
+            iceServers,
+            iceTransportPolicy: command.relayOnly ? 'relay' : 'all',
+            bundlePolicy: 'max-bundle'
+          });
+          peer = connection;
+          connection.ondatachannel = (event) => observeInput(event.channel, connection, epoch);
+          connection.ontrack = (event) => addTrack(event.track, event.streams || [], connection, epoch);
+          connection.onicecandidate = (event) => emitIce(event.candidate, connection, epoch);
+          connection.onconnectionstatechange = () => {
+            if (isCurrent(connection, epoch)) nativeEvent({ type: 'state', state: connection.connectionState || 'unknown' });
+          };
+
+          await connection.setRemoteDescription({ type: 'offer', sdp: command.offer });
+          if (!isCurrent(connection, epoch)) return;
+          remoteDescriptionSet = true;
+          for (const candidate of pendingIce) {
+            await connection.addIceCandidate(candidate);
+            if (!isCurrent(connection, epoch)) return;
+          }
+          pendingIce = [];
+
+          const answer = await connection.createAnswer();
+          if (!isCurrent(connection, epoch)) return;
+          await connection.setLocalDescription(answer);
+          if (!isCurrent(connection, epoch)) return;
+          nativeEvent({ type: 'answer', sdp: connection.localDescription ? connection.localDescription.sdp : answer.sdp });
+          answerSent = true;
+          for (const candidate of earlyIce) nativeEvent({ type: 'ice', candidate });
+          earlyIce = [];
+        } catch (error) {
+          if (!isCurrent(peer, epoch)) return;
+          nativeEvent({ type: 'error', message: String(error) });
+          nativeEvent({ type: 'state', state: 'failed' });
+        }
+      }
+
+      function addIce(raw) {
+        try {
+          const candidate = JSON.parse(raw);
+          if (!peer || !remoteDescriptionSet) pendingIce.push(candidate);
+          else peer.addIceCandidate(candidate).catch(() => {});
+        } catch (_) {}
+      }
+
+      function send(channel, raw) {
+        if (!channel || channel.readyState !== 'open' || channel.bufferedAmount >= 65536) return false;
+        try { channel.send(raw); return true; } catch (_) { return false; }
+      }
+
+      video.addEventListener('loadeddata', () => { if (peer) reportVideo(peer, peerEpoch); });
+      video.addEventListener('playing', () => { if (peer) reportVideo(peer, peerEpoch); });
+      setInterval(() => {
+        if (peer && videoReported) nativeEvent({ type: 'video_progress', frames: videoFrames });
+      }, 500);
+
+      window.AlmaBrowserRTC = {
+        dispatch(raw) {
+          try {
+            const command = JSON.parse(raw);
+            if (command.op === 'accept') void accept(command);
+            else if (command.op === 'ice') addIce(command.candidate);
+            else if (command.op === 'close') clearPeer();
+          } catch (_) { nativeEvent({ type: 'state', state: 'failed' }); }
+        },
+        sendInput(raw) { return send(input, raw); }
+      };
+    })();
+  </script>
+</body>
+</html>

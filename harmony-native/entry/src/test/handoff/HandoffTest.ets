@@ -73,6 +73,10 @@ class FakeTransport implements HostTransport {
     return Promise.resolve();
   }
 
+  resumeAfterForeground(awayMs: number): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
   close(): void {
   }
 

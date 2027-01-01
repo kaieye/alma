@@ -12,6 +12,7 @@ import {
   BotAvatarShapes,
   BotAvatarSpec,
   BotPastChat,
+  BotGroupTargets,
   BotProfileDraft,
   BotRoomSelection,
   FollowedHerdrChat,
@@ -46,6 +47,7 @@ class ScriptedTransport implements HostTransport {
   getState(): string { return 'ready'; }
   connect(): Promise<void> { return Promise.resolve(); }
   ready(): Promise<void> { return Promise.resolve(); }
+  resumeAfterForeground(awayMs: number): Promise<boolean> { return Promise.resolve(true); }
   close(): void {}
 
   queue(status: number, body: string): void {
@@ -147,6 +149,61 @@ export default function personalParityTest() {
       expect(history.length).assertEqual(20);
       expect(history[0].id).assertEqual('1');
       expect(history[19].id).assertEqual('20');
+    });
+  });
+
+  describe('Bot group and prompt file routes', () => {
+    it('reads bot SOUL, optional USER, group memberships and channel ownership', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      transport.queue(200, '{"bot":{"id":"writer","channels":[{"platform":"telegram","chatId":"chat/1","name":"Studio","botId":"writer"}]},"soul":"You are Writer.","user":"Ada.","groups":[{"id":"g-1","targetId":"room-1","targetName":"Studio","mode":"silent"}]}');
+      const detail = await client.botDetail('writer/one');
+      expect(transport.calls[0]).assertEqual('GET /api/bots/writer%2Fone');
+      expect(detail.bot.id).assertEqual('writer');
+      expect(detail.soul).assertEqual('You are Writer.');
+      expect(detail.user).assertEqual('Ada.');
+      expect(detail.groups[0].modeLabel).assertEqual('Silent');
+      expect(detail.bot.channels[0].botId).assertEqual('writer');
+    });
+
+    it('saves SOUL and USER, then binds, unbinds, joins and leaves by host routes', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      transport.queue(204, '');
+      await client.updateBotSoul('writer/one', 'You are Writer.');
+      transport.queue(204, '');
+      await client.updateBotUser('writer/one', 'Ada.');
+      transport.queue(200, '{"bot":{"id":"writer","channels":[{"platform":"telegram","chatId":"group/one","name":"Studio","botId":"writer"}]}}');
+      const updated = await client.bindBotChannel('writer/one', 'telegram', 'group/one', 'Studio');
+      expect(updated.channels[0].chatId).assertEqual('group/one');
+      transport.queue(204, '');
+      await client.unbindBotChannel('writer/one', 'telegram', 'group/one');
+      transport.queue(200, '{"id":"membership-1","targetKind":"external_group","platform":"discord","targetId":"room-1","targetName":"Design","mode":"active"}');
+      const membership = await client.joinBotGroup('writer/one', 'external_group', 'discord', 'room-1', 'Design', 'active');
+      expect(membership.id).assertEqual('membership-1');
+      transport.queue(204, '');
+      await client.leaveBotGroup('writer/one', membership.id);
+
+      expect(transport.calls[0]).assertEqual('PUT /api/bots/writer%2Fone/soul');
+      expect(transport.bodies[0]).assertEqual('{"content":"You are Writer."}');
+      expect(transport.calls[1]).assertEqual('PUT /api/bots/writer%2Fone/user');
+      expect(transport.bodies[1]).assertEqual('{"content":"Ada."}');
+      expect(transport.calls[2]).assertEqual('POST /api/bots/writer%2Fone/channels');
+      expect(transport.bodies[2]).assertEqual('{"platform":"telegram","chatId":"group/one","name":"Studio"}');
+      expect(transport.calls[3]).assertEqual('DELETE /api/bots/writer%2Fone/channels?platform=telegram&chatId=group%2Fone');
+      expect(transport.calls[4]).assertEqual('POST /api/bots/writer%2Fone/groups');
+      expect(transport.bodies[4]).assertEqual('{"targetKind":"external_group","platform":"discord","targetId":"room-1","targetName":"Design","mode":"active"}');
+      expect(transport.calls[5]).assertEqual('DELETE /api/bots/writer%2Fone/groups/membership-1');
+    });
+
+    it('returns an empty known-group list on a host without group targets', 0, async () => {
+      const transport = new ScriptedTransport();
+      const client = new BotsClient(transport);
+      transport.queue(404, '{"error":"not found"}');
+      const targets: BotGroupTargets = await client.groupTargets();
+      expect(transport.calls[0]).assertEqual('GET /api/groups/targets');
+      expect(targets.targets.length).assertEqual(0);
+      expect(targets.bindings.length).assertEqual(0);
     });
   });
 
@@ -775,6 +832,7 @@ class RejectingTransport implements HostTransport {
   getState(): string { return 'closed'; }
   connect(): Promise<void> { return Promise.resolve(); }
   ready(): Promise<void> { return Promise.resolve(); }
+  resumeAfterForeground(awayMs: number): Promise<boolean> { return Promise.resolve(false); }
   close(): void {}
   fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse> {
     return Promise.reject(new Error('offline'));

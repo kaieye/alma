@@ -1,8 +1,9 @@
 import { common } from '@kit.AbilityKit';
+import { accessibility } from '@kit.AccessibilityKit';
 import { preferences } from '@kit.ArkData';
 import { Logger } from '../../platform/Logger';
 import { Appearance, AppearanceMode, TextSizeStep } from '../../design/Appearance';
-import { SchemeChoice, TerminalFont, TerminalTextSize } from '../../design/TerminalPrefs';
+import { SchemeChoice, TerminalFont, TerminalTextSize, TerminalWidth, TerminalWidthMode } from '../../design/TerminalPrefs';
 import { ConnectionLog, ConnectionLogStore, LogEntry } from '../../core/logging/ConnectionLog';
 
 /**
@@ -20,6 +21,7 @@ import { ConnectionLog, ConnectionLogStore, LogEntry } from '../../core/logging/
  *   terminal.macDarkTheme,
  *   terminal.macLightTheme     the computer's own theme names (from settings)
  *   agents.screen.fontSize     terminal text size (8..24)
+ *   agents.screen.layout       terminal width mode (reflow | original | fit)
  *   connection.log             serialized lines (the native clients keep a
  *                              file in the cache dir)
  *
@@ -35,7 +37,17 @@ export class SettingsStore {
   private static readonly MAC_DARK_KEY: string = 'terminal.macDarkTheme';
   private static readonly MAC_LIGHT_KEY: string = 'terminal.macLightTheme';
   private static readonly TERMINAL_SIZE_KEY: string = 'agents.screen.fontSize';
+  private static readonly TERMINAL_WIDTH_KEY: string = TerminalWidth.DEFAULTS_KEY;
   private static readonly LOG_KEY: string = 'connection.log';
+  private static readonly LIVE_TRANSLATION_MODE_KEY: string = 'liveTranslation.mode';
+  private static readonly LIVE_TRANSLATION_EMPHASIS_KEY: string = 'liveTranslation.emphasis';
+  private static readonly VISUAL_EFFECTS_KEY: string = 'chat.water';
+  private static readonly CHAT_WATER_KEY: string = 'chat.waterEffect';
+  private static readonly VOICE_READ_REPLIES_KEY: string = 'voiceOut.autoRead';
+  private static readonly VOICE_PHONE_FIRST_KEY: string = 'voiceOut.phoneFirst';
+  private static readonly DICTATION_ENGINE_KEY: string = 'dictation.engine';
+  private static readonly DICTATION_ALMA_DEFAULT_KEY: string = 'dictation.engine.alma-default';
+  private static readonly GAMES_HINT_OFF_KEY: string = 'agentGames.hintOff';
 
   /** Process-wide snapshot so a view can read synchronously after load. */
   private static theme: string = AppearanceMode.System;
@@ -45,9 +57,50 @@ export class SettingsStore {
   private static macDarkTheme: string | undefined = undefined;
   private static macLightTheme: string | undefined = undefined;
   private static terminalTextSize: number = 13;
+  private static terminalWidthMode: TerminalWidthMode = TerminalWidthMode.Reflow;
+  private static liveTranslationMode: string = 'off';
+  private static liveTranslationFirst: boolean = false;
+  private static visualEffects: boolean = true;
+  private static chatWater: boolean = false;
+  private static voiceReadReplies: boolean = false;
+  private static voicePhoneFirst: boolean = false;
+  private static dictationEngine: string = 'alma';
+  private static gamesHintOff: boolean = false;
 
   private static loaded: boolean = false;
+  private static reduceMotionInitialized: boolean = false;
+  private static reduceMotion: boolean = false;
   private static listeners: Array<() => void> = [];
+
+  /** Reads Harmony's system Reduce Motion setting when the SDK exposes it.
+   *  One process-wide observer keeps already-open effect-aware surfaces in sync. */
+  static reduceMotionEnabled(): boolean {
+    if (SettingsStore.reduceMotionInitialized) {
+      return SettingsStore.reduceMotion;
+    }
+    if (!canIUse('SystemCapability.BarrierFree.Accessibility.Core')) {
+      SettingsStore.reduceMotionInitialized = true;
+      return false;
+    }
+    try {
+      SettingsStore.reduceMotionInitialized = true;
+      SettingsStore.reduceMotion = accessibility.isAnimationReduceEnabledSync();
+      accessibility.onAnimationReduceStateChange(() => {
+        try {
+          const enabled = accessibility.isAnimationReduceEnabledSync();
+          if (enabled !== SettingsStore.reduceMotion) {
+            SettingsStore.reduceMotion = enabled;
+            SettingsStore.notify();
+          }
+        } catch (_) {
+          // Keep the last readable state if the system setting is unavailable.
+        }
+      });
+      return SettingsStore.reduceMotion;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /** Subscribes to preference changes (theme / text size). Returns an
    *  unsubscribe function. */
@@ -98,7 +151,36 @@ export class SettingsStore {
       SettingsStore.macLightTheme = macLight.length > 0 ? macLight : undefined;
       const size = Number(store.get(SettingsStore.TERMINAL_SIZE_KEY, '13'));
       SettingsStore.terminalTextSize = TerminalTextSize.clamped(size);
+      SettingsStore.terminalWidthMode = TerminalWidth.parse(String(store.get(SettingsStore.TERMINAL_WIDTH_KEY, 'reflow')));
+      SettingsStore.liveTranslationMode = SettingsStore.parseLiveTranslationMode(
+        String(store.get(SettingsStore.LIVE_TRANSLATION_MODE_KEY, 'off')));
+      SettingsStore.liveTranslationFirst = String(store.get(SettingsStore.LIVE_TRANSLATION_EMPHASIS_KEY, 'original')) === 'translation';
+      SettingsStore.visualEffects = String(store.get(SettingsStore.VISUAL_EFFECTS_KEY, 'true')) !== 'false';
+      SettingsStore.chatWater = String(store.get(SettingsStore.CHAT_WATER_KEY, 'false')) === 'true';
+      SettingsStore.voiceReadReplies = String(store.get(SettingsStore.VOICE_READ_REPLIES_KEY, 'false')) === 'true';
+      SettingsStore.voicePhoneFirst = String(store.get(SettingsStore.VOICE_PHONE_FIRST_KEY, 'false')) === 'true';
+      const storedDictationEngine = String(store.get(SettingsStore.DICTATION_ENGINE_KEY, 'alma'));
+      const dictationWasMigrated = String(store.get(SettingsStore.DICTATION_ALMA_DEFAULT_KEY, 'false')) === 'true';
+      let dictationEngine = SettingsStore.parseDictationEngine(storedDictationEngine);
+      // Both phone clients moved their former system recognizer default to
+      // Alma once. The Harmony System engine is the platform equivalent of
+      // iOS Apple and Android System, so migrate either stored spelling.
+      if (!dictationWasMigrated && (storedDictationEngine === 'apple' || storedDictationEngine === 'system')) {
+        dictationEngine = 'alma';
+      }
+      SettingsStore.dictationEngine = dictationEngine;
+      if (!dictationWasMigrated) {
+        try {
+          await store.put(SettingsStore.DICTATION_ENGINE_KEY, dictationEngine);
+          await store.put(SettingsStore.DICTATION_ALMA_DEFAULT_KEY, 'true');
+          await store.flush();
+        } catch (e) {
+          Logger.warn('could not migrate the dictation engine preference');
+        }
+      }
+      SettingsStore.gamesHintOff = store.getSync(SettingsStore.GAMES_HINT_OFF_KEY, false) === true;
       SettingsStore.restoreLog(String(store.get(SettingsStore.LOG_KEY, '')));
+      SettingsStore.notify();
     } catch (e) {
       Logger.warn('settings preferences unreadable');
     }
@@ -177,6 +259,10 @@ export class SettingsStore {
     return SettingsStore.terminalTextSize;
   }
 
+  static terminalWidth(): TerminalWidthMode {
+    return SettingsStore.terminalWidthMode;
+  }
+
   /** The computer's theme names arrive with `GET /api/settings`; keep them so
    *  "Same as Computer" paints what the Mac paints. */
   static async noteMacThemes(context: common.Context, dark: string | undefined, light: string | undefined): Promise<void> {
@@ -236,6 +322,157 @@ export class SettingsStore {
       await store.flush();
     } catch (e) {
       Logger.warn('could not save the terminal text size');
+    }
+  }
+
+  static async setTerminalWidth(context: common.Context, mode: TerminalWidthMode): Promise<void> {
+    const next = TerminalWidth.parse(mode);
+    if (next === SettingsStore.terminalWidthMode) {
+      return;
+    }
+    SettingsStore.terminalWidthMode = next;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.TERMINAL_WIDTH_KEY, next);
+  }
+
+  // --- live translation -------------------------------------------------
+
+  static liveTranslationModeKey(): string {
+    return SettingsStore.liveTranslationMode;
+  }
+
+  static liveTranslationEmphasizeTranslation(): boolean {
+    return SettingsStore.liveTranslationFirst;
+  }
+
+  static async setLiveTranslationMode(context: common.Context, mode: string): Promise<void> {
+    const next = SettingsStore.parseLiveTranslationMode(mode);
+    if (next === SettingsStore.liveTranslationMode) {
+      return;
+    }
+    SettingsStore.liveTranslationMode = next;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.LIVE_TRANSLATION_MODE_KEY, next);
+  }
+
+  static async setLiveTranslationEmphasis(context: common.Context, translation: boolean): Promise<void> {
+    if (translation === SettingsStore.liveTranslationFirst) {
+      return;
+    }
+    SettingsStore.liveTranslationFirst = translation;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.LIVE_TRANSLATION_EMPHASIS_KEY, translation ? 'translation' : 'original');
+  }
+
+  private static parseLiveTranslationMode(value: string): string {
+    return value === 'translation' || value === 'bilingual' || value === 'on-demand' ? value : 'off';
+  }
+
+  // --- decorative effects -----------------------------------------------
+
+  static visualEffectsEnabled(): boolean {
+    return SettingsStore.visualEffects;
+  }
+
+  static chatWaterEnabled(): boolean {
+    return SettingsStore.chatWater;
+  }
+
+  static async setVisualEffects(context: common.Context, enabled: boolean): Promise<void> {
+    if (enabled === SettingsStore.visualEffects) {
+      return;
+    }
+    SettingsStore.visualEffects = enabled;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.VISUAL_EFFECTS_KEY, enabled ? 'true' : 'false');
+  }
+
+  static async setChatWater(context: common.Context, enabled: boolean): Promise<void> {
+    if (enabled === SettingsStore.chatWater) {
+      return;
+    }
+    SettingsStore.chatWater = enabled;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.CHAT_WATER_KEY, enabled ? 'true' : 'false');
+  }
+
+  // --- voice -------------------------------------------------------------
+
+  static voiceReadRepliesEnabled(): boolean {
+    return SettingsStore.voiceReadReplies;
+  }
+
+  static voicePhoneFirstEnabled(): boolean {
+    return SettingsStore.voicePhoneFirst;
+  }
+
+  static voiceDictationEngine(): string {
+    return SettingsStore.dictationEngine;
+  }
+
+  static async setVoiceReadReplies(context: common.Context, enabled: boolean): Promise<void> {
+    if (enabled === SettingsStore.voiceReadReplies) {
+      return;
+    }
+    SettingsStore.voiceReadReplies = enabled;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.VOICE_READ_REPLIES_KEY, enabled ? 'true' : 'false');
+  }
+
+  static async setVoicePhoneFirst(context: common.Context, enabled: boolean): Promise<void> {
+    if (enabled === SettingsStore.voicePhoneFirst) {
+      return;
+    }
+    SettingsStore.voicePhoneFirst = enabled;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.VOICE_PHONE_FIRST_KEY, enabled ? 'true' : 'false');
+  }
+
+  static async setVoiceDictationEngine(context: common.Context, engine: string): Promise<void> {
+    const next = SettingsStore.parseDictationEngine(engine);
+    if (next === SettingsStore.dictationEngine) {
+      return;
+    }
+    SettingsStore.dictationEngine = next;
+    SettingsStore.notify();
+    await SettingsStore.write(context, SettingsStore.DICTATION_ENGINE_KEY, next);
+  }
+
+  private static parseDictationEngine(engine: string): string {
+    switch (engine) {
+      case 'alma':
+      case 'system':
+      case 'streaming':
+      case 'senseVoice':
+      case 'fireRed':
+      case 'doubao':
+        return engine;
+      case 'apple':
+        return 'system';
+      default:
+        return 'alma';
+    }
+  }
+
+  /** Settings → Games hint: the agents' game tip is shown unless turned off. */
+  static gamesHintOffEnabled(): boolean {
+    return SettingsStore.gamesHintOff;
+  }
+
+  static async setGamesHintOff(context: common.Context, off: boolean): Promise<void> {
+    if (off === SettingsStore.gamesHintOff) {
+      return;
+    }
+    SettingsStore.gamesHintOff = off;
+    SettingsStore.notify();
+    try {
+      const store = await SettingsStore.opened(context);
+      if (store !== undefined) {
+        await store.put(SettingsStore.GAMES_HINT_OFF_KEY, off);
+        await store.flush();
+      }
+    } catch (e) {
+      Logger.warn('could not save Games hint preference');
     }
   }
 

@@ -33,7 +33,7 @@ export class ThreadHomeBots {
   }
 
   static faces(bots: PersonalBot[], rooms: BotRoom[], activity: Map<string, number>,
-    personal: boolean, showBots: boolean): ThreadHomeFace[] {
+    personal: boolean, showBots: boolean, arranged: boolean = false): ThreadHomeFace[] {
     const head: ThreadHomeFace[] = [];
     const rest: ThreadHomeFace[] = [];
     if (personal) {
@@ -58,6 +58,13 @@ export class ThreadHomeBots {
         face.threadId = room.threadId;
         rest.push(face);
       }
+    }
+    if (arranged) {
+      const orderedBots = rest.filter((face: ThreadHomeFace) => face.bot !== undefined);
+      const activeRooms = rest.filter((face: ThreadHomeFace) => face.room !== undefined);
+      activeRooms.sort((a: ThreadHomeFace, b: ThreadHomeFace) =>
+        (activity.get(b.threadId) ?? -1) - (activity.get(a.threadId) ?? -1));
+      return head.concat(orderedBots, activeRooms);
     }
     rest.sort((a: ThreadHomeFace, b: ThreadHomeFace) =>
       (activity.get(b.threadId) ?? -1) - (activity.get(a.threadId) ?? -1));

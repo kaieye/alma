@@ -100,6 +100,8 @@ export class AppSettings {
   hiddenFeatures: string[] = [];
   /** `chat.autoCollapseReasoning` */
   autoCollapseReasoning: boolean = false;
+  /** `ui.toolCardDefaultExpand`: auto | always | never. */
+  toolCardDefaultExpand: string = 'auto';
   /** `ui.projectThreadSort`: "recent" | "manual". */
   projectThreadSort: string = 'recent';
   showLeadChildrenInUnread: boolean = false;
@@ -110,6 +112,9 @@ export class AppSettings {
   toolModel: string | undefined = undefined;
   /** `liveTranslation.model` — null when none is set. */
   translationModel: string | undefined = undefined;
+  /** `liveTranslation.source` / `.target` shared with the computer. */
+  translationSource: string = 'auto';
+  translationTarget: string = 'zh-Hans';
   /** `skillExtraction.enabled` (on unless set false). */
   skillExtractionEnabled: boolean = true;
   skillExtractionAutoSave: boolean = false;
@@ -137,6 +142,7 @@ export class AppSettings {
     out.favoriteModels = stringArrayField(json, 'favoriteModels') ?? [];
     out.hiddenFeatures = stringArrayField(general, 'hiddenFeatures') ?? [];
     out.autoCollapseReasoning = boolField(chat, 'autoCollapseReasoning') ?? false;
+    out.toolCardDefaultExpand = AppSettings.toolCardExpandValue(stringField(ui, 'toolCardDefaultExpand'));
     out.projectThreadSort = stringField(ui, 'projectThreadSort') ?? 'recent';
     out.showLeadChildrenInUnread = boolField(ui, 'showLeadChildrenInUnread') ?? false;
     out.foldLeadThreads = boolField(ui, 'foldLeadThreads') ?? false;
@@ -146,6 +152,8 @@ export class AppSettings {
     out.toolModel = tool !== undefined && tool.length > 0 ? tool : undefined;
     const translation = stringField(liveTranslation, 'model');
     out.translationModel = translation !== undefined && translation.length > 0 ? translation : undefined;
+    out.translationSource = stringField(liveTranslation, 'source') ?? 'auto';
+    out.translationTarget = stringField(liveTranslation, 'target') ?? 'zh-Hans';
     out.skillExtractionEnabled = boolField(skillExtraction, 'enabled') ?? true;
     out.skillExtractionAutoSave = boolField(skillExtraction, 'autoSave') ?? false;
     return out;
@@ -154,6 +162,11 @@ export class AppSettings {
   /** `general.theme` is normalized to system|light|dark (anything else is System). */
   static themeValue(raw: string | undefined): string {
     return raw === 'light' || raw === 'dark' ? raw : 'system';
+  }
+
+  /** `ui.toolCardDefaultExpand` accepts the same three values as the phone clients. */
+  static toolCardExpandValue(raw: string | undefined): string {
+    return raw === 'always' || raw === 'never' ? raw : 'auto';
   }
 
   /** A copy with `hiddenFeatures` replaced. */
@@ -194,6 +207,7 @@ export class AppSettings {
     out.herdrEnabled = this.herdrEnabled;
     out.hiddenFeatures = this.hiddenFeatures.slice();
     out.autoCollapseReasoning = this.autoCollapseReasoning;
+    out.toolCardDefaultExpand = this.toolCardDefaultExpand;
     out.projectThreadSort = this.projectThreadSort;
     out.showLeadChildrenInUnread = this.showLeadChildrenInUnread;
     out.foldLeadThreads = this.foldLeadThreads;
@@ -201,6 +215,8 @@ export class AppSettings {
     out.notifyLeadChildNeedsYou = this.notifyLeadChildNeedsYou;
     out.toolModel = this.toolModel;
     out.translationModel = this.translationModel;
+    out.translationSource = this.translationSource;
+    out.translationTarget = this.translationTarget;
     out.skillExtractionEnabled = this.skillExtractionEnabled;
     out.skillExtractionAutoSave = this.skillExtractionAutoSave;
     return out;
@@ -360,9 +376,12 @@ export class Feature {
   static readonly Bots: FeatureInfo = new FeatureInfo('bots', 'Bots & Rooms');
   static readonly Boards: FeatureInfo = new FeatureInfo('boards', 'Boards');
   static readonly Legion: FeatureInfo = new FeatureInfo('legion', 'Legion');
+  static readonly Quota: FeatureInfo = new FeatureInfo('quota', 'Quota Left');
   static readonly Goals: FeatureInfo = new FeatureInfo('goals', 'Goals & Loops');
   static readonly ScheduledSend: FeatureInfo = new FeatureInfo('scheduledSend', 'Schedule a Send');
   static readonly PromptOptimize: FeatureInfo = new FeatureInfo('promptOptimize', 'Optimize prompt');
+  static readonly SideChat: FeatureInfo = new FeatureInfo('sideChat', 'Side Chat');
+  static readonly Ship: FeatureInfo = new FeatureInfo('ship', 'Ship');
   static readonly Git: FeatureInfo = new FeatureInfo('git', 'Changes & Git');
   static readonly Terminal: FeatureInfo = new FeatureInfo('terminal', 'Terminal');
   static readonly Browser: FeatureInfo = new FeatureInfo('browser', 'Browser');
@@ -371,16 +390,17 @@ export class Feature {
 
   static all(): FeatureInfo[] {
     return [
-      Feature.Bots, Feature.Boards, Feature.Legion,
-      Feature.Goals, Feature.ScheduledSend, Feature.PromptOptimize,
+      Feature.Bots, Feature.Boards, Feature.Legion, Feature.Quota,
+      Feature.Goals, Feature.ScheduledSend, Feature.PromptOptimize, Feature.SideChat, Feature.Ship,
       Feature.Git, Feature.Terminal, Feature.Browser, Feature.Outputs, Feature.Simulator
     ];
   }
 
   static groups(): FeatureGroup[] {
     return [
-      new FeatureGroup('Lists', [Feature.Bots, Feature.Boards, Feature.Legion]),
-      new FeatureGroup('Chat', [Feature.Goals, Feature.ScheduledSend, Feature.PromptOptimize]),
+      new FeatureGroup('Lists', [Feature.Bots, Feature.Boards, Feature.Legion, Feature.Quota]),
+      new FeatureGroup('Chat', [Feature.Goals, Feature.ScheduledSend, Feature.PromptOptimize,
+        Feature.SideChat, Feature.Ship]),
       new FeatureGroup('Tools', [Feature.Git, Feature.Terminal, Feature.Browser, Feature.Outputs, Feature.Simulator])
     ];
   }

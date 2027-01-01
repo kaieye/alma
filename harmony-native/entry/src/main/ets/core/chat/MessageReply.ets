@@ -13,8 +13,8 @@
  *   2. `ios-native/Alma/Chat/Models.swift:356` — `ReplyTo` and `Cite`;
  *   3. `android-native/…/chat/ThreadModel.kt:175` — `EditTarget`/`ReplyTo`.
  *
- * Only iOS quotes a selection; Android replies to the whole message, and so
- * does this client, with the cite carried when a passage was picked.
+ * iOS and HarmonyOS can quote a selected passage; Android replies to the
+ * whole message. A selected passage rides with the reply as `metadata.cite`.
  */
 
 /** Characters of the original kept in an excerpt (the Mac trims the same). */
@@ -227,6 +227,20 @@ export function replyExcerpt(text: string): string {
     return oneLine;
   }
   return `${oneLine.substring(0, EXCERPT_MAX - 1).trimEnd()}…`;
+}
+
+/**
+ * Slice text using ArkUI's selection offsets. Text selection reports UTF-16
+ * offsets, the same indexing used by ArkTS strings; clamp stale or malformed
+ * ranges because a message can stream or be replaced while its sheet is open.
+ */
+export function selectedPassage(text: string, start: number, end: number): string {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return '';
+  }
+  const lower = Math.max(0, Math.min(text.length, Math.min(start, end)));
+  const upper = Math.max(lower, Math.min(text.length, Math.max(start, end)));
+  return text.substring(lower, upper).trim();
 }
 
 function stringAt(raw: Record<string, Object>, key: string): string {

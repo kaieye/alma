@@ -1,5 +1,5 @@
 import { Theme, Tokens } from './Tokens';
-import { circleGlass, pressCurve, pressDuration, pressOpacity, pressScale } from './Glass';
+import { circleGlass, floatingEffects, pressCurve, pressDuration, pressOpacity, pressScale } from './Glass';
 import { Haptics } from '../platform/Haptics';
 import { SettingsStore } from '../features/settings/SettingsStore';
 
@@ -19,6 +19,25 @@ import { SettingsStore } from '../features/settings/SettingsStore';
 /** A font size at the saved Text Size scale, to one decimal place. */
 export function scaledFont(size: number): number {
   return Math.round(size * SettingsStore.textSizeScale() * 10) / 10;
+}
+
+/** The two square chat outlines used by the phone's empty state and home mark. */
+@Component
+export struct DoubleBubbleGlyph {
+  diameter: number = 24;
+  color: string = '#77777f';
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      Image($r('app.media.messages_square'))
+        .width(this.diameter)
+        .height(this.diameter)
+        .objectFit(ImageFit.Contain)
+        .fillColor(this.color)
+    }
+    .width(this.diameter + 8)
+    .height(this.diameter + 8)
+  }
 }
 
 /** The appearance for a view that mirrors `themeMode` (the shell pushes it down
@@ -45,6 +64,8 @@ export function themeFor(themeMode: string, systemDark: boolean): Theme {
 export struct IconButton {
   /** A `sys.symbol.*` resource (preferred). */
   @Prop icon: Resource | undefined = undefined;
+  /** Overlay two message outlines for the personal-chat entry. */
+  @Prop doubleMessage: boolean = false;
   /** A short text label when there is no symbol (e.g. a count). */
   @Prop text: string = '';
   /** Glyph size in vp; 22 for a back chevron, 18 for a trailing action. */
@@ -53,11 +74,17 @@ export struct IconButton {
   @Prop diameter: number = 36;
   /** The glyph colour; the theme's foreground when unset. */
   @Prop tint: string = '';
+  /** An optional rim for surfaces whose light outline is visible on white. */
+  @Prop rimColor: string = '';
   @Prop dark: boolean = false;
   /** A floating glass circle instead of a flat transparent one. */
   @Prop filled: boolean = false;
+  /** The immersive floating-glass treatment used by page-header actions. */
+  @Prop immersive: boolean = false;
   /** Accessible name. */
   @Prop label: string = '';
+  /** Whether this action emits the shared light haptic on tap. */
+  @Prop haptic: boolean = true;
   @Prop interactive: boolean = true;
   onTap: (() => void) | undefined = undefined;
 
@@ -67,9 +94,24 @@ export struct IconButton {
     return this.tint.length > 0 ? this.tint : Theme.of(this.dark).fg;
   }
 
+  private reduceMotion(): boolean {
+    return SettingsStore.reduceMotionEnabled();
+  }
+
+  private glassRequested(): boolean {
+    return this.filled || this.immersive;
+  }
+
+  private glassEnabled(): boolean {
+    return this.glassRequested() && floatingEffects(
+      this.getUIContext().getHostContext(), SettingsStore.visualEffectsEnabled()) && !this.reduceMotion();
+  }
+
   build() {
     Row() {
-      if (this.icon !== undefined) {
+      if (this.doubleMessage) {
+        DoubleBubbleGlyph({ diameter: this.iconSize, color: this.color() })
+      } else if (this.icon !== undefined) {
         SymbolGlyph(this.icon)
           .fontSize(this.iconSize)
           .fontColor([this.color()])
@@ -86,13 +128,29 @@ export struct IconButton {
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
     .borderRadius(this.diameter / 2)
-    .backgroundColor(this.filled ? circleGlass(this.dark).fill : Color.Transparent)
-    .backdropBlur(this.filled ? circleGlass(this.dark).blur : 0)
-    .border(this.filled ? { width: 0.8, color: circleGlass(this.dark).rim } : { width: 0 })
-    .scale({ x: pressScale(this.pressed), y: pressScale(this.pressed) })
+    .backgroundColor(this.glassEnabled() ? circleGlass(this.dark).fill :
+      (this.glassRequested() ? Theme.of(this.dark).bg : Color.Transparent))
+    .backdropBlur(this.glassEnabled() ? circleGlass(this.dark).blur : 0)
+    .clip(this.glassEnabled())
+    .border(this.rimColor.length > 0
+      ? { width: 0.8, color: this.rimColor }
+      : (this.filled || this.immersive ? { width: 0.8, color: circleGlass(this.dark).rim } : { width: 0 }))
+    .shadow({
+      radius: this.glassEnabled() ? circleGlass(this.dark).shadowRadius : 0,
+      color: circleGlass(this.dark).shadowColor,
+      offsetX: 0,
+      offsetY: 2
+    })
+    .scale({
+      x: this.reduceMotion() ? 1 : pressScale(this.pressed),
+      y: this.reduceMotion() ? 1 : pressScale(this.pressed)
+    })
     .opacity(this.interactive ? pressOpacity(this.pressed) : 0.38)
     .enabled(this.interactive)
-    .animation({ duration: pressDuration(this.pressed), curve: pressCurve(this.pressed) })
+    .animation({
+      duration: this.reduceMotion() ? 120 : pressDuration(this.pressed),
+      curve: this.reduceMotion() ? Curve.EaseOut : pressCurve(this.pressed)
+    })
     .accessibilityText(this.label)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
@@ -104,7 +162,7 @@ export struct IconButton {
       }
     })
     .onClick(() => {
-      Haptics.light();
+      if (this.haptic) Haptics.light();
       this.onTap?.();
     })
   }
@@ -156,6 +214,7 @@ export struct PageHeader {
             iconSize: 20,
             diameter: 36,
             dark: this.dark,
+            immersive: true,
             label: 'Back',
             onTap: () => {
               this.onBack?.();
@@ -383,6 +442,10 @@ export struct PrimaryButton {
 
   @State private pressed: boolean = false;
 
+  private reduceMotion(): boolean {
+    return SettingsStore.reduceMotionEnabled();
+  }
+
   build() {
     Row() {
       Text(this.title)
@@ -398,8 +461,14 @@ export struct PrimaryButton {
     .backgroundColor(Theme.of(this.dark).accent)
     .borderRadius(14)
     .opacity(this.active ? (this.pressed ? 0.86 : 1) : 0.45)
-    .scale({ x: this.pressed ? 0.98 : 1, y: this.pressed ? 0.98 : 1 })
-    .animation({ duration: pressDuration(this.pressed), curve: pressCurve(this.pressed) })
+    .scale({
+      x: this.reduceMotion() ? 1 : (this.pressed ? 0.98 : 1),
+      y: this.reduceMotion() ? 1 : (this.pressed ? 0.98 : 1)
+    })
+    .animation({
+      duration: this.reduceMotion() ? 120 : pressDuration(this.pressed),
+      curve: this.reduceMotion() ? Curve.EaseOut : pressCurve(this.pressed)
+    })
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.pressed = true;

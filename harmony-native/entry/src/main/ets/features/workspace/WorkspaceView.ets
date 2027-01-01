@@ -1,13 +1,21 @@
+import { taskpool } from '@kit.ArkTS';
 import { preferences } from '@kit.ArkData';
+import { resourceText } from '../../design/SafeText';
+import { common } from '@kit.AbilityKit';
 import { WorkspaceClient, WorkspaceRequestError, GitStatus, GitChange } from '../../core/networking/WorkspaceClient';
 import { HostTransport } from '../../core/networking/HostTransport';
 import { Wire } from '../../core/herdr/HerdrModels';
 import { LiveWorkspaceConnection } from '../../core/workspace/LiveWorkspaceConnection';
 import { TerminalNotice } from '../../core/workspace/TerminalClient';
 import { WorkspaceFileNode, WorkspaceFilePath, WorkspaceFileTree } from '../../core/workspace/WorkspaceFiles';
-import { WorkspaceChangeGroup } from '../../core/workspace/WorkspaceFileChanges';
+import { WorkspacePreviewCallback } from '../../core/workspace/WorkspacePreview';
+import { WorkspaceExportFile, WorkspaceFileTransfer } from '../../core/workspace/WorkspaceFileTransfer';
+import { FileDiffLine, FileDiffPreview, WorkspaceChangeGroup } from '../../core/workspace/WorkspaceFileChanges';
+import { workspaceUnifiedDiffJson } from '../../core/workspace/WorkspacePreviewWorker';
+import { ImageAnnotationResult } from '../../core/chat/ImageAnnotation';
 import { AppSettings, Feature } from '../../core/settings/AppSettings';
 import { ThreadHomeBack } from '../../core/threads/ThreadHome';
+import { IconButton } from '../../design/Controls';
 import { Palette, Tokens } from '../../design/Tokens';
 import { Logger } from '../../platform/Logger';
 import { WorkspaceFilePreview } from './WorkspaceFilePreview';
@@ -15,8 +23,26 @@ import { WorkspaceTerminalView } from './WorkspaceTerminalView';
 import { WorkspaceBrowserView } from './WorkspaceBrowserView';
 import { WorkspaceScreenView } from './WorkspaceScreenView';
 import { WorkspaceChangeDetail } from './WorkspaceChangeDetail';
+import { WorkspaceDiffLineView, WorkspaceDiffMoreLines } from './WorkspaceDiffLineView';
 
 const SHOW_HIDDEN_KEY = 'workspace.showHidden';
+
+class WorkspaceGitDiffRows implements IDataSource {
+  private rows: FileDiffLine[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number { return this.rows.length; }
+  getData(index: number): FileDiffLine { return this.rows[index]; }
+  registerDataChangeListener(listener: DataChangeListener): void { this.listeners.push(listener); }
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners = this.listeners.filter((item: DataChangeListener) => item !== listener);
+  }
+
+  replace(rows: FileDiffLine[]): void {
+    this.rows = rows;
+    for (const listener of this.listeners) listener.onDatasetChange([{ type: DataOperationType.RELOAD }]);
+  }
+}
 
 /** One chat's project. Files follows the mobile Artifacts/WorkspaceSheet. */
 @Component
@@ -44,13 +70,22 @@ export struct WorkspaceView {
   themeMode: string = 'system';
   /** The chat's terminal broadcasts, passed straight to the Terminal tab. */
   terminalNotice: TerminalNotice = TerminalNotice.none();
+  pairingId: string = '';
   @Prop canShowScreen: boolean = false;
   @Prop screenOpen: boolean = false;
+  /** Selects the first Workspace tab; Chat uses `browser` when a Browser PIP opens it. */
+  @Prop @Watch('initialTabChanged') initialTab: string = 'files';
+  /** Active Screen PIP subscriber; keeps the screen's JPEG PixelMaps flowing while the sheet is hidden. */
+  onScreenPreviewUpdate: WorkspacePreviewCallback | undefined = undefined;
+  /** Active Browser PIP subscriber; keeps the browser's JPEG PixelMaps flowing while its tab is hidden. */
+  onBrowserPreviewUpdate: WorkspacePreviewCallback | undefined = undefined;
   @Prop @Watch('turnChanged') turnRevision: number = 0;
   encrypted: boolean = false;
   back: ThreadHomeBack | undefined = undefined;
   onScreen: ((open: boolean) => void) | undefined = undefined;
   onClose: (() => void) | undefined = undefined;
+  /** Annotate & Edit hands the result back to the open chat's send path. */
+  onImageEdit: ((result: ImageAnnotationResult) => Promise<void>) | undefined = undefined;
 
   @State private tab: string = 'files';
   @State private tree: WorkspaceFileTree | undefined = undefined;
@@ -59,6 +94,12 @@ export struct WorkspaceView {
   @State private previewRevision: number = 0;
   @State private filesLoading: boolean = false;
   @State private filesError: string = '';
+  @State private selectingFiles: boolean = false;
+  @State private selectedFilePaths: string[] = [];
+  @State private exportingFiles: boolean = false;
+  @State private exportAction: string = '';
+  @State private exportNotice: string = '';
+  @State private exportError: string = '';
   @State private workspaceMissing: boolean = false;
   @State private showHidden: boolean = false;
   @State private status: GitStatus = new GitStatus();
@@ -66,8 +107,8 @@ export struct WorkspaceView {
   @State private changePath: string = '';
   @State private changesLoading: boolean = false;
   @State private changesError: string = '';
-  @State private diffText: string = '';
   @State private diffPath: string = '';
+  @State private diffMore: number = 0;
   @State private error: string = '';
   @State private browserAddress: string = '';
   private settings: preferences.Preferences | undefined = undefined;
@@ -75,11 +116,31 @@ export struct WorkspaceView {
   private statusRequest: number = 0;
   private changesRequest: number = 0;
   private diffRequest: number = 0;
+  private readonly gitDiffRows: WorkspaceGitDiffRows = new WorkspaceGitDiffRows();
   private fileWatch: LiveWorkspaceConnection | undefined = undefined;
   private fileRefresh: number = -1;
   private watchedOnce: boolean = false;
 
+  initialTabChanged(): void {
+    this.applyInitialTab();
+  }
+
+  private applyInitialTab(): void {
+    let requested = this.initialTab;
+    if (requested !== 'files' && requested !== 'changes' && requested !== 'git'
+      && requested !== 'browser' && requested !== 'terminal') {
+      requested = 'files';
+    }
+    if (requested === 'browser') {
+      this.filePath = '';
+      this.folderPath = '';
+      this.changePath = '';
+    }
+    this.tab = requested;
+  }
+
   aboutToAppear(): void {
+    this.applyInitialTab();
     if (this.back !== undefined) {
       this.back.handle = () => this.goBack();
     }
@@ -229,7 +290,8 @@ export struct WorkspaceView {
   private closeDiff(): void {
     this.diffRequest += 1;
     this.diffPath = '';
-    this.diffText = '';
+    this.diffMore = 0;
+    this.gitDiffRows.replace([]);
   }
 
   private async loadFiles(refresh: boolean = false): Promise<void> {
@@ -266,7 +328,102 @@ export struct WorkspaceView {
     }
   }
 
+  private async exportWorkspaceFiles(paths: string[], action: 'copy' | 'save' | 'share'): Promise<boolean> {
+    const client = this.client;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    const strings = context?.resourceManager;
+    if (paths.length === 0 || this.exportingFiles) {
+      return false;
+    }
+    if (client === undefined || context === undefined) {
+      this.exportError = client === undefined
+        ? resourceText(strings, $r('app.string.workspace_not_connected'), 'Not connected to your computer.')
+        : resourceText(strings, $r('app.string.workspace_export_tools_unavailable'), 'Could not access file tools.');
+      return false;
+    }
+    this.exportingFiles = true;
+    this.exportAction = action;
+    this.exportNotice = '';
+    this.exportError = '';
+    try {
+      const files: WorkspaceExportFile[] = [];
+      for (const path of paths) {
+        const bytes = await client.fileBytes(this.workspaceId, path);
+        files.push(new WorkspaceExportFile(WorkspaceFilePath.basename(path), bytes));
+      }
+      if (action === 'copy') {
+        await WorkspaceFileTransfer.copy(context, files);
+        this.exportNotice = resourceText(strings, $r('app.string.workspace_copied'), 'Copied');
+        return true;
+      }
+      if (action === 'share') {
+        await WorkspaceFileTransfer.share(context, files);
+        this.exportNotice = resourceText(strings, $r('app.string.workspace_shared'), 'Shared');
+        return true;
+      }
+      const saved = await WorkspaceFileTransfer.save(context, files);
+      if (saved) {
+        this.exportNotice = resourceText(strings, $r('app.string.workspace_saved'), 'Saved');
+      }
+      return saved;
+    } catch (error) {
+      this.exportError = (error as Error).message
+        || resourceText(strings, $r('app.string.workspace_export_failed'), '')
+        || 'Could not export or copy the selected files.';
+      return false;
+    } finally {
+      this.exportingFiles = false;
+      this.exportAction = '';
+    }
+  }
+
+  private openFileNode(entry: WorkspaceFileNode): void {
+    if (this.selectingFiles) {
+      if (!entry.isDirectory) {
+        this.selectedFilePaths = this.selectedFilePaths.includes(entry.path)
+          ? this.selectedFilePaths.filter((path: string) => path !== entry.path)
+          : this.selectedFilePaths.concat([entry.path]);
+      }
+      return;
+    }
+    if (entry.isDirectory) {
+      this.folderPath = entry.path;
+    } else {
+      this.filePath = entry.path;
+    }
+  }
+
+  private beginFileSelection(path: string): void {
+    if (!this.selectingFiles) {
+      this.selectedFilePaths = [path];
+      this.exportError = '';
+      this.selectingFiles = true;
+    }
+  }
+
+  private endFileSelection(): void {
+    this.selectingFiles = false;
+    this.selectedFilePaths = [];
+    this.exportError = '';
+  }
+
+  private selectedFileCountLabel(): string {
+    const manager = this.getUIContext().getHostContext()?.resourceManager;
+    const prefix = resourceText(manager, $r('app.string.workspace_selected_prefix'), 'Selected: ');
+    return `${prefix}${this.selectedFilePaths.length}`;
+  }
+
+  private async exportSelectedFiles(action: 'copy' | 'save' | 'share'): Promise<void> {
+    const children = this.tree?.childrenAt(this.folderPath) ?? [];
+    const paths = children.filter((entry: WorkspaceFileNode) => !entry.isDirectory
+      && this.selectedFilePaths.includes(entry.path)).map((entry: WorkspaceFileNode) => entry.path);
+    if (paths.length > 0) {
+      await this.exportWorkspaceFiles(paths, action);
+    }
+  }
+
   private toggleHidden(): void {
+    this.endFileSelection();
     this.showHidden = !this.showHidden;
     this.tree = undefined;
     try {
@@ -297,37 +454,52 @@ export struct WorkspaceView {
       });
   }
 
-  private openDiff(change: GitChange): void {
+  private async openDiff(change: GitChange): Promise<void> {
     const client = this.client;
     if (client === undefined) {
       return;
     }
     const request = ++this.diffRequest;
     this.error = '';
-    client.diff(this.workspaceId, change.path, change.staged)
-      .then((text: string) => {
-        if (request === this.diffRequest) {
-          this.diffPath = change.path;
-          this.diffText = text.length > 0 ? text : `(no diff text for ${change.path})`;
-        }
-      })
-      .catch((e: Error) => {
-        if (request === this.diffRequest) {
-          this.error = e.message.length > 0 ? e.message : 'Could not read the diff.';
-        }
-      });
+    try {
+      const text = await client.diff(this.workspaceId, change.path, change.staged);
+      const result = await taskpool.execute(workspaceUnifiedDiffJson, text) as string;
+      if (request !== this.diffRequest) return;
+      const page = JSON.parse(result) as FileDiffPreview;
+      this.diffPath = change.path;
+      this.gitDiffRows.replace(page.lines);
+      this.diffMore = page.more;
+    } catch (e) {
+      if (request === this.diffRequest) {
+        this.error = (e as Error).message || 'Could not read the diff.';
+      }
+    }
   }
 
   build() {
     Stack() {
       this.workspaceContent()
-      if (this.screenOpen) {
+      if (this.screenOpen || this.onScreenPreviewUpdate !== undefined) {
         WorkspaceScreenView({
           dark: this.dark(),
+          previewOnly: this.onScreenPreviewUpdate !== undefined,
           transport: this.transport,
           encrypted: this.encrypted,
+          pairingId: this.pairingId,
+          onPreviewUpdate: this.onScreenPreviewUpdate,
           onClose: () => { this.onScreen?.(false); }
         })
+          .visibility(this.screenOpen ? Visibility.Visible : Visibility.Hidden)
+      }
+      if (this.onBrowserPreviewUpdate !== undefined && this.tab !== 'browser') {
+        WorkspaceBrowserView({
+          threadId: this.threadId,
+          dark: this.dark(),
+          transport: this.transport,
+          initialAddress: this.browserAddress,
+          previewOnly: true,
+          onPreviewUpdate: this.onBrowserPreviewUpdate
+        }).width('100%').height('100%').visibility(Visibility.Hidden)
       }
     }.width('100%').height('100%')
   }
@@ -342,6 +514,12 @@ export struct WorkspaceView {
           readText: this.client === undefined ? undefined : (path: string) => this.client!.fileContent(this.workspaceId, path),
           readBytes: this.client === undefined ? undefined : (path: string) => this.client!.fileBytes(this.workspaceId, path),
           startPreview: this.client === undefined ? undefined : (path: string) => this.client!.startStaticPreview(this.workspaceId, path),
+          onSaveFile: this.client === undefined ? undefined : (path: string) => this.exportWorkspaceFiles([path], 'save'),
+          onShareFile: this.client === undefined ? undefined : (path: string) => this.exportWorkspaceFiles([path], 'share'),
+          onImageEdit: this.onImageEdit,
+          exportingFile: this.exportingFiles,
+          exportNotice: this.exportNotice,
+          exportError: this.exportError,
           onOpenBrowser: this.featureShown(Feature.Browser.id) ? (address: string) => {
             this.browserAddress = address;
             this.filePath = '';
@@ -360,14 +538,14 @@ export struct WorkspaceView {
         })
       } else if (this.tab === 'files' && this.folderPath.length > 0) {
         Row({ space: 8 }) {
-          Button('‹')
-            .accessibilityText('Back')
-            .fontSize(22)
-            .width(36)
-            .height(36)
-            .fontColor(this.fg())
-            .backgroundColor(Color.Transparent)
-            .onClick(() => { this.goBack(); })
+          IconButton({
+            icon: $r('sys.symbol.chevron_backward'),
+            iconSize: 20,
+            immersive: true,
+            label: 'Back',
+            dark: this.dark(),
+            onTap: () => { this.goBack(); }
+          })
           Text(WorkspaceFilePath.basename(this.folderPath))
             .fontSize(Tokens.textBody)
             .fontWeight(FontWeight.Medium)
@@ -424,13 +602,13 @@ export struct WorkspaceView {
     Column({ space: 6 }) {
       Row({ space: 8 }) {
         if (this.workspaceId.length > 0 || this.featureShown(Feature.Git.id)) {
-          Button('⋯')
-            .accessibilityText('More')
-            .fontSize(22)
-            .width(36)
-            .height(36)
-            .fontColor(this.fg())
-            .backgroundColor(Color.Transparent)
+          IconButton({
+            icon: $r('sys.symbol.ellipsis_circle'),
+            iconSize: 19,
+            immersive: true,
+            label: 'Workspace options',
+            dark: this.dark()
+          })
             .bindMenu(this.workspaceMenu)
         }
         Text(this.threadTitle.length > 0
@@ -473,7 +651,10 @@ export struct WorkspaceView {
               .fontColor(this.secondary()).backgroundColor(Color.Transparent)
               .onClick(() => { this.onScreen?.(true); })
           }
-        }.padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
+        }
+        .padding({ left: 3, right: 3, top: 3, bottom: 3 })
+        .borderRadius(11)
+        .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
       }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).align(Alignment.Start)
 
       if (this.tab === 'git' && this.error.length > 0) {
@@ -491,7 +672,9 @@ export struct WorkspaceView {
           threadId: this.threadId,
           dark: this.dark(),
           transport: this.transport,
-          initialAddress: this.browserAddress
+          initialAddress: this.browserAddress,
+          previewOnly: this.onBrowserPreviewUpdate !== undefined,
+          onPreviewUpdate: this.onBrowserPreviewUpdate
         })
       } else if (this.tab === 'terminal') {
         WorkspaceTerminalView({
@@ -514,10 +697,14 @@ export struct WorkspaceView {
   @Builder
   private workspaceTab(tab: string, label: string) {
     Button(tab === 'changes' && this.changeGroups.length > 0 ? `Changes ${this.changeGroups.length}` : label)
-      .fontSize(Tokens.textCaption).height(32).borderRadius(9)
+      .fontSize(Tokens.textCaption).height(30).borderRadius(8)
+      .padding({ left: 10, right: 10 })
       .fontColor(this.tab === tab
-        ? (this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground) : this.secondary())
-      .backgroundColor(this.tab === tab ? (this.dark() ? Palette.primaryDark : Palette.primary) : Color.Transparent)
+        ? this.fg() : this.secondary())
+      .backgroundColor(this.tab === tab ? (this.dark() ? Palette.cardDark : Palette.card) : Color.Transparent)
+      .border(this.tab === tab
+        ? { width: 0.5, color: this.dark() ? Palette.borderDark : Palette.border }
+        : { width: 0 })
       .onClick(() => {
         if (this.tab !== tab) {
           this.browserAddress = '';
@@ -551,6 +738,43 @@ export struct WorkspaceView {
       this.filesMessage('Couldn’t load files', 'This folder is no longer in the project file list.', true)
     } else {
       Column({ space: 4 }) {
+        if (this.selectingFiles) {
+          Row({ space: Tokens.spaceXs }) {
+            Button($r('app.string.share_cancel')).fontSize(Tokens.textCaption).height(36).fontColor(this.fg())
+              .backgroundColor(Color.Transparent).onClick(() => { this.endFileSelection(); })
+            Text(this.selectedFilePaths.length === 0 ? $r('app.string.workspace_select_files')
+              : this.selectedFileCountLabel())
+              .fontSize(Tokens.textCaption).fontColor(this.secondary()).layoutWeight(1).textAlign(TextAlign.Center)
+            Button(this.exportingFiles && this.exportAction === 'save'
+              ? $r('app.string.workspace_saving') : $r('app.string.workspace_save'))
+              .fontSize(Tokens.textCaption).height(36)
+              .fontColor(this.fg()).backgroundColor(Color.Transparent)
+              .enabled(!this.exportingFiles && this.selectedFilePaths.length > 0)
+              .onClick(() => { this.exportSelectedFiles('save'); })
+            Button(this.exportingFiles && this.exportAction === 'copy'
+              ? $r('app.string.workspace_copying') : $r('app.string.workspace_copy'))
+              .fontSize(Tokens.textCaption).height(36)
+              .fontColor(this.fg()).backgroundColor(Color.Transparent)
+              .enabled(!this.exportingFiles && this.selectedFilePaths.length > 0)
+              .onClick(() => { this.exportSelectedFiles('copy'); })
+            if (canIUse('SystemCapability.Collaboration.SystemShare')) {
+              Button(this.exportingFiles && this.exportAction === 'share'
+                ? $r('app.string.workspace_sharing') : $r('app.string.workspace_share'))
+                .fontSize(Tokens.textCaption).height(36)
+                .fontColor(this.fg()).backgroundColor(Color.Transparent)
+                .enabled(!this.exportingFiles && this.selectedFilePaths.length > 0)
+                .onClick(() => { this.exportSelectedFiles('share'); })
+            }
+          }
+          .width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceMd })
+        }
+        if (this.exportError.length > 0) {
+          Text(this.exportError).fontColor(this.danger()).fontSize(Tokens.textCaption)
+            .width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceXs })
+        } else if (this.exportNotice.length > 0) {
+          Text(this.exportNotice).fontColor(this.secondary()).fontSize(Tokens.textCaption)
+            .width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, bottom: Tokens.spaceXs })
+        }
         if (this.filesError.length > 0) {
           Text(this.filesError)
             .fontColor(this.danger())
@@ -583,28 +807,40 @@ export struct WorkspaceView {
               ForEach(this.tree?.childrenAt(this.folderPath) ?? [], (entry: WorkspaceFileNode) => {
                 ListItem() {
                   Row({ space: 8 }) {
-                    Text(entry.isDirectory ? '▸' : '·')
-                      .fontSize(Tokens.textBody)
-                      .fontColor(this.secondary())
-                      .width(16)
+                    if (this.selectingFiles && !entry.isDirectory) {
+                      Text(this.selectedFilePaths.includes(entry.path) ? '✓' : '○')
+                        .fontSize(17).fontColor(this.selectedFilePaths.includes(entry.path)
+                          ? Palette.primary : this.secondary()).width(20).textAlign(TextAlign.Center)
+                    } else {
+                      SymbolGlyph(entry.isDirectory ? $r('sys.symbol.folder') : $r('sys.symbol.doc_text'))
+                        .fontSize(16).fontColor([entry.isDirectory ? Palette.primary : this.secondary()]).width(20)
+                    }
                     Text(entry.name)
                       .fontSize(Tokens.textBody)
                       .fontColor(this.fg())
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis })
                       .layoutWeight(1)
-                    Text('›').fontSize(Tokens.textBody).fontColor(this.secondary())
+                    SymbolGlyph($r('sys.symbol.chevron_right'))
+                      .fontSize(14)
+                      .fontColor([this.secondary()])
+                    if (!this.selectingFiles && !entry.isDirectory) {
+                      IconButton({ icon: $r('sys.symbol.ellipsis_circle'), iconSize: 17, diameter: 32,
+                        label: resourceText(this.getUIContext().getHostContext()?.resourceManager, $r('app.string.workspace_file_options'), 'File options'), dark: this.dark() })
+                        .bindMenu(this.fileMenu(entry))
+                    }
                   }
                   .width('100%')
                   .height(52)
                   .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
-                  .onClick(() => {
-                    if (entry.isDirectory) {
-                      this.folderPath = entry.path;
-                    } else {
-                      this.filePath = entry.path;
-                    }
-                  })
+                  .gesture(GestureGroup(GestureMode.Exclusive,
+                    LongPressGesture().onAction(() => {
+                      if (!entry.isDirectory) {
+                        this.beginFileSelection(entry.path);
+                      }
+                    }),
+                    TapGesture().onAction(() => { this.openFileNode(entry); })
+                  ))
                 }
               }, (entry: WorkspaceFileNode) => entry.path)
             }
@@ -620,6 +856,18 @@ export struct WorkspaceView {
       }
       .width('100%')
       .layoutWeight(1)
+    }
+  }
+
+  @Builder
+  private fileMenu(entry: WorkspaceFileNode) {
+    Menu() {
+      MenuItem({ content: $r('app.string.workspace_copy') }).onClick(() => { this.exportWorkspaceFiles([entry.path], 'copy'); })
+      MenuItem({ content: $r('app.string.workspace_save') }).onClick(() => { this.exportWorkspaceFiles([entry.path], 'save'); })
+      if (canIUse('SystemCapability.Collaboration.SystemShare')) {
+        MenuItem({ content: $r('app.string.workspace_share') }).onClick(() => { this.exportWorkspaceFiles([entry.path], 'share'); })
+      }
+      MenuItem({ content: $r('app.string.workspace_select') }).onClick(() => { this.beginFileSelection(entry.path); })
     }
   }
 
@@ -724,14 +972,8 @@ export struct WorkspaceView {
     if (this.diffPath.length > 0) {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
-          Button('‹')
-            .fontSize(18)
-            .width(30)
-            .height(30)
-            .borderRadius(15)
-            .fontColor(this.secondary())
-            .backgroundColor(Color.Transparent)
-            .onClick(() => { this.goBack(); })
+          IconButton({ icon: $r('sys.symbol.chevron_backward'), iconSize: 18, diameter: 32,
+            immersive: true, label: 'Back', dark: this.dark(), onTap: () => { this.goBack(); } })
           Text(this.diffPath)
             .fontSize(Tokens.textCaption)
             .fontColor(this.secondary())
@@ -741,16 +983,31 @@ export struct WorkspaceView {
         }
         .width('100%')
         .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
-        Scroll() {
-          Text(this.diffText)
-            .fontSize(11)
-            .fontFamily('monospace')
-            .fontColor(this.fg())
+        if (this.gitDiffRows.totalCount() === 0) {
+          Text('No changes to show')
+            .fontSize(Tokens.textBody)
+            .fontColor(this.secondary())
+            .textAlign(TextAlign.Center)
             .width('100%')
+            .layoutWeight(1)
+        } else {
+          List() {
+            LazyForEach(this.gitDiffRows, (line: FileDiffLine, index: number) => {
+              ListItem() {
+                WorkspaceDiffLineView({ line: line, dark: this.dark(), syntax: false })
+              }
+            }, (line: FileDiffLine, index: number) => `${index}:${line.mark}:${line.oldNumber}:${line.newNumber}:${line.gapCount}`)
+            if (this.diffMore > 0) {
+              ListItem() { WorkspaceDiffMoreLines({ count: this.diffMore, dark: this.dark() }) }
+            }
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .listDirection(Axis.Vertical)
+          .scrollBar(BarState.Auto)
+          .edgeEffect(EdgeEffect.None)
+          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
         }
-        .width('100%')
-        .layoutWeight(1)
-        .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
       }
       .width('100%')
       .layoutWeight(1)

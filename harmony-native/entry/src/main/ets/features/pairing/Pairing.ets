@@ -1,4 +1,5 @@
 import { PairingLink } from './PairingLink';
+import { Sha256 } from '../../core/relay/Sha256';
 
 /**
  * The host this phone is paired with, once one exists.
@@ -24,6 +25,29 @@ export class Pairing {
   /** What the phone calls this host: its own name, else the host it dials. */
   title(): string {
     return this.name ?? this.link.host();
+  }
+
+  /** The 16-hex computer key Lead places in a remote pane reference. */
+  pushKey(): string | undefined {
+    const code = this.link.code.trim();
+    if (!this.link.e2e || code.length === 0) {
+      return undefined;
+    }
+    return Sha256.hexOf(code).substring(0, 16);
+  }
+
+  /**
+   * Two pairings reach the same computer only when the host itself proved it
+   * with `/api/health`'s device id, or when both E2E links carry the same
+   * desktop connect code. A name or relay match alone is not proof: computers
+   * can share a relay and names, and a computer can move to another relay
+   * while keeping its connect code.
+   */
+  isSameComputer(other: Pairing): boolean {
+    if (this.deviceId !== undefined && this.deviceId === other.deviceId) {
+      return true;
+    }
+    return this.link.e2e && other.link.e2e && this.link.code.length > 0 && this.link.code === other.link.code;
   }
 
   /**

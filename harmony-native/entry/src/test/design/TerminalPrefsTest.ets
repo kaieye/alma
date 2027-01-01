@@ -22,6 +22,9 @@ export default function terminalPrefsTest() {
       expect(TerminalFont.title('bogus')).assertEqual('JetBrains Mono');
       expect(TerminalFont.title(undefined)).assertEqual('JetBrains Mono');
       expect(TerminalFont.family('cascadia')).assertEqual('cascadia');
+      expect(TerminalFont.rawFile('jetbrains')).assertEqual('JetBrainsMonoNerdFontMono-Regular.ttf');
+      expect(TerminalFont.rawFile('hack')).assertEqual('HackNerdFontMono-Regular.ttf');
+      expect(TerminalFont.rawFile('cascadia')).assertEqual('CaskaydiaCoveNerdFontMono-Regular.ttf');
     });
 
     it('decodes the base46 table: 74 themes, no duplicate ids, a title each', 0, () => {

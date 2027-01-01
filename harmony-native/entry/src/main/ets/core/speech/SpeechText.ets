@@ -10,6 +10,8 @@
 export class SpeechText {
   private static readonly MAX_HAN: number = 30;
   private static readonly MAX_LATIN: number = 80;
+  private static readonly LETTER_RE: RegExp = /\p{L}/u;
+  private static readonly ALPHANUMERIC_RE: RegExp = /[\p{L}\p{N}]/u;
 
   /** Markdown as a voice says it: no code, no URLs, no markup. */
   static spoken(markdown: string): string {
@@ -173,10 +175,9 @@ export class SpeechText {
         i += 1;
       }
       const c = String.fromCodePoint(code);
-      if (/[0-9A-Za-z\u00c0-\u024f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]/.test(c)) {
-        return true;
-      }
-      if (/\p{L}/u.test(c)) {
+      // iOS CharacterSet.alphanumerics and Android Character.isLetterOrDigit
+      // both include non-Latin scripts and numeral systems.
+      if (SpeechText.ALPHANUMERIC_RE.test(c)) {
         return true;
       }
     }
@@ -199,7 +200,7 @@ export class SpeechText {
       i += cp > 0xffff ? 2 : 1;
       if (SpeechText.isHan(cp)) {
         han += 1;
-      } else if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a) || (cp >= 0xc0 && cp <= 0x24f)) {
+      } else if (SpeechText.LETTER_RE.test(String.fromCodePoint(cp))) {
         latin += 1;
       }
     }
@@ -223,7 +224,7 @@ export class SpeechText {
         hasKana = true;
       } else if (SpeechText.isHan(cp)) {
         hasHan = true;
-      } else if ((cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a) || (cp >= 0xc0 && cp <= 0x24f)) {
+      } else if (SpeechText.LETTER_RE.test(String.fromCodePoint(cp))) {
         hasLetter = true;
       }
     }

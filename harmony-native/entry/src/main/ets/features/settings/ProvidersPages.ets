@@ -103,32 +103,26 @@ export struct ProvidersPage {
         this.addForm()
       }
 
-      if (this.providers.length === 0) {
-        Column() {
-          Text('No providers yet')
-            .fontSize(SettingsStyle.text(Tokens.textBody))
-            .fontColor(SettingsStyle.secondary(this.dark))
-        }
-        .width('100%')
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else {
-        List() {
+      List() {
+        if (this.providers.length === 0) {
+          ListItem() {
+            Text('No providers yet')
+              .fontSize(SettingsStyle.text(Tokens.textBody))
+              .fontColor(SettingsStyle.secondary(this.dark))
+              .width('100%')
+              .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 6, bottom: 6 })
+          }
+        } else {
           ForEach(this.providers, (provider: ProviderConfig) => {
             ListItem() {
               Row({ space: 8 }) {
-                Column({ space: 2 }) {
-                  Text(provider.name)
-                    .fontSize(SettingsStyle.text(Tokens.textBody))
-                    .fontColor(SettingsStyle.fg(this.dark))
-                    .maxLines(1)
-                  Text(`${provider.type} · ${provider.modelCount} models${provider.hasKey ? '' : ' · no key'}`)
-                    .fontSize(SettingsStyle.text(Tokens.textCaption))
-                    .fontColor(SettingsStyle.secondary(this.dark))
-                    .maxLines(1)
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1)
+                Text(provider.name)
+                  .fontSize(SettingsStyle.text(Tokens.textBody))
+                  .fontColor(SettingsStyle.fg(this.dark))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
                 if (!provider.enabled) {
                   Text('Off')
                     .fontSize(SettingsStyle.text(Tokens.textCaption))
@@ -138,12 +132,13 @@ export struct ProvidersPage {
                     .fontSize(SettingsStyle.text(Tokens.textCaption))
                     .fontColor(SettingsStyle.secondary(this.dark))
                 }
-                Text('›')
-                  .fontSize(SettingsStyle.text(18))
-                  .fontColor(SettingsStyle.secondary(this.dark))
+                SymbolGlyph($r('sys.symbol.chevron_right'))
+                  .fontSize(15)
+                  .fontColor([SettingsStyle.secondary(this.dark)])
               }
               .width('100%')
-              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+              .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+              .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 6, bottom: 6 })
               .onClick(() => {
                 this.onOpenProvider?.(provider);
               })
@@ -153,10 +148,10 @@ export struct ProvidersPage {
             }
           }, (provider: ProviderConfig) => provider.id)
         }
-        .width('100%')
-        .layoutWeight(1)
-        .divider({ strokeWidth: 0.5, color: SettingsStyle.border(this.dark) })
       }
+      .width('100%')
+      .layoutWeight(1)
+      .divider({ strokeWidth: 0.5, color: SettingsStyle.border(this.dark) })
 
       if (this.failure.length > 0) {
         SettingsSectionFooter({
@@ -173,20 +168,27 @@ export struct ProvidersPage {
   @Builder
   private addForm() {
     Column({ space: 8 }) {
-      Row({ space: 4 }) {
-        ForEach(ProviderKind.offered(), (kind: ProviderKind, index: number) => {
-          Text(kind.id === '' ? 'Custom' : kind.name)
-            .fontSize(SettingsStyle.text(Tokens.textCaption))
-            .fontColor(index === this.addKindIndex ? SettingsStyle.primaryFg(this.dark) : SettingsStyle.fg(this.dark))
-            .backgroundColor(index === this.addKindIndex ? SettingsStyle.primaryBg(this.dark) : SettingsStyle.input(this.dark))
-            .borderRadius(8)
-            .padding({ left: 8, right: 8, top: 5, bottom: 5 })
-            .onClick(() => {
-              this.pickKind(index);
-            })
-        }, (kind: ProviderKind) => kind.id + kind.name)
+      Scroll() {
+        Row({ space: 6 }) {
+          ForEach(ProviderKind.offered(), (kind: ProviderKind, index: number) => {
+            Button(kind.id === '' ? 'Custom' : kind.name)
+              .fontSize(SettingsStyle.text(Tokens.textCaption))
+              .fontColor(index === this.addKindIndex ? SettingsStyle.primaryFg(this.dark) : SettingsStyle.fg(this.dark))
+              .backgroundColor(index === this.addKindIndex ? SettingsStyle.primaryBg(this.dark) : SettingsStyle.input(this.dark))
+              .borderRadius(18)
+              .height(36)
+              .padding({ left: 12, right: 12 })
+              .onClick(() => {
+                this.pickKind(index);
+              })
+          }, (kind: ProviderKind) => kind.id + kind.name)
+        }
+        .height(40)
       }
       .width('100%')
+      .height(40)
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
 
       if (this.currentKind().id === '') {
         TextInput({ placeholder: 'Name', text: this.addName })
@@ -223,20 +225,27 @@ export struct ProvidersPage {
           })
       }
       if (this.currentKind().type === 'custom' && this.currentKind().id === '') {
-        Row({ space: 4 }) {
-          ForEach(ProviderApiFormat.ALL, (format: string) => {
-            Text(ProviderApiFormat.title(format))
-              .fontSize(SettingsStyle.text(Tokens.textCaption))
-              .fontColor(format === this.addFormat ? SettingsStyle.primaryFg(this.dark) : SettingsStyle.fg(this.dark))
-              .backgroundColor(format === this.addFormat ? SettingsStyle.primaryBg(this.dark) : SettingsStyle.input(this.dark))
-              .borderRadius(8)
-              .padding({ left: 8, right: 8, top: 5, bottom: 5 })
-              .onClick(() => {
-                this.addFormat = format;
-              })
-          }, (format: string) => format)
+        Scroll() {
+          Row({ space: 6 }) {
+            ForEach(ProviderApiFormat.ALL, (format: string) => {
+              Button(ProviderApiFormat.title(format))
+                .fontSize(SettingsStyle.text(Tokens.textCaption))
+                .fontColor(format === this.addFormat ? SettingsStyle.primaryFg(this.dark) : SettingsStyle.fg(this.dark))
+                .backgroundColor(format === this.addFormat ? SettingsStyle.primaryBg(this.dark) : SettingsStyle.input(this.dark))
+                .borderRadius(18)
+                .height(36)
+                .padding({ left: 12, right: 12 })
+                .onClick(() => {
+                  this.addFormat = format;
+                })
+            }, (format: string) => format)
+          }
+          .height(40)
         }
         .width('100%')
+        .height(40)
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
       }
       Row() {
         Blank()

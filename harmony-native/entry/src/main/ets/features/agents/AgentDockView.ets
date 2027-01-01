@@ -20,11 +20,13 @@ import { WorkspaceFileContent, WorkspaceFileNode, WorkspaceFilePath } from '../.
 import { TerminalNotice } from '../../core/workspace/TerminalClient';
 import { ThreadHomeBack } from '../../core/threads/ThreadHome';
 import { Palette, Tokens } from '../../design/Tokens';
+import { IconButton } from '../../design/Controls';
 import { Logger } from '../../platform/Logger';
 import { WorkspaceFilePreview } from '../workspace/WorkspaceFilePreview';
 import { WorkspaceChangeDetail } from '../workspace/WorkspaceChangeDetail';
 import { WorkspaceTerminalView } from '../workspace/WorkspaceTerminalView';
 import { AgentGitView } from './AgentGitView';
+import { AgentFileQuote, AgentFileQuoteKind } from '../../core/herdr/AgentFileQuote';
 
 const SHOW_HIDDEN = 'agentFiles.showHidden';
 
@@ -50,6 +52,8 @@ export struct AgentDockView {
    *  the host settings aren't known yet. */
   @Prop showOutputs: boolean = true;
   @Prop notice: TerminalNotice = TerminalNotice.none();
+  /** A file passage picked here for the pane's composer (AgentFileQuote). */
+  onFileQuote: ((quote: AgentFileQuote) => void) | undefined = undefined;
 
   @State private tab: string = 'files';
   @State private workspace: Workspace | undefined = undefined;
@@ -406,6 +410,12 @@ export struct AgentDockView {
               path: this.file,
               readText: this.herdr === undefined ? undefined : (path: string) => this.herdr!.fileContent(this.paneId, path),
               readBytes: this.herdr === undefined ? undefined : (path: string) => this.herdr!.fileBytes(this.paneId, path),
+              onQuoteFile: this.onFileQuote === undefined ? undefined : (path: string, text: string, kind: string) => {
+                const lines = AgentFileQuote.linesOf(text, 0, text.length);
+                this.onFileQuote?.(new AgentFileQuote(
+                  kind === 'quote' ? AgentFileQuoteKind.Quote : AgentFileQuoteKind.Mention,
+                  path, lines[0], lines[1], kind === 'quote' ? text : ''));
+              },
               onBack: () => { this.file = ''; }
             })
           }.width('100%').height('100%')
@@ -475,12 +485,12 @@ export struct AgentDockView {
   private header() {
     Row({ space: Tokens.spaceXs }) {
       if (this.tab === 'files' && this.folder.length > 0) {
-        Button('‹').fontSize(22).width(36).height(36).backgroundColor(Color.Transparent).fontColor(this.ink())
-          .accessibilityText('Back').onClick(() => { this.goBack(); })
+        IconButton({ icon: $r('sys.symbol.chevron_backward'), iconSize: 20, diameter: 36,
+          immersive: true, tint: this.ink(), dark: this.dark, label: 'Back', onTap: () => { this.goBack(); } })
       }
       if (this.tab !== 'terminal') {
-        Button('⋯').fontSize(20).width(36).height(36).backgroundColor(Color.Transparent).fontColor(this.ink())
-          .accessibilityText('More').bindMenu(this.dockMenu)
+        IconButton({ icon: $r('sys.symbol.ellipsis_circle'), iconSize: 18, diameter: 36,
+          immersive: true, tint: this.ink(), dark: this.dark, label: 'More' }).bindMenu(this.dockMenu)
       }
       Text(WorkspaceFilePath.basename(this.tab === 'files' && this.folder.length > 0 ? this.folder : this.cwd) || 'Files')
         .layoutWeight(1).fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.ink())

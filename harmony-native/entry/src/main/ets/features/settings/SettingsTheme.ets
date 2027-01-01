@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { SettingsStore } from './SettingsStore';
 import { Palette, Tokens } from '../../design/Tokens';
+import { IconButton } from '../../design/Controls';
 
 /**
  * Shared helpers for the Settings screens: the theme-aware colours (honouring
@@ -11,9 +12,10 @@ import { Palette, Tokens } from '../../design/Tokens';
  * share so the pages stay visually identical without a full design system.
  */
 export class SettingsStyle {
-  static readonly ROW_MIN_HEIGHT: number = 44;
+  /** iOS inset-grouped rows keep a 52pt minimum, including one-line rows. */
+  static readonly ROW_MIN_HEIGHT: number = 52;
   static readonly PAGE_PAD_X: number = 16;
-  static readonly CARD_RADIUS: number = 12;
+  static readonly CARD_RADIUS: number = 26;
 
   /** The resolved dark flag: saved theme (System / Light / Dark) applied to the
    *  device's colour mode. */
@@ -28,11 +30,11 @@ export class SettingsStyle {
   }
 
   static bg(dark: boolean): string {
-    return dark ? Palette.backgroundDark : Palette.background;
+    return dark ? Palette.backgroundDark : '#f4f4f6';
   }
 
   static cell(dark: boolean): string {
-    return dark ? '#232327' : '#f7f7f9';
+    return dark ? Palette.cardDark : Palette.card;
   }
 
   static fg(dark: boolean): string {
@@ -93,14 +95,15 @@ export function systemDark(context: common.Context | undefined): boolean {
 @Component
 export struct SettingsSectionHeader {
   title: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
 
   build() {
     Text(this.title)
-      .fontSize(SettingsStyle.text(Tokens.textCaption))
-      .fontColor(SettingsStyle.secondary(this.dark))
+      .fontSize(SettingsStyle.text(Tokens.textHeadline))
+      .fontColor(SettingsStyle.fg(this.dark))
+      .fontWeight(FontWeight.Medium)
       .width('100%')
-      .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: Tokens.spaceSm, bottom: 4 })
+      .padding({ left: SettingsStyle.PAGE_PAD_X * 2, right: SettingsStyle.PAGE_PAD_X * 2, top: 8, bottom: 10 })
   }
 }
 
@@ -108,14 +111,14 @@ export struct SettingsSectionHeader {
 @Component
 export struct SettingsSectionFooter {
   text: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
 
   build() {
     Text(this.text)
-      .fontSize(SettingsStyle.text(Tokens.textCaption))
-      .fontColor(SettingsStyle.secondary(this.dark))
+      .fontSize(SettingsStyle.text(Tokens.textCaption + 1))
+      .fontColor(SettingsStyle.fg(this.dark))
       .width('100%')
-      .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 4, bottom: Tokens.spaceSm })
+      .padding({ left: SettingsStyle.PAGE_PAD_X * 2, right: SettingsStyle.PAGE_PAD_X * 2, top: 4, bottom: Tokens.spaceSm })
   }
 }
 
@@ -130,7 +133,7 @@ export struct SettingsRow {
   value: string = '';
   showChevron: boolean = false;
   destructive: boolean = false;
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   onTap: (() => void) | undefined = undefined;
 
   build() {
@@ -145,8 +148,6 @@ export struct SettingsRow {
           Text(this.subtitle)
             .fontSize(SettingsStyle.text(Tokens.textCaption))
             .fontColor(SettingsStyle.secondary(this.dark))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
       }
       .alignItems(HorizontalAlign.Start)
@@ -158,6 +159,8 @@ export struct SettingsRow {
           .fontColor(SettingsStyle.secondary(this.dark))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '45%' })
+          .textAlign(TextAlign.End)
       }
       if (this.showChevron) {
         Text('›')
@@ -166,8 +169,8 @@ export struct SettingsRow {
       }
     }
     .width('100%')
-    .constraintSize({ minHeight: 44 })
-    .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 10, bottom: 10 })
+    .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
+    .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 6, bottom: 6 })
     .onClick(() => {
       this.onTap?.();
     })
@@ -184,25 +187,36 @@ export struct SettingsSegmented {
   options: string[] = [];
   titles: string[] = [];
   selected: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   onSelect: ((value: string) => void) | undefined = undefined;
 
   build() {
-    Row({ space: 4 }) {
+    Row({ space: 2 }) {
       ForEach(this.options, (option: string, index: number) => {
-        Text(index < this.titles.length ? this.titles[index] : option)
-          .fontSize(SettingsStyle.text(Tokens.textCaption))
-          .fontWeight(option === this.selected ? FontWeight.Medium : FontWeight.Normal)
-          .fontColor(option === this.selected ? SettingsStyle.primaryFg(this.dark) : SettingsStyle.fg(this.dark))
-          .backgroundColor(option === this.selected ? SettingsStyle.primaryBg(this.dark) : SettingsStyle.input(this.dark))
-          .borderRadius(8)
-          .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        Button() {
+          Text(index < this.titles.length ? this.titles[index] : option)
+            .fontSize(SettingsStyle.text(Tokens.textCaption))
+            .fontWeight(option === this.selected ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(option === this.selected ? SettingsStyle.primaryFg(this.dark) : SettingsStyle.fg(this.dark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .textAlign(TextAlign.Center)
+            .width('100%')
+        }
+          .backgroundColor(option === this.selected ? SettingsStyle.primaryBg(this.dark) : Color.Transparent)
+          .height(34)
+          .padding({ left: 6, right: 6 })
+          .borderRadius(9)
+          .layoutWeight(1)
           .onClick(() => {
             this.onSelect?.(option);
           })
       }, (option: string) => option)
     }
     .width('100%')
+    .padding({ left: 3, right: 3, top: 3, bottom: 3 })
+    .borderRadius(12)
+    .backgroundColor(SettingsStyle.input(this.dark))
     .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 8, bottom: 8 })
   }
 }
@@ -218,7 +232,7 @@ export struct SettingsToggleRow {
   subtitle: string = '';
   checked: boolean = false;
   active: boolean = true;
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   onToggle: ((next: boolean) => void) | undefined = undefined;
 
   build() {
@@ -246,7 +260,7 @@ export struct SettingsToggleRow {
         })
     }
     .width('100%')
-    .constraintSize({ minHeight: 44 })
+    .constraintSize({ minHeight: SettingsStyle.ROW_MIN_HEIGHT })
     .padding({ left: SettingsStyle.PAGE_PAD_X, right: SettingsStyle.PAGE_PAD_X, top: 8, bottom: 8 })
   }
 }
@@ -254,7 +268,7 @@ export struct SettingsToggleRow {
 /** A thin full-width separator line inside a settings card. */
 @Component
 export struct SettingsSeparator {
-  dark: boolean = false;
+  @Prop dark: boolean = false;
 
   build() {
     Row()
@@ -270,25 +284,26 @@ export struct SettingsSeparator {
 @Component
 export struct SettingsPageHeader {
   title: string = '';
-  dark: boolean = false;
+  @Prop dark: boolean = false;
   trailing: string = '';
   onBack: (() => void) | undefined = undefined;
   onTrailing: (() => void) | undefined = undefined;
 
   build() {
     Row({ space: 8 }) {
-      Button('‹')
-        .fontSize(SettingsStyle.text(22))
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .fontColor(SettingsStyle.fg(this.dark))
-        .backgroundColor(Color.Transparent)
-        .onClick(() => {
+      IconButton({
+        icon: $r('sys.symbol.chevron_backward'),
+        iconSize: 20,
+        diameter: 44,
+        dark: this.dark,
+        immersive: true,
+        label: 'Back',
+        onTap: () => {
           this.onBack?.();
-        })
+        }
+      })
       Text(this.title)
-        .fontSize(SettingsStyle.text(Tokens.textBody))
+        .fontSize(SettingsStyle.text(Tokens.textHeadline))
         .fontWeight(FontWeight.Medium)
         .fontColor(SettingsStyle.fg(this.dark))
         .maxLines(1)
@@ -305,6 +320,7 @@ export struct SettingsPageHeader {
       }
     }
     .width('100%')
-    .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+    .constraintSize({ minHeight: 52 })
+    .padding({ left: Tokens.spaceXs, right: Tokens.spaceMd, top: Tokens.spaceXs, bottom: Tokens.spaceXs })
   }
 }

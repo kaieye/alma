@@ -1,9 +1,66 @@
 import { Wire } from '../herdr/HerdrModels';
 import { AgentStatus, AgentStatuses } from '../herdr/HerdrModels';
+import { ModelInfo } from '../networking/AlmaApi';
 
 function nonempty(raw: Record<string, Object>, key: string): string {
   const value = Wire.str(raw, key) ?? '';
   return value.trim().length > 0 ? value : '';
+}
+
+/** The model a bot answers with, and the harness behind that model. */
+export class BotRoomModels {
+  static key(bot: string | undefined, room: string | undefined, fallback: string | undefined): string | undefined {
+    for (const value of [bot, room, fallback]) {
+      const key = value?.trim() ?? '';
+      if (key.length > 0) return key;
+    }
+    return undefined;
+  }
+
+  private static model(key: string, models: ModelInfo[]): ModelInfo | undefined {
+    const exact = models.find((model: ModelInfo) => model.id === key ||
+      (model.providerId.length > 0 && model.modelId.length > 0 && `${model.providerId}:${model.modelId}` === key));
+    if (exact !== undefined) return exact;
+    const same = models.filter((model: ModelInfo) => model.modelId === key);
+    return same.length === 1 ? same[0] : undefined;
+  }
+
+  /** A model's picker name, with the id as a useful fallback. */
+  static displayName(key: string, models: ModelInfo[]): string {
+    const model = BotRoomModels.model(key, models);
+    if (model !== undefined) return model.name;
+    const id = key.split(':').pop() ?? key;
+    return ModelInfo.shortName(id);
+  }
+
+  /** ACP models run in their provider's harness; other models run in Alma. */
+  static harness(model: ModelInfo): string {
+    if (!model.agent) return 'Alma';
+    const provider = model.providerName.replaceAll('(ACP)', '').trim();
+    return provider.length > 0 ? provider : model.providerId;
+  }
+
+  /** The harness and model, without repeating a matching name. */
+  static ran(bot: string, harness: string | undefined, model: string | undefined): string | undefined {
+    if (harness === undefined || harness.length === 0) return undefined;
+    if (model === undefined || model.length === 0 || model === harness) return harness === bot ? undefined : harness;
+    return harness === bot ? model : `${harness} · ${model}`;
+  }
+
+  /** What this bot runs now. Unknown models retain their own readable name. */
+  static runs(bot: string, key: string | undefined, models: ModelInfo[]): string | undefined {
+    if (key === undefined) return undefined;
+    const model = BotRoomModels.model(key, models);
+    if (model === undefined) return BotRoomModels.displayName(key, models);
+    return BotRoomModels.ran(bot, BotRoomModels.harness(model), model.name);
+  }
+
+  static caption(slug: string, role: string | undefined, model: string | undefined): string {
+    const parts: string[] = [`@${slug}`];
+    if (role !== undefined && role.length > 0) parts.push(role);
+    if (model !== undefined && model.length > 0) parts.push(model);
+    return parts.join(' · ');
+  }
 }
 
 /** A bot profile is returned directly by GET /api/bots/:id, and in the `bots` list. */
@@ -67,15 +124,57 @@ export class PersonalBot {
   }
 }
 
+/** `/api/bots?all=1`, including the computer's cross-device order state. */
+export class PersonalBotOverview {
+  bots: PersonalBot[] = [];
+  templates: BotTemplate[] = [];
+  arranged: boolean | undefined = undefined;
+}
+
+/** Model context used by the bot and room captions on the mobile clients. */
+export class PersonalBotRunContext {
+  defaultModel: string = '';
+  threadModels: Map<string, string> = new Map<string, string>();
+}
+
+/** The main bot stays in place; only enabled custom bots can be ordered. */
+export class PersonalBotOrdering {
+  static orderable(bots: PersonalBot[]): PersonalBot[] {
+    return bots.filter((bot: PersonalBot) => bot.enabled && !bot.isDefault);
+  }
+
+  /** Put only named bots into their requested slots, preserving every other row. */
+  static inOrder(bots: PersonalBot[], ids: string[]): PersonalBot[] {
+    const byId = new Map<string, PersonalBot>();
+    for (const bot of bots) byId.set(bot.id, bot);
+    const named: PersonalBot[] = [];
+    const seen = new Set<string>();
+    for (const id of ids) {
+      const bot = byId.get(id);
+      if (bot !== undefined && !seen.has(id)) {
+        named.push(bot);
+        seen.add(id);
+      }
+    }
+    let next = 0;
+    return bots.map((bot: PersonalBot) => {
+      if (!seen.has(bot.id)) return bot;
+      return named[next++];
+    });
+  }
+}
+
 export class BotChannelBinding {
   readonly platform: string;
   readonly chatId: string;
   readonly name: string;
+  readonly botId: string;
 
-  constructor(platform: string, chatId: string, name: string = '') {
+  constructor(platform: string, chatId: string, name: string = '', botId: string = '') {
     this.platform = platform;
     this.chatId = chatId;
     this.name = name;
+    this.botId = botId;
   }
 
   get id(): string {
@@ -83,7 +182,11 @@ export class BotChannelBinding {
   }
 
   get label(): string {
-    return `${this.name || this.chatId} · ${this.platform}`;
+    return `${this.displayName} · ${this.platform}`;
+  }
+
+  get displayName(): string {
+    return this.name || this.chatId;
   }
 
   static list(raw: Record<string, Object>): BotChannelBinding[] {
@@ -92,10 +195,318 @@ export class BotChannelBinding {
       const platform = nonempty(entry, 'platform');
       const chatId = nonempty(entry, 'chatId');
       if (platform.length > 0 && chatId.length > 0) {
-        channels.push(new BotChannelBinding(platform, chatId, nonempty(entry, 'name')));
+        channels.push(new BotChannelBinding(platform, chatId, nonempty(entry, 'name'), nonempty(entry, 'botId')));
       }
     }
     return channels;
+  }
+}
+
+/** A bot's participation in an external group or an Alma Team channel. */
+export class BotGroupMembership {
+  id: string = '';
+  botId: string = '';
+  targetKind: string = 'external_group';
+  platform: string = 'telegram';
+  targetId: string = '';
+  targetName: string = '';
+  mode: string = 'on_mention';
+  enabled: boolean = true;
+
+  get modeLabel(): string {
+    switch (this.mode) {
+      case 'active': return 'Active';
+      case 'silent': return 'Silent';
+      default: return 'On @mention';
+    }
+  }
+
+  static from(raw: Record<string, Object>): BotGroupMembership | undefined {
+    const id = nonempty(raw, 'id');
+    if (id.length === 0) return undefined;
+    const row = new BotGroupMembership();
+    row.id = id;
+    row.botId = nonempty(raw, 'botId');
+    row.targetKind = nonempty(raw, 'targetKind') || 'external_group';
+    row.platform = nonempty(raw, 'platform') || 'telegram';
+    row.targetId = nonempty(raw, 'targetId');
+    row.targetName = nonempty(raw, 'targetName') || row.targetId;
+    row.mode = nonempty(raw, 'mode') || 'on_mention';
+    row.enabled = Wire.bool(raw, 'enabled') ?? true;
+    return row;
+  }
+
+  static list(raw: Record<string, Object>, key: string = 'groups'): BotGroupMembership[] {
+    const rows: BotGroupMembership[] = [];
+    for (const item of Wire.list(raw, key)) {
+      const row = BotGroupMembership.from(item);
+      if (row !== undefined) rows.push(row);
+    }
+    return rows;
+  }
+}
+
+/** A known external group or Team channel that can receive a bot. */
+export class GroupTarget {
+  targetKind: string = 'external_group';
+  platform: string = 'team';
+  targetId: string = '';
+  targetName: string = '';
+
+  get id(): string {
+    return `${this.targetKind}:${this.platform}:${this.targetId}`;
+  }
+
+  static from(raw: Record<string, Object>): GroupTarget | undefined {
+    const targetId = nonempty(raw, 'targetId');
+    if (targetId.length === 0) return undefined;
+    const row = new GroupTarget();
+    row.targetKind = nonempty(raw, 'targetKind') || 'external_group';
+    row.platform = nonempty(raw, 'platform') || 'team';
+    row.targetId = targetId;
+    row.targetName = nonempty(raw, 'targetName') || targetId;
+    return row;
+  }
+
+  static list(raw: Record<string, Object>, key: string = 'targets'): GroupTarget[] {
+    const rows: GroupTarget[] = [];
+    for (const item of Wire.list(raw, key)) {
+      const row = GroupTarget.from(item);
+      if (row !== undefined) rows.push(row);
+    }
+    return rows;
+  }
+}
+
+/** The detail response read by the bot page, matching iOS / Android. */
+export class BotDetail {
+  bot: PersonalBot = new PersonalBot();
+  soul: string = '';
+  /** undefined means this host cannot provide USER.md for this bot. */
+  user: string | undefined = undefined;
+  groups: BotGroupMembership[] = [];
+
+  static from(raw: Record<string, Object>): BotDetail | undefined {
+    const bot = PersonalBot.from(Wire.obj(raw, 'bot') ?? raw);
+    if (bot === undefined) return undefined;
+    const detail = new BotDetail();
+    detail.bot = bot;
+    detail.soul = Wire.str(raw, 'soul') ?? '';
+    detail.user = Wire.str(raw, 'user');
+    detail.groups = BotGroupMembership.list(raw);
+    return detail;
+  }
+}
+
+/** `/api/groups/targets`, including channel ownership used by Bind a Chat. */
+export class BotGroupTargets {
+  targets: GroupTarget[] = [];
+  memberships: BotGroupMembership[] = [];
+  bindings: BotChannelBinding[] = [];
+
+  static from(raw: Record<string, Object>): BotGroupTargets {
+    const result = new BotGroupTargets();
+    result.targets = GroupTarget.list(raw);
+    result.memberships = BotGroupMembership.list(raw, 'memberships');
+    result.bindings = BotChannelBinding.list({ 'channels': Wire.list(raw, 'bindings') } as Record<string, Object>);
+    return result;
+  }
+}
+
+/** One day's note in a bot's memory folder (`memory/YYYY-MM-DD.md`). */
+export class BotMemoryNoteRef {
+  date: string = '';
+  path: string = '';
+  size: number = 0;
+
+  get id(): string {
+    return this.date;
+  }
+
+  /** "Sat, Dec 20" (with the year when it isn't this one); iOS `title`. */
+  title(nowMs: number = Date.now()): string {
+    const parts = this.date.split('-');
+    if (parts.length !== 3) {
+      return this.date;
+    }
+    const year = Number(parts[0]);
+    const month = Number(parts[1]);
+    const day = Number(parts[2]);
+    if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+      return this.date;
+    }
+    const date = new Date(year, month - 1, day);
+    if (!Number.isFinite(date.getTime())) {
+      return this.date;
+    }
+    const sameYear = date.getFullYear() === new Date(nowMs).getFullYear();
+    const weekday = BotMemoryNoteRef.WEEKDAYS[date.getDay()];
+    const monthName = BotMemoryNoteRef.MONTHS[date.getMonth()];
+    return sameYear
+      ? `${weekday}, ${monthName} ${day}`
+      : `${monthName} ${day}, ${year}`;
+  }
+
+  static readonly WEEKDAYS: string[] = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  static readonly MONTHS: string[] = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  static from(raw: Record<string, Object>): BotMemoryNoteRef | undefined {
+    const date = nonempty(raw, 'date');
+    if (date.length === 0) {
+      return undefined;
+    }
+    const note = new BotMemoryNoteRef();
+    note.date = date;
+    note.path = nonempty(raw, 'path');
+    note.size = Wire.num(raw, 'size') ?? 0;
+    return note;
+  }
+}
+
+/** Someone the bot keeps a profile of (`people/<name>.md`). */
+export class BotMemoryPerson {
+  name: string = '';
+  path: string = '';
+
+  get id(): string {
+    return this.path.length > 0 ? this.path : this.name;
+  }
+
+  static from(raw: Record<string, Object>): BotMemoryPerson | undefined {
+    const name = nonempty(raw, 'name');
+    if (name.length === 0) {
+      return undefined;
+    }
+    const person = new BotMemoryPerson();
+    person.name = name;
+    person.path = nonempty(raw, 'path');
+    return person;
+  }
+}
+
+/**
+ * A bot's memory folder: `MEMORY.md`, its daily notes (newest first) and the
+ * people it knows (`GET`/`PUT /api/bots/:id/memory`), as iOS `BotMemory` and
+ * Android `BotMemory` read it.
+ */
+export class BotMemory {
+  dir: string = '';
+  memoryPath: string = '';
+  memory: string = '';
+  notes: BotMemoryNoteRef[] = [];
+  people: BotMemoryPerson[] = [];
+
+  static from(raw: Record<string, Object> | undefined): BotMemory | undefined {
+    if (raw === undefined) {
+      return undefined;
+    }
+    // Android treats a payload with none of these keys as unreadable.
+    if (raw['memory'] === undefined && raw['notes'] === undefined && raw['dir'] === undefined) {
+      return undefined;
+    }
+    const memory = new BotMemory();
+    memory.dir = nonempty(raw, 'dir');
+    memory.memoryPath = nonempty(raw, 'memoryPath');
+    memory.memory = Wire.str(raw, 'memory') ?? '';
+    for (const entry of Wire.list(raw, 'notes')) {
+      const note = BotMemoryNoteRef.from(entry);
+      if (note !== undefined) {
+        memory.notes.push(note);
+      }
+    }
+    for (const entry of Wire.list(raw, 'people')) {
+      const person = BotMemoryPerson.from(entry);
+      if (person !== undefined) {
+        memory.people.push(person);
+      }
+    }
+    return memory;
+  }
+
+  /** `memoryPreview`: the first two prose lines, headings and rules dropped. */
+  preview(): string | undefined {
+    const lines: string[] = [];
+    for (const raw of this.memory.split(/\r?\n/)) {
+      let line = raw.trim();
+      if (line.length === 0 || line.startsWith('#') || line === '---') {
+        continue;
+      }
+      if (line.startsWith('- ') || line.startsWith('* ')) {
+        line = line.substring(2).trim();
+      }
+      if (line.length > 0) {
+        lines.push(line);
+      }
+      if (lines.length >= 2) {
+        break;
+      }
+    }
+    return lines.length > 0 ? lines.join(' · ') : undefined;
+  }
+}
+
+/** One search hit: a line of one of its files, or a stored memory. */
+export class BotMemoryHit {
+  source: string = 'memory';
+  text: string = '';
+  path: string = '';
+  line: number | undefined = undefined;
+  id: string = '';
+
+  /** "2026-12-20" when the hit is in a daily note. */
+  get noteDate(): string | undefined {
+    if (this.path.length === 0) {
+      return undefined;
+    }
+    const match = this.path.match(BotMemoryHit.NOTE_PATH);
+    return match === null ? undefined : match[1];
+  }
+
+  /** "memory/2026-12-20.md:12", "MEMORY.md:3", or undefined for a memory. */
+  get place(): string | undefined {
+    if (this.path.length === 0) {
+      return undefined;
+    }
+    const parts = this.path.split('/');
+    const parent = parts.length >= 2 ? parts[parts.length - 2] : '';
+    const short = (parent === 'memory' || parent === 'people')
+      ? `${parent}/${parts[parts.length - 1]}`
+      : parts[parts.length - 1];
+    if (this.line !== undefined && this.line > 0) {
+      return `${short}:${this.line}`;
+    }
+    return short;
+  }
+
+  static readonly NOTE_PATH: RegExp = /(?:^|\/)memory\/(\d{4}-\d{2}-\d{2})\.md$/;
+
+  static from(raw: Record<string, Object>, index: number = 0): BotMemoryHit | undefined {
+    const path = nonempty(raw, 'path');
+    const source = nonempty(raw, 'source') || (path.length > 0 ? 'file' : 'memory');
+    const text = (Wire.str(raw, 'text') ?? Wire.str(raw, 'content') ?? '').trim();
+    if (text.length === 0) {
+      return undefined;
+    }
+    const hit = new BotMemoryHit();
+    hit.source = source;
+    hit.text = text;
+    hit.path = path;
+    hit.line = Wire.num(raw, 'line');
+    hit.id = nonempty(raw, 'id') || `${index}:${hit.place ?? ''}:${text.substring(0, 40)}`;
+    return hit;
+  }
+
+  static list(raw: Record<string, Object>, key: string = 'results'): BotMemoryHit[] {
+    const hits: BotMemoryHit[] = [];
+    let index = 0;
+    for (const entry of Wire.list(raw, key)) {
+      const hit = BotMemoryHit.from(entry, index);
+      if (hit !== undefined) {
+        hits.push(hit);
+      }
+      index += 1;
+    }
+    return hits;
   }
 }
 
@@ -215,7 +626,14 @@ export class BotTemplate {
 export class BotRoom {
   threadId: string = '';
   title: string = '';
+  mode: string = 'lead';
+  paused: boolean = false;
+  pauseReason: string = '';
+  budgetUsd: number | undefined = undefined;
+  spentUsd: number = 0;
+  members: BotRoomMember[] = [];
   memberNames: string[] = [];
+  activeGoal: BotGoal | undefined = undefined;
 
   static list(raw: Record<string, Object>): BotRoom[] {
     const rooms: BotRoom[] = [];
@@ -232,11 +650,135 @@ export class BotRoom {
     const room = new BotRoom();
     room.threadId = id;
     room.title = nonempty(raw, 'title') || 'Room';
-    for (const member of Wire.list(raw, 'members')) {
-      const name = nonempty(member, 'name') || nonempty(member, 'slug');
-      if (name.length > 0) { room.memberNames.push(name); }
+    room.mode = nonempty(raw, 'mode') || 'lead';
+    room.paused = Wire.bool(raw, 'paused') ?? false;
+    room.pauseReason = nonempty(raw, 'pauseReason');
+    room.budgetUsd = Wire.num(raw, 'budgetUsd');
+    room.spentUsd = Wire.num(raw, 'spentUsd') ?? 0;
+    room.members = BotRoomMember.list(raw);
+    room.activeGoal = BotGoal.from(Wire.obj(raw, 'goal') ?? Wire.obj(raw, 'activeGoal'));
+    for (const member of room.members) {
+      room.memberNames.push(member.name);
     }
     return room;
+  }
+}
+
+/** The room member shape used by the face strip and room detail screens. */
+export class BotRoomMember {
+  botId: string = '';
+  slug: string = '';
+  name: string = '';
+  avatar: string = '';
+  color: string = '';
+  role: string = 'member';
+  muted: boolean = false;
+
+  static list(raw: Record<string, Object>): BotRoomMember[] {
+    const members: BotRoomMember[] = [];
+    for (const entry of Wire.list(raw, 'members')) {
+      const member = BotRoomMember.from(entry);
+      if (member !== undefined) {
+        members.push(member);
+      }
+    }
+    return members;
+  }
+
+  static from(raw: Record<string, Object>): BotRoomMember | undefined {
+    // Room responses have appeared with all three identity shapes: botId,
+    // slug, or just a display name. Keep the room row for the latter two so
+    // the face strip and member label do not silently lose valid members.
+    const slug = nonempty(raw, 'slug');
+    const name = nonempty(raw, 'name');
+    const id = nonempty(raw, 'botId') || slug || name;
+    if (id.length === 0) {
+      return undefined;
+    }
+    const member = new BotRoomMember();
+    member.botId = id;
+    member.slug = slug || id;
+    member.name = name || member.slug;
+    member.avatar = nonempty(raw, 'avatar');
+    member.color = AvatarStyle.color(nonempty(raw, 'color'));
+    member.role = nonempty(raw, 'role') || 'member';
+    member.muted = Wire.bool(raw, 'muted') ?? false;
+    return member;
+  }
+}
+
+export class BotGoalDecision {
+  text: string = '';
+  byBotId: string = '';
+  at: string = '';
+
+  static from(raw: Record<string, Object>): BotGoalDecision | undefined {
+    const text = nonempty(raw, 'text');
+    if (text.length === 0) { return undefined; }
+    const row = new BotGoalDecision();
+    row.text = text;
+    row.byBotId = nonempty(raw, 'byBotId');
+    row.at = nonempty(raw, 'at');
+    return row;
+  }
+}
+
+export class BotGoalTask {
+  id: string = '';
+  goalId: string = '';
+  title: string = '';
+  description: string = '';
+  ownerBotId: string = '';
+  dependsOn: string[] = [];
+  status: string = 'todo';
+  resultSummary: string = '';
+
+  static from(raw: Record<string, Object>): BotGoalTask | undefined {
+    const id = nonempty(raw, 'id');
+    if (id.length === 0) { return undefined; }
+    const task = new BotGoalTask();
+    task.id = id;
+    task.goalId = nonempty(raw, 'goalId');
+    task.title = nonempty(raw, 'title');
+    task.description = nonempty(raw, 'description');
+    task.ownerBotId = nonempty(raw, 'ownerBotId');
+    task.dependsOn = Wire.strings(raw, 'dependsOn') ?? [];
+    task.status = nonempty(raw, 'status') || 'todo';
+    task.resultSummary = nonempty(raw, 'resultSummary');
+    return task;
+  }
+}
+
+export class BotGoal {
+  id: string = '';
+  roomThreadId: string = '';
+  title: string = '';
+  objective: string = '';
+  acceptanceCriteria: string[] = [];
+  decisions: BotGoalDecision[] = [];
+  status: string = 'planning';
+  tasks: BotGoalTask[] = [];
+
+  static from(raw: Record<string, Object> | undefined): BotGoal | undefined {
+    if (raw === undefined) { return undefined; }
+    const id = nonempty(raw, 'id');
+    if (id.length === 0) { return undefined; }
+    const goal = new BotGoal();
+    goal.id = id;
+    goal.roomThreadId = nonempty(raw, 'roomThreadId');
+    goal.title = nonempty(raw, 'title');
+    goal.objective = nonempty(raw, 'objective');
+    goal.acceptanceCriteria = Wire.strings(raw, 'acceptanceCriteria') ?? [];
+    for (const row of Wire.list(raw, 'decisions')) {
+      const decision = BotGoalDecision.from(row);
+      if (decision !== undefined) { goal.decisions.push(decision); }
+    }
+    goal.status = nonempty(raw, 'status') || 'planning';
+    for (const row of Wire.list(raw, 'tasks')) {
+      const task = BotGoalTask.from(row);
+      if (task !== undefined) { goal.tasks.push(task); }
+    }
+    return goal;
   }
 }
 
@@ -672,6 +1214,27 @@ export class PersonalTodayRow {
     return row;
   }
 
+  /** Resolve the destination used by both phones for a Today result tap. */
+  openTarget(personalThreadId: string): PersonalTodayTarget | undefined {
+    const target = new PersonalTodayTarget();
+    if (this.messageId.length > 0) {
+      target.threadId = this.threadId.length > 0 ? this.threadId : personalThreadId;
+      target.messageId = this.messageId;
+      if (target.threadId.length > 0) return target;
+    }
+    if (this.herdrPaneId.length > 0) {
+      target.kind = 'herdr';
+      target.id = this.herdrPaneId;
+      return target;
+    }
+    const threadId = this.threadId.length > 0 ? this.threadId : this.runThreadId;
+    if (threadId.length > 0) {
+      target.threadId = threadId;
+      return target;
+    }
+    return undefined;
+  }
+
   /** `routine` | `dispatch` | `inbound` | `approval` | `herdr`, as iOS/Android label it. */
   kindLabel(): string {
     switch (this.kind) {
@@ -682,6 +1245,14 @@ export class PersonalTodayRow {
       default: return 'Routine';
     }
   }
+}
+
+/** The resolved tap destination for one Today row. */
+export class PersonalTodayTarget {
+  kind: string = 'thread';
+  id: string = '';
+  threadId: string = '';
+  messageId: string = '';
 }
 
 export class PersonalToday {

@@ -9,6 +9,15 @@ import { HostTransport } from '../networking/HostTransport';
 /** The relay tunnel's own lane in the connection log. */
 const RELAY_LOG = Logger.lane('relay');
 
+class ResumeRaceResult {
+  kind: string;
+  alive: boolean;
+  constructor(kind: string, alive: boolean) {
+    this.kind = kind;
+    this.alive = alive;
+  }
+}
+
 /** What a tunneled HTTP call needs to answer. */
 export class TunnelHttpResponse {
   status: number = 200;
@@ -121,6 +130,12 @@ export class TunnelSocket {
  *   wclose{id, code, reason}                either side closed it
  */
 export class RelayClient implements HostTransport {
+  private static readonly RESUME_HEAD_START_MS: number = 1500;
+  private static readonly LONG_AWAY_MS: number = 30000;
+  private static readonly RESUME_HEALTH_TIMEOUT_MS: number = 6000;
+  private static readonly STILL_COMING_MS: number = 1000;
+  private static readonly BULK_FRAME_BYTES: number = 64 * 1024;
+
   private readonly baseUrl: string;
   private readonly code: string;
   private readonly connectTimeoutMs: number;
@@ -135,6 +150,15 @@ export class RelayClient implements HostTransport {
   private connectTimer: number = -1;
   /** The Mac proved this pairing's code was replaced (see PairingReplaced). */
   private replaced: boolean = false;
+  /** A fresh link adopted after the foreground health-check race. */
+  private replacement: RelayClient | undefined = undefined;
+  /** A foreground dial that is still being checked or handed to the caller. */
+  private resumeDial: RelayClient | undefined = undefined;
+  private resumeTask: Promise<boolean> | undefined = undefined;
+  private resumeEpoch: number = 0;
+  private lastProgressAt: number = 0;
+  private lastProgressCallStartedAt: number = 0;
+  private activeBulkCalls: number = 0;
 
   constructor(baseUrl: string, code: string, connectTimeoutMs: number = 20000) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -143,11 +167,13 @@ export class RelayClient implements HostTransport {
   }
 
   getState(): string {
+    if (this.replacement !== undefined) return this.replacement.getState();
     return this.state;
   }
 
   /** True when the host proved the code this client dialled was replaced. */
   isPairingReplaced(): boolean {
+    if (this.replacement !== undefined) return this.replacement.isPairingReplaced();
     return this.replaced;
   }
 
@@ -174,6 +200,7 @@ export class RelayClient implements HostTransport {
 
   /** Opens the tunnel and resolves when the handshake is done. */
   async connect(): Promise<void> {
+    if (this.replacement !== undefined) return this.replacement.connect();
     if (this.state === 'connecting' || this.state === 'ready') {
       return this.ready();
     }
@@ -269,6 +296,7 @@ export class RelayClient implements HostTransport {
   }
 
   ready(): Promise<void> {
+    if (this.replacement !== undefined) return this.replacement.ready();
     if (this.state === 'ready') {
       return Promise.resolve();
     }
@@ -280,7 +308,144 @@ export class RelayClient implements HostTransport {
     });
   }
 
+  /**
+   * Verify the active host after a foreground transition. The health request
+   * travels through both the relay and the Mac, so a response proves both
+   * ends of this tunneled route. If it stays silent, race a new E2E dial
+   * against it and adopt the first healthy route.
+   */
+  async resumeAfterForeground(awayMs: number): Promise<boolean> {
+    if (this.replacement !== undefined) return this.replacement.resumeAfterForeground(awayMs);
+    if (this.resumeTask !== undefined) return this.resumeTask;
+    if (this.state !== 'ready') return false;
+    const epoch = this.resumeEpoch;
+    const task = this.runResumeRace(awayMs, epoch);
+    this.resumeTask = task;
+    try {
+      return await task;
+    } finally {
+      if (this.resumeTask === task) this.resumeTask = undefined;
+    }
+  }
+
+  private async runResumeRace(awayMs: number, epoch: number): Promise<boolean> {
+    const checkedAt = Date.now();
+    const proof = this.macAnswers(RelayClient.RESUME_HEALTH_TIMEOUT_MS);
+    const headStart = awayMs >= RelayClient.LONG_AWAY_MS ? 0 : RelayClient.RESUME_HEAD_START_MS;
+
+    if (headStart > 0) {
+      const first = await Promise.race([
+        proof.then((alive: boolean) => new ResumeRaceResult('proof', alive)),
+        new Promise<ResumeRaceResult>((resolve: (value: ResumeRaceResult) => void) => {
+          setTimeout(() => resolve(new ResumeRaceResult('wait', false)), headStart);
+        })
+      ]);
+      if (first.kind === 'proof') return first.alive;
+    }
+
+    if (epoch !== this.resumeEpoch || this.replacement !== undefined) {
+      return this.replacement !== undefined;
+    }
+
+    const candidate = new RelayClient(this.baseUrl, this.code, this.connectTimeoutMs);
+    this.resumeDial = candidate;
+    const dial = candidate.connect().then(() => true).catch(() => false);
+    const first = await Promise.race([
+      proof.then((alive: boolean) => new ResumeRaceResult('proof', alive)),
+      dial.then((ready: boolean) => new ResumeRaceResult('dial', ready))
+    ]);
+
+    if (epoch !== this.resumeEpoch || this.replacement !== undefined) {
+      if (this.resumeDial === candidate) this.dropResumeDial();
+      return this.replacement !== undefined;
+    }
+
+    if (first.kind === 'proof' && first.alive) {
+      if (this.resumeDial === candidate) this.dropResumeDial();
+      return true;
+    }
+
+    if (first.kind === 'dial' && first.alive) {
+      if (this.stillBusy(checkedAt)) {
+        if (this.resumeDial === candidate) this.dropResumeDial();
+        return true;
+      }
+      return this.adoptResumeDial(candidate, epoch);
+    }
+
+    if (first.kind === 'proof') {
+      // Match the mobile handoff: once the old route is proved dead, keep its
+      // in-flight replacement dial and let that dial finish before redialing.
+      const ready = await dial;
+      if (!ready) {
+        if (this.resumeDial === candidate) this.dropResumeDial();
+        return false;
+      }
+      if (this.stillBusy(checkedAt)) {
+        if (this.resumeDial === candidate) this.dropResumeDial();
+        return true;
+      }
+      return this.adoptResumeDial(candidate, epoch);
+    }
+
+    // A failed fresh dial leaves the old route as the only possible path.
+    const alive = await proof;
+    if (this.resumeDial === candidate) this.dropResumeDial();
+    return alive;
+  }
+
+  private async macAnswers(timeoutMs: number): Promise<boolean> {
+    if (this.replacement !== undefined) return this.replacement.macAnswers(timeoutMs);
+    try {
+      const response = await this.fetch('GET', '/api/health', new Map<string, string>(), undefined, timeoutMs);
+      return response.status > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /** Ignores frames for requests sent before resume; those may be sleep-buffered. */
+  private stillBusy(checkedAt: number): boolean {
+    if (this.activeBulkCalls > 0) return true;
+    return this.lastProgressAt >= checkedAt && this.lastProgressCallStartedAt >= checkedAt &&
+      Date.now() - this.lastProgressAt < RelayClient.STILL_COMING_MS;
+  }
+
+  private adoptResumeDial(candidate: RelayClient, epoch: number): boolean {
+    if (epoch !== this.resumeEpoch || this.resumeDial !== candidate || candidate.getState() !== 'ready') {
+      if (this.resumeDial === candidate) this.dropResumeDial();
+      return this.replacement !== undefined;
+    }
+    this.resumeDial = undefined;
+    this.replacement = candidate;
+    const old = this.socket;
+    this.socket = undefined;
+    this.session = undefined;
+    this.handleClose('Relay route replaced after foreground resume');
+    if (old !== undefined) {
+      try {
+        old.close();
+      } catch (_) {
+        // The old socket may already have gone away.
+      }
+    }
+    RELAY_LOG.info('Foreground resume adopted a fresh encrypted relay route');
+    return true;
+  }
+
+  private dropResumeDial(): void {
+    const candidate = this.resumeDial;
+    this.resumeDial = undefined;
+    if (candidate !== undefined && candidate !== this.replacement) candidate.close();
+  }
+
   close(): void {
+    this.resumeEpoch += 1;
+    this.resumeTask = undefined;
+    this.dropResumeDial();
+    const replacement = this.replacement;
+    this.replacement = undefined;
+    replacement?.close();
     this.setState('closed');
     const ws = this.socket;
     this.socket = undefined;
@@ -298,23 +463,30 @@ export class RelayClient implements HostTransport {
    * One request over the tunnel. `path` is the desktop API path (`/api/...`).
    * The body is sent as bytes; the caller owns JSON encoding.
    */
-  async fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse> {
+  async fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array,
+    timeoutMs: number = 120000): Promise<TunnelHttpResponse> {
+    if (this.replacement !== undefined) return this.replacement.fetch(method, path, headers, body, timeoutMs);
     await this.connect();
     const id = `h${++this.counter}`;
-    const call = new HttpCall(id);
+    const call = new HttpCall(id, Date.now());
+    if (body !== undefined && body.length >= RelayClient.BULK_FRAME_BYTES) {
+      call.bulk = true;
+      this.activeBulkCalls += 1;
+    }
     this.httpCalls.set(id, call);
 
     // A request the host never answers must not hang the caller forever: after
     // the timeout the call is rejected and a `hcancel` tells the host to stop.
     const timeout = setTimeout(() => {
       if (this.httpCalls.delete(id)) {
+        this.releaseBulk(call);
         call.reject(new Error('The request timed out.'));
         const cancel = new Frame();
         cancel.t = 'hcancel';
         cancel.id = id;
         this.session?.sendFrame(cancel);
       }
-    }, 120000);
+    }, timeoutMs);
 
     const frame = new Frame();
     frame.t = 'hreq';
@@ -338,6 +510,7 @@ export class RelayClient implements HostTransport {
 
   /** Opens a WebSocket through the tunnel (e.g. `/ws/threads`). */
   openWebSocket(path: string): TunnelSocket {
+    if (this.replacement !== undefined) return this.replacement.openWebSocket(path);
     const id = `w${++this.counter}`;
     const bridge = new TunnelSocket(id, (frame: Frame) => {
       this.session?.sendFrame(frame);
@@ -369,6 +542,7 @@ export class RelayClient implements HostTransport {
       if (call === undefined) {
         return;
       }
+      this.noteProgress(call);
       call.headSent = true;
       call.status = frame.status > 0 ? frame.status : 200;
       call.headers = frame.headers;
@@ -377,6 +551,7 @@ export class RelayClient implements HostTransport {
     if (type === 'hchunk') {
       const call = this.httpCalls.get(id);
       if (call !== undefined && frame.b !== undefined) {
+        this.noteProgress(call);
         call.chunks.push(frame.b);
       }
       return;
@@ -385,6 +560,8 @@ export class RelayClient implements HostTransport {
       const call = this.httpCalls.get(id);
       if (call !== undefined) {
         this.httpCalls.delete(id);
+        this.releaseBulk(call);
+        this.noteProgress(call);
         call.finish();
       }
       return;
@@ -393,6 +570,8 @@ export class RelayClient implements HostTransport {
       const call = this.httpCalls.get(id);
       if (call !== undefined) {
         this.httpCalls.delete(id);
+        this.releaseBulk(call);
+        this.noteProgress(call);
         call.reject(new Error(frame.message.length > 0 ? frame.message : 'Upstream error'));
       }
       return;
@@ -437,6 +616,7 @@ export class RelayClient implements HostTransport {
     }
     this.readyWaiters = [];
     for (const call of this.httpCalls.values()) {
+      this.releaseBulk(call);
       call.reject(new Error(reason));
     }
     this.httpCalls.clear();
@@ -469,11 +649,23 @@ export class RelayClient implements HostTransport {
     }
     this.state = state;
   }
+
+  private noteProgress(call: HttpCall): void {
+    this.lastProgressAt = Date.now();
+    this.lastProgressCallStartedAt = call.startedAt;
+  }
+
+  private releaseBulk(call: HttpCall): void {
+    if (!call.bulk) return;
+    call.bulk = false;
+    this.activeBulkCalls = Math.max(0, this.activeBulkCalls - 1);
+  }
 }
 
 /** One pending HTTP request over the tunnel. */
 class HttpCall {
   headSent: boolean = false;
+  bulk: boolean = false;
   status: number = 200;
   headers: Map<string, string> = new Map<string, string>();
   readonly chunks: Uint8Array[] = [];
@@ -483,8 +675,11 @@ class HttpCall {
 
   readonly id: string;
 
-  constructor(id: string) {
+  readonly startedAt: number;
+
+  constructor(id: string, startedAt: number) {
     this.id = id;
+    this.startedAt = startedAt;
     this.result = new Promise<TunnelHttpResponse>((resolve: (r: TunnelHttpResponse) => void, reject: (e: Error) => void) => {
       this.resolveFn = resolve;
       this.rejectFn = reject;

@@ -10,6 +10,10 @@
  * already resolve.
  */
 export class PairingStrings {
+  static switcherTitle(zh: boolean): string {
+    return zh ? '选择设备' : 'Choose a Device';
+  }
+
   /** Title: first launch vs opened from Settings to add another host. */
   static title(firstRun: boolean, zh: boolean): string {
     if (firstRun) {
@@ -22,10 +26,9 @@ export class PairingStrings {
     if (firstRun) {
       return zh ? '把电脑上的 Agent 装进口袋。' : "Your computer's agent, in your pocket.";
     }
-    // Divergence recorded in PARITY.md §1.3: iOS words this around the chat
-    // title, Android around Settings. HarmonyOS pairs nothing yet, so it uses
-    // Android's wording until its own navigation exists.
-    return zh ? '可在设置中切换设备。' : 'Switch between your devices in Settings.';
+    // Harmony has the title switcher as well as the Settings device list, so
+    // use iOS's wording for the entry point users can reach from this screen.
+    return zh ? '在对话列表的标题处切换设备。' : 'Switch between your devices from the title of your chats.';
   }
 
   static scanButton(zh: boolean): string {

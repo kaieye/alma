@@ -69,6 +69,7 @@ export class LeadPr {
 
 export class LeadInfo {
   ref: string = '';
+  children: string[] = [];
   title: string = '';
   goal: string = '';
   active: boolean = false;
@@ -82,6 +83,7 @@ export class LeadInfo {
   static from(raw: Record<string, Object>): LeadInfo {
     const lead = new LeadInfo();
     lead.ref = Wire.str(raw, 'ref')?.trim() ?? '';
+    lead.children = Wire.strings(raw, 'children') ?? [];
     lead.title = Wire.str(raw, 'title')?.trim() || lead.ref;
     lead.goal = Wire.str(raw, 'goal') ?? '';
     lead.active = Wire.bool(raw, 'active') ?? false;
@@ -99,6 +101,20 @@ export class LeadInfo {
 
   static all(raw: Record<string, Object>): LeadInfo[] {
     return Wire.list(raw, 'leads').map(LeadInfo.from).filter((lead: LeadInfo) => lead.ref.length > 0);
+  }
+}
+
+/** The host's lead index. childThreads also includes put-away children that
+ *  are no longer present in an individual lead's current child list. */
+export class LeadIndex {
+  leads: LeadInfo[] = [];
+  childThreads: string[] = [];
+
+  static from(raw: Record<string, Object>): LeadIndex {
+    const index = new LeadIndex();
+    index.leads = LeadInfo.all(raw);
+    index.childThreads = Wire.strings(raw, 'childThreads') ?? [];
+    return index;
   }
 }
 

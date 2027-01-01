@@ -1,5 +1,6 @@
 import { ChatPageMerge } from './HerdrModel';
 import { AgentChatItem, HerdrChatAnswer, HerdrChatPage, Wire } from './HerdrModels';
+import { TerminalCursor } from './TerminalScreen';
 
 export enum ChatLoad {
   Ready,
@@ -138,33 +139,100 @@ export class PaneChatFeed {
 export class PaneScreenFrame {
   readonly text: string;
   readonly cols: number | undefined;
+  readonly rows: number | undefined;
+  readonly cursor: TerminalCursor | undefined;
+  readonly alt: boolean;
+  readonly sgrMouse: boolean;
 
-  constructor(text: string, cols: number | undefined) {
+  constructor(text: string, cols: number | undefined, rows: number | undefined,
+    cursor: TerminalCursor | undefined = undefined, alt: boolean = false, sgrMouse: boolean = false) {
     this.text = text;
     this.cols = cols;
+    this.rows = rows;
+    this.cursor = cursor;
+    this.alt = alt;
+    this.sgrMouse = sgrMouse;
   }
 }
 
-/** Screen messages are complete frames. A missed sequence can be skipped. */
+/** Applies the row runs used by `/ws/herdr/screen?patch=1`. A string is a
+ *  newly sent row; `[start, count]` copies rows from the prior screen. */
+class PaneScreenPatch {
+  static text(before: string, patch: Object[]): string | undefined {
+    const old = before.split('\n');
+    const out: string[] = [];
+    for (const item of patch) {
+      if (typeof item === 'string') {
+        out.push(item as string);
+        continue;
+      }
+      if (!Array.isArray(item)) return undefined;
+      const run = item as Object[];
+      if (run.length !== 2 || typeof run[0] !== 'number' || typeof run[1] !== 'number') return undefined;
+      const start = Math.trunc(run[0] as number);
+      const count = Math.trunc(run[1] as number);
+      if (start < 0 || count < 0 || start > old.length - count) return undefined;
+      for (let row = start; row < start + count; row++) out.push(old[row]);
+    }
+    return out.join('\n');
+  }
+}
+
+/** Screen messages can be complete frames or row patches. A missed full
+ *  frame sequence can be skipped; a patch must name the frame it copies. */
 export class PaneScreenFeed {
   private seq: number = 0;
+  private text: string = '';
   private cols: number | undefined = undefined;
+  private rows: number | undefined = undefined;
+  private alt: boolean = false;
+  private sgrMouse: boolean = false;
+  requiresReconnect: boolean = false;
 
   take(event: Record<string, Object>): PaneScreenFrame | undefined {
     if (Wire.str(event, 'type') !== 'screen') {
       return undefined;
     }
     const read = Wire.obj(event, 'read');
-    const text = read === undefined ? undefined : Wire.str(read, 'text');
     const seq = Wire.num(event, 'seq') ?? this.seq + 1;
-    if (text === undefined || seq <= this.seq) {
+    if (seq <= this.seq) {
+      return undefined;
+    }
+    const patchRaw = event['patch'];
+    let text: string | undefined;
+    if (Array.isArray(patchRaw)) {
+      if (Wire.num(event, 'base') !== this.seq) {
+        this.requiresReconnect = true;
+        return undefined;
+      }
+      text = PaneScreenPatch.text(this.text, patchRaw as Object[]);
+      if (text === undefined) {
+        this.requiresReconnect = true;
+        return undefined;
+      }
+    } else {
+      if (read === undefined) {
+        return undefined;
+      }
+      text = Wire.str(read, 'text');
+    }
+    if (text === undefined) {
       return undefined;
     }
     this.seq = seq;
+    this.text = text;
     const cols = Wire.num(event, 'cols');
     if (cols !== undefined && cols > 0) {
       this.cols = cols;
     }
-    return new PaneScreenFrame(text, this.cols);
+    const rows = Wire.num(event, 'rows');
+    if (rows !== undefined && rows > 0) {
+      this.rows = rows;
+    }
+    const cursorRaw = Wire.obj(event, 'cursor') ?? (read !== undefined ? Wire.obj(read, 'cursor') : undefined);
+    this.alt = read !== undefined && Wire.bool(read, 'alt') === true;
+    const mouse = read !== undefined ? Wire.obj(read, 'mouse') : undefined;
+    this.sgrMouse = mouse !== undefined && Wire.str(mouse, 'tracking') !== undefined && Wire.bool(mouse, 'sgr') === true;
+    return new PaneScreenFrame(text, this.cols, this.rows, TerminalCursor.from(cursorRaw), this.alt, this.sgrMouse);
   }
 }

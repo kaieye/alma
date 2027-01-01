@@ -46,6 +46,12 @@ export class DirectClient implements HostTransport {
     return Promise.resolve();
   }
 
+  /** A direct host answers this request from the computer itself. */
+  async resumeAfterForeground(_awayMs: number): Promise<boolean> {
+    const response = await this.fetch('GET', '/api/health', new Map<string, string>(), undefined, 1500);
+    return response.status > 0;
+  }
+
   close(): void {
     this.state = 'closed';
   }
@@ -57,7 +63,8 @@ export class DirectClient implements HostTransport {
    * prefix (a plain relay's `/c/<code>`), which is kept: the host's API is
    * under that prefix on a relay connect URL.
    */
-  async fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array): Promise<TunnelHttpResponse> {
+  async fetch(method: string, path: string, headers: Map<string, string>, body?: Uint8Array,
+    timeoutMs: number = 60000): Promise<TunnelHttpResponse> {
     const url = `${this.baseUrl}${path}`;
     const request = http.createHttp();
     try {
@@ -69,8 +76,8 @@ export class DirectClient implements HostTransport {
         method: DirectClient.methodOf(method),
         header: header,
         extraData: body !== undefined ? body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) : undefined,
-        connectTimeout: 30000,
-        readTimeout: 60000,
+        connectTimeout: Math.min(30000, timeoutMs),
+        readTimeout: timeoutMs,
         expectDataType: http.HttpDataType.ARRAY_BUFFER
       });
       const result = new TunnelHttpResponse();

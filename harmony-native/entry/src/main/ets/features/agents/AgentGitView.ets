@@ -1,9 +1,31 @@
+import { taskpool } from '@kit.ArkTS';
 import {
   GitChange, GitStatus, WorkspaceClient, WorkspaceCommit, WorkspaceGitAction
 } from '../../core/networking/WorkspaceClient';
 import { ThreadHomeBack } from '../../core/threads/ThreadHome';
+import { FileDiffLine, FileDiffPreview } from '../../core/workspace/WorkspaceFileChanges';
 import { WorkspaceFilePath } from '../../core/workspace/WorkspaceFiles';
+import { workspaceUnifiedDiffJson } from '../../core/workspace/WorkspacePreviewWorker';
+import { IconButton } from '../../design/Controls';
 import { Palette, Tokens } from '../../design/Tokens';
+import { WorkspaceDiffLineView, WorkspaceDiffMoreLines } from '../workspace/WorkspaceDiffLineView';
+
+class AgentGitDiffRows implements IDataSource {
+  private rows: FileDiffLine[] = [];
+  private listeners: DataChangeListener[] = [];
+
+  totalCount(): number { return this.rows.length; }
+  getData(index: number): FileDiffLine { return this.rows[index]; }
+  registerDataChangeListener(listener: DataChangeListener): void { this.listeners.push(listener); }
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners = this.listeners.filter((item: DataChangeListener) => item !== listener);
+  }
+
+  replace(rows: FileDiffLine[]): void {
+    this.rows = rows;
+    for (const listener of this.listeners) listener.onDatasetChange([{ type: DataOperationType.RELOAD }]);
+  }
+}
 
 /** Git operations on the workspace resolved from the open agent pane. */
 @Component
@@ -23,9 +45,10 @@ export struct AgentGitView {
   @State private error: string = '';
   @State private statusError: string = '';
   @State private diff: GitChange | undefined = undefined;
-  @State private diffText: string = '';
   @State private diffLoading: boolean = false;
   @State private diffError: string = '';
+  @State private diffMore: number = 0;
+  private readonly diffRows: AgentGitDiffRows = new AgentGitDiffRows();
   private statusRequest: number = 0;
   private diffRequest: number = 0;
   private timer: number = -1;
@@ -217,11 +240,15 @@ export struct AgentGitView {
     this.diff = change;
     this.diffLoading = true;
     this.diffError = '';
-    this.diffText = '';
+    this.diffRows.replace([]);
+    this.diffMore = 0;
     try {
       const text = await client.diff(this.workspaceId, change.path, change.staged);
+      const result = await taskpool.execute(workspaceUnifiedDiffJson, text) as string;
       if (request === this.diffRequest) {
-        this.diffText = text;
+        const page = JSON.parse(result) as FileDiffPreview;
+        this.diffRows.replace(page.lines);
+        this.diffMore = page.more;
       }
     } catch (error) {
       if (request === this.diffRequest) {
@@ -240,6 +267,8 @@ export struct AgentGitView {
     }
     this.diffRequest++;
     this.diff = undefined;
+    this.diffRows.replace([]);
+    this.diffMore = 0;
     return true;
   }
 
@@ -409,18 +438,33 @@ export struct AgentGitView {
   @Builder
   private diffPage() {
     Row({ space: Tokens.spaceXs }) {
-      Button('‹').width(36).height(36).fontSize(22).fontColor(this.ink()).backgroundColor(Color.Transparent)
-        .accessibilityText('Back to Git').onClick(() => { this.closeDiff(); })
+      IconButton({ icon: $r('sys.symbol.chevron_backward'), iconSize: 20, diameter: 36,
+        immersive: true, tint: this.ink(), dark: this.dark, label: 'Back to Git', onTap: () => { this.closeDiff(); } })
       Text(this.diff?.path ?? '').fontSize(Tokens.textBody).fontColor(this.ink()).layoutWeight(1)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
     }.width('100%').padding({ right: Tokens.spaceMd })
     if (this.diffLoading) {
       LoadingProgress().width(28).height(28)
+    } else if (this.diffError.length > 0) {
+      Text(this.diffError).fontSize(Tokens.textBody).fontColor(this.danger())
+        .width('100%').layoutWeight(1).textAlign(TextAlign.Center).padding(Tokens.spaceMd)
+    } else if (this.diffRows.totalCount() === 0) {
+      Text('No changes to show').fontSize(Tokens.textBody).fontColor(this.secondary())
+        .width('100%').layoutWeight(1).textAlign(TextAlign.Center)
     } else {
-      Scroll() {
-        Text(this.diffError || this.diffText || 'No diff available').fontFamily('monospace').fontSize(11)
-          .fontColor(this.diffError.length > 0 ? this.danger() : this.ink()).width('100%').padding(Tokens.spaceMd)
-      }.width('100%').layoutWeight(1).align(Alignment.TopStart)
+      List() {
+        LazyForEach(this.diffRows, (line: FileDiffLine, index: number) => {
+          ListItem() {
+            WorkspaceDiffLineView({ line: line, path: this.diff?.path ?? '', dark: this.dark, syntax: false })
+          }
+        }, (line: FileDiffLine, index: number) => `${index}:${line.mark}:${line.oldNumber}:${line.newNumber}:${line.gapCount}`)
+        if (this.diffMore > 0) {
+          ListItem() { WorkspaceDiffMoreLines({ count: this.diffMore, dark: this.dark }) }
+        }
+      }
+      .width('100%').layoutWeight(1).listDirection(Axis.Vertical)
+      .scrollBar(BarState.Auto).edgeEffect(EdgeEffect.None)
+      .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
     }
   }
 

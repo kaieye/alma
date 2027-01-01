@@ -5,6 +5,1438 @@
       "value": "用麦克风把说的话填进输入框"
     },
     {
+      "name": "chat_dictate",
+      "value": "听写"
+    },
+    {
+      "name": "chat_stop_dictation",
+      "value": "停止听写"
+    },
+    {
+      "name": "chat_read_aloud",
+      "value": "朗读"
+    },
+    {
+      "name": "chat_stop_reading",
+      "value": "停止朗读"
+    },
+    {
+      "name": "chat_hold_to_talk",
+      "value": "按住说话"
+    },
+    {
+      "name": "chat_hold_release_send",
+      "value": "松开发送"
+    },
+    {
+      "name": "chat_hold_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "chat_hold_edit",
+      "value": "编辑"
+    },
+    {
+      "name": "chat_hold_polish",
+      "value": "润色"
+    },
+    {
+      "name": "chat_hold_polishing",
+      "value": "正在润色…"
+    },
+    {
+      "name": "chat_hold_too_short",
+      "value": "录音太短，请重试。"
+    },
+    {
+      "name": "chat_hold_polish_failed",
+      "value": "润色失败，已填入原始识别文字。"
+    },
+    {
+      "name": "chat_activity_thinking",
+      "value": "正在思考"
+    },
+    {
+      "name": "chat_activity_thought",
+      "value": "已思考"
+    },
+    {
+      "name": "chat_activity_thought_for",
+      "value": "思考了 {duration}"
+    },
+    {
+      "name": "chat_activity_exploring",
+      "value": "正在探索"
+    },
+    {
+      "name": "chat_activity_explored",
+      "value": "已探索"
+    },
+    {
+      "name": "chat_activity_making",
+      "value": "正在创建"
+    },
+    {
+      "name": "chat_activity_made",
+      "value": "已创建"
+    },
+    {
+      "name": "chat_activity_running",
+      "value": "正在运行"
+    },
+    {
+      "name": "chat_activity_ran",
+      "value": "已运行"
+    },
+    {
+      "name": "chat_activity_using",
+      "value": "正在使用"
+    },
+    {
+      "name": "chat_activity_used",
+      "value": "已使用"
+    },
+    {
+      "name": "chat_activity_working",
+      "value": "正在处理"
+    },
+    {
+      "name": "chat_activity_worked",
+      "value": "已处理"
+    },
+    {
+      "name": "chat_activity_file_one",
+      "value": "1 个文件"
+    },
+    {
+      "name": "chat_activity_file_many",
+      "value": "{count} 个文件"
+    },
+    {
+      "name": "chat_activity_place_one",
+      "value": "1 个位置"
+    },
+    {
+      "name": "chat_activity_place_many",
+      "value": "{count} 个位置"
+    },
+    {
+      "name": "chat_activity_create_one",
+      "value": "1 项创建"
+    },
+    {
+      "name": "chat_activity_create_many",
+      "value": "{count} 项创建"
+    },
+    {
+      "name": "chat_activity_edit_one",
+      "value": "1 项编辑"
+    },
+    {
+      "name": "chat_activity_edit_many",
+      "value": "{count} 项编辑"
+    },
+    {
+      "name": "chat_activity_separator",
+      "value": "、"
+    },
+    {
+      "name": "chat_activity_command_one",
+      "value": "1 个命令"
+    },
+    {
+      "name": "chat_activity_command_many",
+      "value": "{count} 个命令"
+    },
+    {
+      "name": "chat_activity_step_one",
+      "value": "1 步"
+    },
+    {
+      "name": "chat_activity_step_many",
+      "value": "{count} 步"
+    },
+    {
+      "name": "chat_activity_tool_used_one",
+      "value": "已使用 1 个工具"
+    },
+    {
+      "name": "chat_activity_tool_used_many",
+      "value": "已使用 {count} 个工具"
+    },
+    {
+      "name": "chat_activity_expand",
+      "value": "展开活动"
+    },
+    {
+      "name": "chat_activity_collapse",
+      "value": "折叠活动"
+    },
+    {
+      "name": "chat_activity_expand_all",
+      "value": "全部展开"
+    },
+    {
+      "name": "chat_activity_collapse_all",
+      "value": "全部折叠"
+    },
+    {
+      "name": "chat_subagents_title",
+      "value": "子代理"
+    },
+    {
+      "name": "chat_subagents_empty_title",
+      "value": "没有子代理"
+    },
+    {
+      "name": "chat_subagents_empty_detail",
+      "value": "此聊天委派的任务会显示在这里。"
+    },
+    {
+      "name": "chat_subagent_fallback",
+      "value": "子代理"
+    },
+    {
+      "name": "chat_subagent_prompt",
+      "value": "提示词"
+    },
+    {
+      "name": "chat_subagent_tool_call_one",
+      "value": "1 次工具调用"
+    },
+    {
+      "name": "chat_subagent_tool_call_many",
+      "value": "{count} 次工具调用"
+    },
+    {
+      "name": "chat_subagent_running",
+      "value": "正在运行"
+    },
+    {
+      "name": "chat_subagent_working",
+      "value": "正在处理"
+    },
+    {
+      "name": "chat_subagent_interrupted",
+      "value": "已中断"
+    },
+    {
+      "name": "chat_subagent_stopped",
+      "value": "已停止"
+    },
+    {
+      "name": "chat_subagent_failed",
+      "value": "失败"
+    },
+    {
+      "name": "chat_subagent_done",
+      "value": "已完成"
+    },
+    {
+      "name": "chat_subagent_resume_stopped",
+      "value": "此代理尚未完成便已停止。可从停止处恢复，答案会返回聊天。"
+    },
+    {
+      "name": "chat_subagent_resume_interrupted",
+      "value": "电脑在此代理工作期间退出。可从停止处恢复，答案会返回聊天。"
+    },
+    {
+      "name": "chat_subagent_resume",
+      "value": "恢复"
+    },
+    {
+      "name": "chat_subagent_resuming",
+      "value": "正在恢复…"
+    },
+    {
+      "name": "chat_subagent_loading",
+      "value": "正在加载…"
+    },
+    {
+      "name": "chat_subagent_starting",
+      "value": "正在启动…"
+    },
+    {
+      "name": "chat_subagent_result",
+      "value": "结果"
+    },
+    {
+      "name": "chat_subagent_no_transcript",
+      "value": "没有转录内容"
+    },
+    {
+      "name": "chat_subagent_close",
+      "value": "完成"
+    },
+    {
+      "name": "chat_subagent_back",
+      "value": "返回"
+    },
+    {
+      "name": "chat_subagent_input",
+      "value": "输入"
+    },
+    {
+      "name": "chat_subagent_output",
+      "value": "输出"
+    },
+    {
+      "name": "chat_subagent_error",
+      "value": "错误"
+    },
+    {
+      "name": "chat_subagent_empty_payload",
+      "value": "暂无输入或输出。"
+    },
+    {
+      "name": "chat_subagent_tool",
+      "value": "工具"
+    },
+    {
+      "name": "agent_steps_command_one",
+      "value": "运行了 1 个命令"
+    },
+    {
+      "name": "agent_steps_working",
+      "value": "正在执行…"
+    },
+    {
+      "name": "agent_steps_command_many",
+      "value": "运行了 {count} 个命令"
+    },
+    {
+      "name": "agent_steps_edit_one",
+      "value": "编辑了 1 个文件"
+    },
+    {
+      "name": "agent_steps_edit_many",
+      "value": "编辑了 {count} 个文件"
+    },
+    {
+      "name": "agent_steps_read_one",
+      "value": "读取了 1 个文件"
+    },
+    {
+      "name": "agent_steps_read_many",
+      "value": "读取了 {count} 个文件"
+    },
+    {
+      "name": "agent_steps_search_one",
+      "value": "搜索了一次"
+    },
+    {
+      "name": "agent_steps_search_many",
+      "value": "搜索了 {count} 次"
+    },
+    {
+      "name": "agent_steps_web_one",
+      "value": "查阅了 1 个页面"
+    },
+    {
+      "name": "agent_steps_web_many",
+      "value": "查阅了 {count} 个页面"
+    },
+    {
+      "name": "agent_steps_agent_one",
+      "value": "运行了 1 个 Subagent"
+    },
+    {
+      "name": "agent_steps_agent_many",
+      "value": "运行了 {count} 个 Subagent"
+    },
+    {
+      "name": "agent_steps_other_one",
+      "value": "1 个其他步骤"
+    },
+    {
+      "name": "agent_steps_other_many",
+      "value": "{count} 个其他步骤"
+    },
+    {
+      "name": "shortcut_new_chat",
+      "value": "新建对话"
+    },
+    {
+      "name": "shortcut_voice_chat",
+      "value": "语音对话"
+    },
+    {
+      "name": "shortcut_personal_chat",
+      "value": "Alma"
+    },
+    {
+      "name": "shortcut_agents",
+      "value": "Agents"
+    },
+    {
+      "name": "archive_title",
+      "value": "已归档"
+    },
+    {
+      "name": "archive_refresh",
+      "value": "刷新"
+    },
+    {
+      "name": "archive_search",
+      "value": "搜索已归档对话"
+    },
+    {
+      "name": "archive_loading",
+      "value": "正在加载已归档对话…"
+    },
+    {
+      "name": "archive_load_failed",
+      "value": "无法加载已归档对话"
+    },
+    {
+      "name": "archive_try_again",
+      "value": "重试"
+    },
+    {
+      "name": "archive_no_matches",
+      "value": "没有匹配的对话"
+    },
+    {
+      "name": "archive_empty",
+      "value": "没有已归档对话"
+    },
+    {
+      "name": "archive_searching",
+      "value": "正在搜索…"
+    },
+    {
+      "name": "archive_searching_contents",
+      "value": "正在搜索对话内容…"
+    },
+    {
+      "name": "archive_options",
+      "value": "已归档对话选项"
+    },
+    {
+      "name": "archive_opening",
+      "value": "正在打开…"
+    },
+    {
+      "name": "archive_reopen",
+      "value": "重新打开"
+    },
+    {
+      "name": "archive_forget",
+      "value": "忘记"
+    },
+    {
+      "name": "archive_chat",
+      "value": "归档对话"
+    },
+    {
+      "name": "archive_back",
+      "value": "返回"
+    },
+    {
+      "name": "archive_reopen_failed",
+      "value": "无法重新打开对话"
+    },
+    {
+      "name": "archive_forget_failed",
+      "value": "无法忘记此对话"
+    },
+    {
+      "name": "share_send_to",
+      "value": "发送到"
+    },
+    {
+      "name": "share_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "share_search",
+      "value": "搜索对话"
+    },
+    {
+      "name": "share_new_chat",
+      "value": "新建对话"
+    },
+    {
+      "name": "share_no_results",
+      "value": "没有搜索结果"
+    },
+    {
+      "name": "chat_attach_title",
+      "value": "添加附件"
+    },
+    {
+      "name": "chat_attach_image",
+      "value": "选择图片"
+    },
+    {
+      "name": "chat_attach_paste_image",
+      "value": "粘贴图片"
+    },
+    {
+      "name": "chat_attach_paste_unavailable",
+      "value": "剪贴板中没有可粘贴的图片。"
+    },
+    {
+      "name": "chat_attach_paste_failed",
+      "value": "无法从剪贴板粘贴图片。"
+    },
+    {
+      "name": "chat_attach_paste_reason",
+      "value": "仅在你选择粘贴时读取剪贴板内容"
+    },
+    {
+      "name": "chat_attach_file",
+      "value": "选择文件"
+    },
+    {
+      "name": "chat_attach_video",
+      "value": "选择视频"
+    },
+    {
+      "name": "chat_image_close",
+      "value": "关闭图片"
+    },
+    {
+      "name": "chat_image_share",
+      "value": "分享图片"
+    },
+    {
+      "name": "chat_image_save",
+      "value": "保存图片"
+    },
+    {
+      "name": "chat_image_unavailable",
+      "value": "图片不可用"
+    },
+    {
+      "name": "chat_image_load_failed",
+      "value": "无法加载图片。"
+    },
+    {
+      "name": "chat_image_save_failed",
+      "value": "无法保存图片。"
+    },
+    {
+      "name": "chat_image_share_failed",
+      "value": "无法分享图片。"
+    },
+    {
+      "name": "chat_image_annotate",
+      "value": "标注图片"
+    },
+    {
+      "name": "chat_annotate_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "chat_annotate_undo",
+      "value": "撤销"
+    },
+    {
+      "name": "chat_annotate_redo",
+      "value": "重做"
+    },
+    {
+      "name": "chat_annotate_apply",
+      "value": "应用"
+    },
+    {
+      "name": "chat_annotate_sending",
+      "value": "发送中"
+    },
+    {
+      "name": "chat_annotate_box",
+      "value": "方框"
+    },
+    {
+      "name": "chat_annotate_circle",
+      "value": "圆形"
+    },
+    {
+      "name": "chat_annotate_arrow",
+      "value": "箭头"
+    },
+    {
+      "name": "chat_annotate_draw",
+      "value": "画笔"
+    },
+    {
+      "name": "chat_annotate_note",
+      "value": "说明"
+    },
+    {
+      "name": "chat_annotate_edit_note",
+      "value": "编辑说明"
+    },
+    {
+      "name": "chat_annotate_add_note",
+      "value": "添加说明"
+    },
+    {
+      "name": "chat_annotate_overall_placeholder",
+      "value": "整体说明：风格、光线、需要保留的内容…"
+    },
+    {
+      "name": "chat_annotate_mark_placeholder",
+      "value": "这里要修改什么？"
+    },
+    {
+      "name": "chat_annotate_remove_mark",
+      "value": "移除标记"
+    },
+    {
+      "name": "chat_annotate_done",
+      "value": "完成"
+    },
+    {
+      "name": "chat_annotate_area",
+      "value": "图片标注区域"
+    },
+    {
+      "name": "chat_annotate_render_failed",
+      "value": "无法渲染图片。"
+    },
+    {
+      "name": "chat_annotate_apply_failed",
+      "value": "无法应用图片编辑。"
+    },
+    {
+      "name": "chat_image_edit_wait",
+      "value": "请稍后再发送图片编辑。"
+    },
+    {
+      "name": "chat_image_edit_not_connected",
+      "value": "无法连接到电脑。"
+    },
+    {
+      "name": "chat_image_edit_upload_failed",
+      "value": "无法将标注图片发到电脑。"
+    },
+    {
+      "name": "chat_video_play",
+      "value": "播放视频"
+    },
+    {
+      "name": "chat_file_open",
+      "value": "打开文件"
+    },
+    {
+      "name": "chat_file_open_with_app",
+      "value": "在其他应用中打开"
+    },
+    {
+      "name": "chat_video_close",
+      "value": "关闭视频"
+    },
+    {
+      "name": "chat_video_load_failed",
+      "value": "无法加载此视频。"
+    },
+    {
+      "name": "chat_video_play_failed",
+      "value": "无法播放此视频。"
+    },
+    {
+      "name": "chat_video_too_large",
+      "value": "此视频太长，无法发送。请尝试发送更短的视频。"
+    },
+    {
+      "name": "chat_video_convert_unavailable",
+      "value": "此设备不支持视频转换。"
+    },
+    {
+      "name": "chat_video_read_failed",
+      "value": "无法读取视频。"
+    },
+    {
+      "name": "chat_video_convert_failed",
+      "value": "无法转换此视频。"
+    },
+    {
+      "name": "chat_file_open_failed",
+      "value": "无法打开此文件。"
+    },
+    {
+      "name": "chat_mermaid_open",
+      "value": "打开图表"
+    },
+    {
+      "name": "chat_mermaid_show_source",
+      "value": "显示源代码"
+    },
+    {
+      "name": "chat_mermaid_show_diagram",
+      "value": "显示图表"
+    },
+    {
+      "name": "chat_mermaid_copy",
+      "value": "复制图表源代码"
+    },
+    {
+      "name": "chat_mermaid_copied",
+      "value": "已复制图表源代码"
+    },
+    {
+      "name": "chat_mermaid_close",
+      "value": "关闭图表"
+    },
+    {
+      "name": "agent_find",
+      "value": "查找"
+    },
+    {
+      "name": "agent_find_prompt",
+      "value": "在对话中查找"
+    },
+    {
+      "name": "agent_find_no_matches",
+      "value": "没有匹配项"
+    },
+    {
+      "name": "agent_find_previous",
+      "value": "上一个匹配项"
+    },
+    {
+      "name": "agent_find_next",
+      "value": "下一个匹配项"
+    },
+    {
+      "name": "agent_find_done",
+      "value": "完成"
+    },
+    {
+      "name": "agent_muted",
+      "value": "已静音"
+    },
+    {
+      "name": "agent_mute_tab",
+      "value": "静音 Tab 通知"
+    },
+    {
+      "name": "agent_unmute_tab",
+      "value": "取消 Tab 静音"
+    },
+    {
+      "name": "agent_mute_workspace",
+      "value": "静音工作区通知"
+    },
+    {
+      "name": "agent_unmute_workspace",
+      "value": "取消工作区静音"
+    },
+    {
+      "name": "agent_later",
+      "value": "稍后处理"
+    },
+    {
+      "name": "agent_done",
+      "value": "完成"
+    },
+    {
+      "name": "agent_done_unread",
+      "value": "有未读的已完成 Agent"
+    },
+    {
+      "name": "agent_back_to_list",
+      "value": "返回列表"
+    },
+    {
+      "name": "agent_later_one_hour",
+      "value": "稍后 · 1 小时后"
+    },
+    {
+      "name": "agent_later_evening",
+      "value": "稍后 · 今晚"
+    },
+    {
+      "name": "agent_later_tomorrow",
+      "value": "稍后 · 明早"
+    },
+    {
+      "name": "agent_later_until",
+      "value": "到期"
+    },
+    {
+      "name": "agent_landed_dirty",
+      "value": "有未提交更改"
+    },
+    {
+      "name": "agent_landed_ahead",
+      "value": "尚未合并"
+    },
+    {
+      "name": "agent_landed_clean",
+      "value": "已进入默认分支"
+    },
+    {
+      "name": "boards_open_chat",
+      "value": "打开聊天"
+    },
+    {
+      "name": "boards_settings",
+      "value": "看板设置"
+    },
+    {
+      "name": "boards_sync_agents",
+      "value": "从 Agents 同步"
+    },
+    {
+      "name": "boards_new_card",
+      "value": "新建卡片"
+    },
+    {
+      "name": "boards_add",
+      "value": "添加"
+    },
+    {
+      "name": "boards_add_card",
+      "value": "添加卡片"
+    },
+    {
+      "name": "boards_chat_stops_review",
+      "value": "聊天停止后，卡片会移至 Review。"
+    },
+    {
+      "name": "boards_new_board",
+      "value": "新建看板"
+    },
+    {
+      "name": "boards_new",
+      "value": "新建"
+    },
+    {
+      "name": "boards_save",
+      "value": "保存"
+    },
+    {
+      "name": "boards_create",
+      "value": "创建"
+    },
+    {
+      "name": "boards_name",
+      "value": "名称"
+    },
+    {
+      "name": "boards_auto_run",
+      "value": "自动运行待办"
+    },
+    {
+      "name": "boards_back",
+      "value": "返回"
+    },
+    {
+      "name": "boards_empty",
+      "value": "还没有看板"
+    },
+    {
+      "name": "boards_auto_run_short",
+      "value": "自动运行"
+    },
+    {
+      "name": "boards_parallel",
+      "value": "并行"
+    },
+    {
+      "name": "boards_lane_empty",
+      "value": "此栏中的卡片会显示在这里。"
+    },
+    {
+      "name": "boards_lane_title",
+      "value": "此栏中没有卡片"
+    },
+    {
+      "name": "boards_at_once",
+      "value": "同时运行"
+    },
+    {
+      "name": "boards_personal_follows",
+      "value": "个人 Agent 跟随"
+    },
+    {
+      "name": "boards_store_in_project",
+      "value": "存储在项目中"
+    },
+    {
+      "name": "boards_sync_issues",
+      "value": "同步 Issue"
+    },
+    {
+      "name": "boards_issue_label",
+      "value": "标签"
+    },
+    {
+      "name": "boards_all_issues",
+      "value": "所有 Issue"
+    },
+    {
+      "name": "boards_close_issues",
+      "value": "完成时关闭 Issue"
+    },
+    {
+      "name": "boards_sync_project",
+      "value": "同步到 Project"
+    },
+    {
+      "name": "boards_project_off",
+      "value": "关闭"
+    },
+    {
+      "name": "boards_no_projects",
+      "value": "没有 Project"
+    },
+    {
+      "name": "boards_delete_board",
+      "value": "删除看板"
+    },
+    {
+      "name": "boards_delete_board_confirm",
+      "value": "删除此看板？"
+    },
+    {
+      "name": "boards_delete_board_message",
+      "value": "看板中的卡片也会删除，但聊天仍会保持开启。"
+    },
+    {
+      "name": "boards_answer_in_chat",
+      "value": "在聊天中回答"
+    },
+    {
+      "name": "boards_done",
+      "value": "完成"
+    },
+    {
+      "name": "boards_title",
+      "value": "标题"
+    },
+    {
+      "name": "boards_untitled",
+      "value": "未命名"
+    },
+    {
+      "name": "boards_task",
+      "value": "要让 Agent 做什么？"
+    },
+    {
+      "name": "boards_files",
+      "value": "文件"
+    },
+    {
+      "name": "boards_workspace",
+      "value": "工作区"
+    },
+    {
+      "name": "boards_folder",
+      "value": "文件夹"
+    },
+    {
+      "name": "boards_agent",
+      "value": "Agent"
+    },
+    {
+      "name": "boards_default",
+      "value": "默认"
+    },
+    {
+      "name": "boards_model",
+      "value": "模型"
+    },
+    {
+      "name": "boards_model_id",
+      "value": "模型 ID"
+    },
+    {
+      "name": "boards_effort",
+      "value": "思考强度"
+    },
+    {
+      "name": "boards_advanced",
+      "value": "高级设置"
+    },
+    {
+      "name": "boards_move_to",
+      "value": "移至"
+    },
+    {
+      "name": "boards_start",
+      "value": "开始"
+    },
+    {
+      "name": "boards_not_yet",
+      "value": "还没完成：还缺什么？"
+    },
+    {
+      "name": "boards_send_back",
+      "value": "退回"
+    },
+    {
+      "name": "boards_accept",
+      "value": "接受"
+    },
+    {
+      "name": "boards_create_issue",
+      "value": "创建 Issue"
+    },
+    {
+      "name": "boards_add_to_project",
+      "value": "加入 Project"
+    },
+    {
+      "name": "boards_delete_card",
+      "value": "删除卡片"
+    },
+    {
+      "name": "boards_delete_confirm",
+      "value": "删除这张卡片？"
+    },
+    {
+      "name": "boards_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "boards_send",
+      "value": "发送"
+    },
+    {
+      "name": "boards_chat_stays_open",
+      "value": "聊天仍会保持开启。"
+    },
+    {
+      "name": "boards_card_removed",
+      "value": "卡片会从看板中移除。"
+    },
+    {
+      "name": "boards_could_not_open",
+      "value": "无法打开附件。"
+    },
+    {
+      "name": "threads_cancel_selection",
+      "value": "取消"
+    },
+    {
+      "name": "threads_select_all",
+      "value": "全选"
+    },
+    {
+      "name": "threads_deselect_all",
+      "value": "取消全选"
+    },
+    {
+      "name": "threads_filter_not_renamed",
+      "value": "未重命名"
+    },
+    {
+      "name": "threads_filter_waiting",
+      "value": "等待我处理"
+    },
+    {
+      "name": "threads_filter_unread",
+      "value": "未读回复"
+    },
+    {
+      "name": "threads_show_all_chats",
+      "value": "显示所有对话"
+    },
+    {
+      "name": "threads_no_matching_chats",
+      "value": "没有匹配的对话"
+    },
+    {
+      "name": "quick_widget_name",
+      "value": "快捷对话"
+    },
+    {
+      "name": "quick_widget_desc",
+      "value": "快速打开新对话、Alma、语音对话或 Agents。"
+    },
+    {
+      "name": "live_translation_title",
+      "value": "实时翻译"
+    },
+    {
+      "name": "live_translation_mode",
+      "value": "模式"
+    },
+    {
+      "name": "live_translation_source",
+      "value": "源语言"
+    },
+    {
+      "name": "live_translation_target",
+      "value": "目标语言"
+    },
+    {
+      "name": "live_translation_emphasis",
+      "value": "优先显示"
+    },
+    {
+      "name": "live_translation_model",
+      "value": "翻译模型"
+    },
+    {
+      "name": "live_translation_footer",
+      "value": "可以自动翻译已经完成的助手段落，也可以按需翻译。"
+    },
+    {
+      "name": "live_translation_off",
+      "value": "关闭"
+    },
+    {
+      "name": "live_translation_translation",
+      "value": "仅译文"
+    },
+    {
+      "name": "live_translation_bilingual",
+      "value": "双语"
+    },
+    {
+      "name": "live_translation_on_demand",
+      "value": "按需翻译"
+    },
+    {
+      "name": "live_translation_original",
+      "value": "原文"
+    },
+    {
+      "name": "live_translation_auto",
+      "value": "自动检测"
+    },
+    {
+      "name": "chat_translate",
+      "value": "翻译"
+    },
+    {
+      "name": "chat_hide_translation",
+      "value": "隐藏译文"
+    },
+    {
+      "name": "chat_translating",
+      "value": "正在翻译…"
+    },
+    {
+      "name": "chat_prompt_optimize",
+      "value": "优化提示"
+    },
+    {
+      "name": "chat_prompt_optimizing",
+      "value": "正在优化…"
+    },
+    {
+      "name": "chat_prompt_optimize_undo",
+      "value": "撤销优化"
+    },
+    {
+      "name": "chat_prompt_optimize_failed",
+      "value": "提示优化失败。"
+    },
+    {
+      "name": "chat_side_command_hint",
+      "value": "在旁聊中提问；/btw 也可使用。"
+    },
+    {
+      "name": "chat_prompts_loading",
+      "value": "正在加载保存的提示…"
+    },
+    {
+      "name": "chat_prompts_empty",
+      "value": "没有匹配的保存提示。"
+    },
+    {
+      "name": "chat_select_text",
+      "value": "选择文本"
+    },
+    {
+      "name": "chat_share_text",
+      "value": "分享"
+    },
+    {
+      "name": "chat_share_text_failed",
+      "value": "无法分享此文本。"
+    },
+    {
+      "name": "chat_artifact_title",
+      "value": "交互卡片"
+    },
+    {
+      "name": "chat_artifact_fullscreen",
+      "value": "全屏"
+    },
+    {
+      "name": "chat_artifact_share",
+      "value": "分享为网页"
+    },
+    {
+      "name": "chat_artifact_share_link",
+      "value": "分享链接"
+    },
+    {
+      "name": "chat_artifact_manage_share",
+      "value": "管理共享链接"
+    },
+    {
+      "name": "chat_artifact_shared",
+      "value": "已共享"
+    },
+    {
+      "name": "chat_artifact_public_link",
+      "value": "公开网页链接"
+    },
+    {
+      "name": "chat_artifact_views",
+      "value": "浏览量"
+    },
+    {
+      "name": "chat_artifact_passcode_protected",
+      "value": "已设访问密码"
+    },
+    {
+      "name": "chat_artifact_anyone_link",
+      "value": "任何拥有链接的人都可以查看"
+    },
+    {
+      "name": "chat_artifact_expiration",
+      "value": "有效期"
+    },
+    {
+      "name": "chat_artifact_never_expires",
+      "value": "永不过期"
+    },
+    {
+      "name": "chat_artifact_expire_7_days",
+      "value": "7 天"
+    },
+    {
+      "name": "chat_artifact_expire_30_days",
+      "value": "30 天"
+    },
+    {
+      "name": "chat_artifact_passcode_placeholder",
+      "value": "输入访问密码"
+    },
+    {
+      "name": "chat_artifact_set_passcode",
+      "value": "设置访问密码"
+    },
+    {
+      "name": "chat_artifact_change_passcode",
+      "value": "更改访问密码"
+    },
+    {
+      "name": "chat_artifact_remove_passcode",
+      "value": "移除访问密码"
+    },
+    {
+      "name": "chat_artifact_stop_sharing",
+      "value": "停止共享"
+    },
+    {
+      "name": "chat_artifact_copied",
+      "value": "已复制"
+    },
+    {
+      "name": "chat_artifact_saved",
+      "value": "已保存"
+    },
+    {
+      "name": "chat_artifact_update",
+      "value": "更新已发布页面"
+    },
+    {
+      "name": "chat_artifact_share_failed",
+      "value": "无法分享此卡片。"
+    },
+    {
+      "name": "chat_open_in_browser",
+      "value": "在浏览器中打开"
+    },
+    {
+      "name": "chat_open_on_computer",
+      "value": "在电脑上打开"
+    },
+    {
+      "name": "chat_open_on_computer_failed",
+      "value": "无法在电脑上打开此链接。"
+    },
+    {
+      "name": "chat_copy_link",
+      "value": "复制链接"
+    },
+    {
+      "name": "chat_live_translation",
+      "value": "实时翻译"
+    },
+    {
+      "name": "chat_side_chat",
+      "value": "旁聊"
+    },
+    {
+      "name": "chat_ask_in_side_chat",
+      "value": "在旁聊中提问"
+    },
+    {
+      "name": "chat_side_chats",
+      "value": "旁聊记录"
+    },
+    {
+      "name": "chat_new_side_chat",
+      "value": "新旁聊"
+    },
+    {
+      "name": "chat_allow_commands",
+      "value": "允许执行命令"
+    },
+    {
+      "name": "chat_bring_back",
+      "value": "带回"
+    },
+    {
+      "name": "chat_close_side_chat",
+      "value": "关闭旁聊"
+    },
+    {
+      "name": "chat_side_chat_open_failed",
+      "value": "无法打开旁聊。"
+    },
+    {
+      "name": "chat_side_chat_create_failed",
+      "value": "无法创建旁聊。"
+    },
+    {
+      "name": "chat_side_chat_create_retry",
+      "value": "无法创建旁聊。请重试。"
+    },
+    {
+      "name": "chat_message_not_delivered",
+      "value": "消息未送达你的电脑。"
+    },
+    {
+      "name": "chat_context_compacted",
+      "value": "上下文已压缩"
+    },
+    {
+      "name": "chat_compaction_one_message",
+      "value": "1 条消息"
+    },
+    {
+      "name": "chat_compaction_messages",
+      "value": "%d 条消息"
+    },
+    {
+      "name": "chat_compaction_saved",
+      "value": "已节省 %s"
+    },
+    {
+      "name": "chat_compaction_tokens",
+      "value": "%s 个 token"
+    },
+    {
+      "name": "chat_compaction_summary_title",
+      "value": "压缩后的上下文"
+    },
+    {
+      "name": "chat_send_retry",
+      "value": "重试"
+    },
+    {
+      "name": "chat_outbox_save_failed",
+      "value": "无法在本机保存待发送消息。"
+    },
+    {
+      "name": "chat_conversation_load_failed",
+      "value": "无法加载对话。"
+    },
+    {
+      "name": "chat_alma_conversation_start_failed",
+      "value": "无法开始与 Alma 的对话。"
+    },
+    {
+      "name": "chat_alma_conversation_create_failed",
+      "value": "无法创建对话"
+    },
+    {
+      "name": "chat_side_chat_unreadable",
+      "value": "电脑返回的旁聊信息无法读取。"
+    },
+    {
+      "name": "chat_side_chat_permission_failed",
+      "value": "无法保存命令权限。"
+    },
+    {
+      "name": "chat_side_chat_load_failed",
+      "value": "无法读取完整旁聊记录。"
+    },
+    {
+      "name": "workspace_file_options",
+      "value": "文件选项"
+    },
+    {
+      "name": "workspace_desktop_layout",
+      "value": "以电脑版显示"
+    },
+    {
+      "name": "workspace_mobile_layout",
+      "value": "以手机版显示"
+    },
+    {
+      "name": "workspace_save",
+      "value": "保存"
+    },
+    {
+      "name": "workspace_share",
+      "value": "分享"
+    },
+    {
+      "name": "workspace_copy",
+      "value": "复制"
+    },
+    {
+      "name": "workspace_select",
+      "value": "选择"
+    },
+    {
+      "name": "workspace_select_files",
+      "value": "选择文件"
+    },
+    {
+      "name": "workspace_selected_prefix",
+      "value": "已选择："
+    },
+    {
+      "name": "workspace_saving",
+      "value": "正在保存…"
+    },
+    {
+      "name": "workspace_sharing",
+      "value": "正在分享…"
+    },
+    {
+      "name": "workspace_copying",
+      "value": "正在复制…"
+    },
+    {
+      "name": "workspace_saved",
+      "value": "已保存"
+    },
+    {
+      "name": "workspace_shared",
+      "value": "已分享"
+    },
+    {
+      "name": "workspace_copied",
+      "value": "已复制"
+    },
+    {
+      "name": "workspace_not_connected",
+      "value": "未连接到电脑。"
+    },
+    {
+      "name": "workspace_export_tools_unavailable",
+      "value": "无法访问文件工具。"
+    },
+    {
+      "name": "workspace_export_failed",
+      "value": "无法复制或导出所选文件。"
+    },
+    {
       "name": "screen_mouse_mode",
       "value": "鼠标模式"
     },
@@ -65,6 +1497,14 @@
       "value": "此设备无法使用语音识别。"
     },
     {
+      "name": "screen_dictation_model_missing",
+      "value": "请在设置 → 语音输入中下载%s模型。"
+    },
+    {
+      "name": "screen_dictation_no_system",
+      "value": "此手机没有系统语音识别器。SenseVoice 正在为 Alma 引擎下载。"
+    },
+    {
       "name": "screen_hint_move",
       "value": "移动"
     },
@@ -99,6 +1539,150 @@
     {
       "name": "screen_laptop_zoom_reset",
       "value": "实际大小"
+    },
+    {
+      "name": "laptop_control",
+      "value": "控制…"
+    },
+    {
+      "name": "laptop_quality",
+      "value": "画质"
+    },
+    {
+      "name": "laptop_quality_saver",
+      "value": "省流量"
+    },
+    {
+      "name": "laptop_quality_balanced",
+      "value": "均衡"
+    },
+    {
+      "name": "laptop_quality_smooth",
+      "value": "流畅"
+    },
+    {
+      "name": "laptop_quality_hd",
+      "value": "高清"
+    },
+    {
+      "name": "laptop_quality_native",
+      "value": "原生"
+    },
+    {
+      "name": "laptop_leave",
+      "value": "退出笔记本布局"
+    },
+    {
+      "name": "laptop_close",
+      "value": "关闭"
+    },
+    {
+      "name": "laptop_settings",
+      "value": "设置"
+    },
+    {
+      "name": "laptop_input_source",
+      "value": "输入法"
+    },
+    {
+      "name": "laptop_emoji",
+      "value": "表情与符号"
+    },
+    {
+      "name": "laptop_light_keyboard",
+      "value": "浅色键盘"
+    },
+    {
+      "name": "laptop_dark_keyboard",
+      "value": "深色键盘"
+    },
+    {
+      "name": "laptop_brightness",
+      "value": "亮度"
+    },
+    {
+      "name": "laptop_volume",
+      "value": "音量"
+    },
+    {
+      "name": "laptop_zoom",
+      "value": "缩放"
+    },
+    {
+      "name": "laptop_dictate",
+      "value": "听写"
+    },
+    {
+      "name": "laptop_trackpad",
+      "value": "触控板"
+    },
+    {
+      "name": "laptop_keyboard",
+      "value": "键盘"
+    },
+    {
+      "name": "laptop_trackpad_hint",
+      "value": "轻点以点击，双指滚动，双指捏合以缩放"
+    },
+    {
+      "name": "laptop_space",
+      "value": "空格"
+    },
+    {
+      "name": "laptop_delete",
+      "value": "删除"
+    },
+    {
+      "name": "laptop_forward_delete",
+      "value": "向前删除"
+    },
+    {
+      "name": "laptop_return",
+      "value": "回车"
+    },
+    {
+      "name": "laptop_dictation_listening",
+      "value": "正在听写…"
+    },
+    {
+      "name": "laptop_mission_control",
+      "value": "调度中心"
+    },
+    {
+      "name": "laptop_apps",
+      "value": "应用"
+    },
+    {
+      "name": "laptop_spotlight",
+      "value": "聚焦搜索"
+    },
+    {
+      "name": "laptop_screenshot",
+      "value": "截屏"
+    },
+    {
+      "name": "laptop_previous_track",
+      "value": "上一曲"
+    },
+    {
+      "name": "laptop_play_pause",
+      "value": "播放/暂停"
+    },
+    {
+      "name": "laptop_next_track",
+      "value": "下一曲"
+    },
+    {
+      "name": "laptop_mute",
+      "value": "静音"
+    },
+    {
+      "name": "laptop_volume_down",
+      "value": "音量减小"
+    },
+    {
+      "name": "laptop_volume_up",
+      "value": "音量增加"
     },
     {
       "name": "screen_hint_slide_one_finger",
@@ -153,6 +1737,38 @@
       "value": "1:1"
     },
     {
+      "name": "agent_screen_width_title",
+      "value": "屏幕宽度"
+    },
+    {
+      "name": "agent_screen_text_size",
+      "value": "文字大小"
+    },
+    {
+      "name": "agent_screen_smaller_text",
+      "value": "缩小文字"
+    },
+    {
+      "name": "agent_screen_larger_text",
+      "value": "放大文字"
+    },
+    {
+      "name": "agent_screen_width_wrap",
+      "value": "适应手机宽度"
+    },
+    {
+      "name": "agent_screen_width_original",
+      "value": "原始宽度"
+    },
+    {
+      "name": "agent_screen_width_fit",
+      "value": "缩小以适应"
+    },
+    {
+      "name": "agent_screen_pane_size",
+      "value": "Pane 尺寸"
+    },
+    {
       "name": "screen_scale_fit_hint",
       "value": "完整显示屏幕，不裁切画面。"
     },
@@ -197,6 +1813,22 @@
       "value": "更多按键"
     },
     {
+      "name": "screen_paste",
+      "value": "粘贴"
+    },
+    {
+      "name": "screen_paste_accessibility",
+      "value": "在电脑上粘贴此设备的剪贴板内容"
+    },
+    {
+      "name": "screen_clipboard_notice",
+      "value": "已从电脑复制"
+    },
+    {
+      "name": "screen_remember_password",
+      "value": "在此设备上记住"
+    },
+    {
       "name": "screen_mute_audio",
       "value": "静音电脑声音"
     },
@@ -235,6 +1867,782 @@
     {
       "name": "screen_shortcut_linux",
       "value": "Linux · Omarchy"
+    },
+    {
+      "name": "notify_level",
+      "value": "通知"
+    },
+    {
+      "name": "notify_all",
+      "value": "全部"
+    },
+    {
+      "name": "notify_needs",
+      "value": "仅在需要时"
+    },
+    {
+      "name": "notify_off",
+      "value": "关闭"
+    },
+    {
+      "name": "notify_sound",
+      "value": "声音"
+    },
+    {
+      "name": "notify_frequency",
+      "value": "频率"
+    },
+    {
+      "name": "notify_now",
+      "value": "即时"
+    },
+    {
+      "name": "notify_five",
+      "value": "5分钟"
+    },
+    {
+      "name": "notify_fifteen",
+      "value": "15分钟"
+    },
+    {
+      "name": "notify_hour",
+      "value": "1小时"
+    },
+    {
+      "name": "notify_remote_footer",
+      "value": "配置了 Push Kit 的中继可以发送电脑远程通知。"
+    },
+    {
+      "name": "agent_games",
+      "value": "小游戏"
+    },
+    {
+      "name": "agent_game_close",
+      "value": "关闭游戏"
+    },
+    {
+      "name": "agent_game_close_menu",
+      "value": "关闭菜单"
+    },
+    {
+      "name": "agent_game_bubbles",
+      "value": "捏泡泡"
+    },
+    {
+      "name": "agent_game_firewood",
+      "value": "劈柴"
+    },
+    {
+      "name": "agent_game_cookie",
+      "value": "抠巧克力豆"
+    },
+    {
+      "name": "agent_game_cat",
+      "value": "抓小猫"
+    },
+    {
+      "name": "agent_game_tip_bubbles",
+      "value": "等得焦躁了吗？捏泡泡吧"
+    },
+    {
+      "name": "agent_game_tip_firewood",
+      "value": "等得焦躁了吗？劈劈柴吧"
+    },
+    {
+      "name": "agent_game_tip_cookie",
+      "value": "等得焦躁了吗？抠抠巧克力吧"
+    },
+    {
+      "name": "agent_game_tip_cat",
+      "value": "等得焦躁了吗？抓只小猫吧"
+    },
+    {
+      "name": "agent_game_needs_you",
+      "value": "需要你"
+    },
+    {
+      "name": "agents_activity_needs_input",
+      "value": "需要你的输入"
+    },
+    {
+      "name": "agents_activity_working",
+      "value": "工作中"
+    },
+    {
+      "name": "agents_activity_all_done",
+      "value": "全部完成"
+    },
+    {
+      "name": "agents_activity_waiting_count",
+      "value": "{count} 个等待中"
+    },
+    {
+      "name": "agents_activity_working_count",
+      "value": "{count} 个工作中"
+    },
+    {
+      "name": "agent_game_done",
+      "value": "已完成"
+    },
+    {
+      "name": "agent_game_back_to_chat",
+      "value": "返回聊天"
+    },
+    {
+      "name": "agent_launch_new_chat",
+      "value": "新建聊天"
+    },
+    {
+      "name": "agent_launch_model",
+      "value": "模型"
+    },
+    {
+      "name": "agent_launch_effort",
+      "value": "Effort"
+    },
+    {
+      "name": "agent_launch_account",
+      "value": "账号"
+    },
+    {
+      "name": "agent_launch_permission",
+      "value": "权限"
+    },
+    {
+      "name": "agent_launch_search_models",
+      "value": "搜索模型"
+    },
+    {
+      "name": "agent_launch_custom_model",
+      "value": "自定义模型 ID"
+    },
+    {
+      "name": "agent_launch_use_model",
+      "value": "使用模型"
+    },
+    {
+      "name": "agent_launch_default_effort",
+      "value": "默认 Effort"
+    },
+    {
+      "name": "agent_launch_host_default",
+      "value": "电脑默认"
+    },
+    {
+      "name": "agent_launch_ask",
+      "value": "更改前询问"
+    },
+    {
+      "name": "agent_launch_full_access",
+      "value": "完全访问"
+    },
+    {
+      "name": "agent_launch_default_account",
+      "value": "默认账号"
+    },
+    {
+      "name": "agent_launch_default",
+      "value": "默认"
+    },
+    {
+      "name": "agent_launch_prompt",
+      "value": "输入首条消息…"
+    },
+    {
+      "name": "agent_launch_photo",
+      "value": "照片"
+    },
+    {
+      "name": "agent_launch_file",
+      "value": "文件"
+    },
+    {
+      "name": "agent_launch_starting",
+      "value": "正在启动…"
+    },
+    {
+      "name": "agent_launch_send",
+      "value": "发送"
+    },
+    {
+      "name": "agent_launch_retry_message",
+      "value": "重试首条消息"
+    },
+    {
+      "name": "agent_launch_without_worktree",
+      "value": "不使用 worktree 重试"
+    },
+    {
+      "name": "agent_launch_file_picker_failed",
+      "value": "无法打开文件选择器。"
+    },
+    {
+      "name": "agent_launch_missing_tab",
+      "value": "电脑未返回新标签页。"
+    },
+    {
+      "name": "agent_launch_message_may_be_typed",
+      "value": "首条消息可能已经进入 Agent 输入框。请先打开标签页检查，再决定是否重新发送。"
+    },
+    {
+      "name": "agent_launch_command_may_be_typed",
+      "value": "Agent 命令可能已经输入终端。请先打开标签页检查，再重试。"
+    },
+    {
+      "name": "agent_launch_open_tab",
+      "value": "打开标签页"
+    },
+    {
+      "name": "agent_launch_checking_repository",
+      "value": "正在检查仓库"
+    },
+    {
+      "name": "agent_launch_pulling_latest",
+      "value": "正在从以下位置拉取最新内容："
+    },
+    {
+      "name": "agent_launch_starting_from",
+      "value": "从以下位置开始："
+    },
+    {
+      "name": "agent_launch_creating_folder",
+      "value": "正在创建文件夹"
+    },
+    {
+      "name": "agent_launch_preparing_worktree",
+      "value": "正在准备 worktree"
+    },
+    {
+      "name": "agent_launch_opening_tab",
+      "value": "正在打开标签页"
+    },
+    {
+      "name": "agent_launch_starting_agent",
+      "value": "正在启动"
+    },
+    {
+      "name": "agent_launch_sending_first_message",
+      "value": "正在发送首条消息"
+    },
+    {
+      "name": "terminal_width_wrap",
+      "value": "换行"
+    },
+    {
+      "name": "terminal_width_original",
+      "value": "原始宽度"
+    },
+    {
+      "name": "terminal_width_fit",
+      "value": "适应宽度"
+    },
+    {
+      "name": "agent_terminal_select_text",
+      "value": "选择文本"
+    },
+    {
+      "name": "agent_terminal_copy_all",
+      "value": "复制全部"
+    },
+    {
+      "name": "agent_terminal_select_done",
+      "value": "完成"
+    },
+    {
+      "name": "voice_input_title",
+      "value": "语音输入"
+    },
+    {
+      "name": "voice_input_engine_section",
+      "value": "听写引擎"
+    },
+    {
+      "name": "voice_input_engine_alma",
+      "value": "Alma"
+    },
+    {
+      "name": "voice_input_engine_system",
+      "value": "System"
+    },
+    {
+      "name": "voice_input_engine_paraformer",
+      "value": "Paraformer"
+    },
+    {
+      "name": "voice_input_engine_sensevoice",
+      "value": "SenseVoice"
+    },
+    {
+      "name": "voice_input_engine_firered",
+      "value": "FireRedASR"
+    },
+    {
+      "name": "voice_input_engine_doubao",
+      "value": "Doubao"
+    },
+    {
+      "name": "voice_input_alma_description",
+      "value": "在本机运行。说话时显示识别结果，结束时由 SenseVoice 重新识别。"
+    },
+    {
+      "name": "voice_input_system_description",
+      "value": "使用手机自带的识别器，按手机语言识别，无需设置。"
+    },
+    {
+      "name": "voice_input_paraformer_description",
+      "value": "在本机运行。支持中英文，说话时逐字显示，并在停顿处添加标点。"
+    },
+    {
+      "name": "voice_input_sensevoice_description",
+      "value": "在本机运行。可自由混合中文、英语、日语、韩语和粤语。"
+    },
+    {
+      "name": "voice_input_firered_description",
+      "value": "在本机运行。普通话识别准确度最高；模型较大，速度较慢。"
+    },
+    {
+      "name": "voice_input_doubao_description",
+      "value": "火山引擎的云端识别服务，使用个人密钥。"
+    },
+    {
+      "name": "voice_input_remove_confirm_title",
+      "value": "移除 %s 模型？"
+    },
+    {
+      "name": "voice_input_remove_confirm_message",
+      "value": "释放 %s 空间。重新下载前，语音输入会切换回 System。"
+    },
+    {
+      "name": "voice_input_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "voice_input_remove",
+      "value": "移除"
+    },
+    {
+      "name": "voice_input_connected",
+      "value": "已连接（%s）"
+    },
+    {
+      "name": "voice_input_download",
+      "value": "下载（%s）"
+    },
+    {
+      "name": "voice_input_downloading",
+      "value": "正在下载…"
+    },
+    {
+      "name": "voice_input_status",
+      "value": "状态"
+    },
+    {
+      "name": "voice_input_ready",
+      "value": "已就绪"
+    },
+    {
+      "name": "voice_input_remove_model",
+      "value": "移除模型"
+    },
+    {
+      "name": "voice_input_try_again",
+      "value": "重试"
+    },
+    {
+      "name": "voice_input_local_models_note",
+      "value": "这些模型完全在本机运行；你的语音不会离开本机。"
+    },
+    {
+      "name": "voice_input_doubao_keys",
+      "value": "火山引擎密钥"
+    },
+    {
+      "name": "voice_input_api_key",
+      "value": "API Key"
+    },
+    {
+      "name": "voice_input_app_id",
+      "value": "App ID"
+    },
+    {
+      "name": "voice_input_access_token",
+      "value": "Access Token"
+    },
+    {
+      "name": "voice_input_doubao_keys_note",
+      "value": "新版豆包语音控制台提供一个 API Key；旧版账号使用 App ID 和 Access Token。密钥会加密保存在本机，听写时音频会发送到火山引擎。留空 Resource ID 可尝试已知产品。"
+    },
+    {
+      "name": "voice_input_testing",
+      "value": "正在测试…"
+    },
+    {
+      "name": "voice_input_test_connection",
+      "value": "测试连接"
+    },
+    {
+      "name": "threads_pinned_section",
+      "value": "置顶"
+    },
+    {
+      "name": "threads_trash_load_error_title",
+      "value": "无法加载最近删除"
+    },
+    {
+      "name": "threads_trash_unsupported",
+      "value": "在电脑上更新 Alma 后，删除的对话会保留 30 天。"
+    },
+    {
+      "name": "threads_trash_restore_error_title",
+      "value": "无法恢复对话"
+    },
+    {
+      "name": "threads_trash_delete_error_title",
+      "value": "无法删除对话"
+    },
+    {
+      "name": "threads_trash_swipe_restore",
+      "value": "恢复"
+    },
+    {
+      "name": "threads_trash_swipe_delete_now",
+      "value": "立即删除"
+    },
+    {
+      "name": "threads_swipe_mark_read",
+      "value": "标为已读"
+    },
+    {
+      "name": "threads_swipe_favorite",
+      "value": "收藏"
+    },
+    {
+      "name": "threads_swipe_unfavorite",
+      "value": "取消收藏"
+    },
+    {
+      "name": "threads_swipe_delete",
+      "value": "删除"
+    },
+    {
+      "name": "threads_swipe_unarchive",
+      "value": "取消归档"
+    },
+    {
+      "name": "chat_pip_computer_screen",
+      "value": "电脑屏幕"
+    },
+    {
+      "name": "chat_pip_hide_screen",
+      "value": "隐藏屏幕"
+    },
+    {
+      "name": "chat_pip_browser_page",
+      "value": "浏览器页面"
+    },
+    {
+      "name": "chat_pip_hide_browser",
+      "value": "隐藏浏览器"
+    },
+    {
+      "name": "agent_pending_prompt_submit",
+      "value": "提交"
+    },
+    {
+      "name": "agent_pending_prompt_type_something_option",
+      "value": "输入内容"
+    },
+    {
+      "name": "agent_pending_prompt_type_something_placeholder",
+      "value": "输入内容"
+    },
+    {
+      "name": "agent_pending_prompt_chat_about_this",
+      "value": "聊聊这个"
+    },
+    {
+      "name": "agent_pending_prompt_approve_action",
+      "value": "批准此操作？"
+    },
+    {
+      "name": "agent_pending_prompt_not_sent",
+      "value": "未发送：%s"
+    },
+    {
+      "name": "agent_terminal_prompt_waiting",
+      "value": "等你处理"
+    },
+    {
+      "name": "agent_terminal_prompt_reconnecting",
+      "value": "正在重连…"
+    },
+    {
+      "name": "agent_terminal_prompt_screen",
+      "value": "屏幕"
+    },
+    {
+      "name": "agent_terminal_prompt_show_screen",
+      "value": "显示屏幕"
+    },
+    {
+      "name": "agent_terminal_prompt_allow",
+      "value": "允许"
+    },
+    {
+      "name": "agent_terminal_prompt_always_allow",
+      "value": "总是允许"
+    },
+    {
+      "name": "agent_terminal_prompt_deny",
+      "value": "拒绝"
+    },
+    {
+      "name": "agent_terminal_prompt_always_allow_scope",
+      "value": "总是允许：%s"
+    },
+    {
+      "name": "agent_terminal_prompt_timed_out",
+      "value": "已超时"
+    },
+    {
+      "name": "agent_message_branch",
+      "value": "Branch"
+    },
+    {
+      "name": "agent_message_quote",
+      "value": "Quote"
+    },
+    {
+      "name": "agent_message_rewind",
+      "value": "Rewind"
+    },
+    {
+      "name": "agent_queue_already_taken",
+      "value": "The agent is already queued"
+    },
+    {
+      "name": "agent_queue_blocked",
+      "value": "The agent is waiting for your answer. Answer it first."
+    },
+    {
+      "name": "agent_rewind_checking_code",
+      "value": "Checking the code…"
+    },
+    {
+      "name": "agent_rewind_code_preview",
+      "value": "Code preview"
+    },
+    {
+      "name": "agent_rewind_code_unchanged",
+      "value": "The code hasn't changed since then."
+    },
+    {
+      "name": "agent_rewind_confirm",
+      "value": "Rewind"
+    },
+    {
+      "name": "agent_rewind_done_both",
+      "value": "Code and conversation restored."
+    },
+    {
+      "name": "agent_rewind_done_code",
+      "value": "The code is back as it was. %s files changed."
+    },
+    {
+      "name": "agent_rewind_done_conversation",
+      "value": "The conversation is back as it was."
+    },
+    {
+      "name": "agent_rewind_error_busy",
+      "value": "The agent is working. Stop it, then rewind."
+    },
+    {
+      "name": "agent_rewind_error_generic",
+      "value": "Couldn't rewind."
+    },
+    {
+      "name": "agent_rewind_error_message_missing",
+      "value": "That message isn't in the chat any more."
+    },
+    {
+      "name": "agent_rewind_error_no_checkpoint",
+      "value": "There's no snapshot of the code from then."
+    },
+    {
+      "name": "agent_rewind_error_terminal",
+      "value": "Couldn't reach the agent's terminal."
+    },
+    {
+      "name": "agent_rewind_error_unsupported",
+      "value": "This chat can't be rewound."
+    },
+    {
+      "name": "agent_rewind_error_unsupported_agent",
+      "value": "This agent's chats can't be rewound."
+    },
+    {
+      "name": "agent_rewind_load_error",
+      "value": "Could not load rewind options."
+    },
+    {
+      "name": "agent_rewind_no_modes",
+      "value": "This message can't be rewound to."
+    },
+    {
+      "name": "agent_rewind_reason_empty",
+      "value": "This chat has nothing to rewind to yet."
+    },
+    {
+      "name": "agent_rewind_reason_pane_missing",
+      "value": "This chat's agent isn't running any more."
+    },
+    {
+      "name": "agent_rewind_reason_remote",
+      "value": "Chats on another computer can't be rewound yet."
+    },
+    {
+      "name": "agent_rewind_restore_both",
+      "value": "Restore code and conversation"
+    },
+    {
+      "name": "agent_rewind_restore_code",
+      "value": "Restore code"
+    },
+    {
+      "name": "agent_rewind_restore_conversation",
+      "value": "Restore conversation"
+    },
+    {
+      "name": "agent_rewind_title",
+      "value": "Rewind"
+    },
+    {
+      "name": "herdr_action_another_device",
+      "value": "It's on another device. Open Alma to answer."
+    },
+    {
+      "name": "herdr_action_failed",
+      "value": "Something went wrong."
+    },
+    {
+      "name": "herdr_action_failed_title",
+      "value": "Couldn't answer the agent"
+    },
+    {
+      "name": "herdr_action_open_alma",
+      "value": "Open Alma to answer."
+    },
+    {
+      "name": "herdr_action_question_changed",
+      "value": "The question changed. Open Alma to see it."
+    },
+    {
+      "name": "personal_bot_avatar",
+      "value": "Avatar"
+    },
+    {
+      "name": "personal_bot_choose_photo",
+      "value": "Choose photo"
+    },
+    {
+      "name": "personal_bot_choosing_photo",
+      "value": "Choosing photo…"
+    },
+    {
+      "name": "personal_bot_color",
+      "value": "Color"
+    },
+    {
+      "name": "personal_bot_custom",
+      "value": "Custom"
+    },
+    {
+      "name": "personal_bot_emoji",
+      "value": "Emoji"
+    },
+    {
+      "name": "personal_bot_emoji_placeholder",
+      "value": "Emoji"
+    },
+    {
+      "name": "personal_bot_expression",
+      "value": "Expression"
+    },
+    {
+      "name": "personal_bot_geometric",
+      "value": "Geometric"
+    },
+    {
+      "name": "personal_bot_name",
+      "value": "Name"
+    },
+    {
+      "name": "personal_bot_new",
+      "value": "New bot"
+    },
+    {
+      "name": "personal_bot_photo",
+      "value": "Photo"
+    },
+    {
+      "name": "personal_bot_randomize",
+      "value": "Randomize"
+    },
+    {
+      "name": "personal_bot_role_description",
+      "value": "Role description"
+    },
+    {
+      "name": "personal_bot_shape",
+      "value": "Shape"
+    },
+    {
+      "name": "personal_bot_slug",
+      "value": "Slug"
+    },
+    {
+      "name": "personal_bots_arrange",
+      "value": "Arrange bots"
+    },
+    {
+      "name": "personal_bots_restore_order",
+      "value": "Restore order"
+    },
+    {
+      "name": "personal_room_create_bot",
+      "value": "Create bot"
+    },
+    {
+      "name": "personal_room_role",
+      "value": "Role"
+    },
+    {
+      "name": "personal_room_role_lead",
+      "value": "Lead"
+    },
+    {
+      "name": "personal_room_role_member",
+      "value": "Member"
+    },
+    {
+      "name": "personal_room_role_reviewer",
+      "value": "Reviewer"
+    },
+    {
+      "name": "share_file_too_large",
+      "value": "%s is larger than 20 MB."
+    },
+    {
+      "name": "workspace_diff_more_lines",
+      "value": "%s more lines"
+    },
+    {
+      "name": "workspace_diff_unchanged_line",
+      "value": "unchanged line"
+    },
+    {
+      "name": "workspace_diff_unchanged_lines",
+      "value": "unchanged lines"
     }
   ]
 }

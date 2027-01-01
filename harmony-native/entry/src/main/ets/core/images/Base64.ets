@@ -40,6 +40,23 @@ export class Base64 {
     return bytes;
   }
 
+  /** Encodes bytes as standard base64 for the native Image component's animated-image path. */
+  static encode(bytes: Uint8Array): string {
+    const encoded: string[] = [];
+    for (let index = 0; index < bytes.length; index += 3) {
+      const first = bytes[index];
+      const hasSecond = index + 1 < bytes.length;
+      const hasThird = index + 2 < bytes.length;
+      const second = hasSecond ? bytes[index + 1] : 0;
+      const third = hasThird ? bytes[index + 2] : 0;
+      encoded.push(Base64.ALPHABET.charAt(first >> 2));
+      encoded.push(Base64.ALPHABET.charAt(((first & 3) << 4) | (second >> 4)));
+      encoded.push(hasSecond ? Base64.ALPHABET.charAt(((second & 15) << 2) | (third >> 6)) : '=');
+      encoded.push(hasThird ? Base64.ALPHABET.charAt(third & 63) : '=');
+    }
+    return encoded.join('');
+  }
+
   /** The payload of a `data:<media>;base64,<payload>` URL, or undefined. */
   static fromDataUrl(url: string): Uint8Array | undefined {
     if (!url.startsWith('data:')) {

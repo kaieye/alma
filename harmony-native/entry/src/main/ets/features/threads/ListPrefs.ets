@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { Logger } from '../../platform/Logger';
+import { ProjectOrder } from '../../core/threads/ProjectOrder';
 
 /**
  * This phone's choices for the thread list: which layout it shows, how each
@@ -25,6 +26,8 @@ export class ListPrefs {
   phoneUse: string = 'computer';
   launchPage: string = 'home';
   personalHome: boolean = true;
+  /** This phone's own project order for the paired computer; empty follows it. */
+  phoneProjectOrder: string[] = [];
 
   private store: preferences.Preferences | undefined = undefined;
 
@@ -76,6 +79,22 @@ export class ListPrefs {
     }
   }
 
+  /** The last herdr pane opened on one paired computer, used by cold launch. */
+  lastHerdrPaneFor(id: string): string {
+    try {
+      return String(this.store?.getSync(`launch.lastAgentPage.${id}`, '') ?? '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  async setLastHerdrPane(context: common.Context, id: string, paneID: string): Promise<void> {
+    const key = `launch.lastAgentPage.${id}`;
+    if (this.lastHerdrPaneFor(id) !== paneID) {
+      await this.put(context, key, paneID);
+    }
+  }
+
   async setShown(context: common.Context, id: string, value: string): Promise<void> {
     if (this.shownFor(id) !== value) {
       await this.put(context, `launch.shown.${id}`, value);
@@ -110,6 +129,21 @@ export class ListPrefs {
   async setCollapsed(context: common.Context, ids: string[]): Promise<void> {
     this.collapsed = ids.slice();
     await this.put(context, ListPrefs.COLLAPSED_KEY, ids.join(','));
+  }
+
+  /** `threads.projectOrder.<pairingId>` — the phone's own project order. */
+  phoneProjectOrderFor(pairingId: string): string[] {
+    try {
+      return ProjectOrder.decode(String(this.store?.getSync(ProjectOrder.key(pairingId), '') ?? ''));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** Saves the phone's order, or drops it (`null`) to follow the computer. */
+  async setPhoneProjectOrder(context: common.Context, pairingId: string, ids: string[] | undefined): Promise<void> {
+    this.phoneProjectOrder = ids === undefined ? [] : ids.slice();
+    await this.put(context, ProjectOrder.key(pairingId), ids === undefined ? '' : ProjectOrder.encode(ids));
   }
 
   private async put(context: common.Context, key: string, value: string): Promise<void> {

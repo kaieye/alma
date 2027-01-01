@@ -6,7 +6,10 @@ import {
   LeadChild,
   LeadHandoffResult,
   LeadInfo,
+  LeadLinkRef,
   LeadLinks,
+  LeadIndex,
+  LeadOpen,
   LeadOption,
   LeadQuestion,
   LeadThreadSort,
@@ -17,10 +20,11 @@ import {
   leadSortTitle,
   leadStateLabel
 } from '../../core/lead/LeadModels';
-import { LeadClient } from '../../core/networking/LeadClient';
+import { LeadClient, LeadRequestError } from '../../core/networking/LeadClient';
 import { Palette, Tokens } from '../../design/Tokens';
 import { systemDark } from '../settings/SettingsTheme';
 import { LeadHandoffSheet } from './LeadHandoffSheet';
+import { IconButton } from '../../design/Controls';
 
 @Component
 export struct LeadView {
@@ -28,6 +32,12 @@ export struct LeadView {
   themeMode: string = 'system';
   onBack: (() => void) | undefined = undefined;
   onOpenThread: ((id: string) => void) | undefined = undefined;
+  /** The host shell may route remote herdr panes as well as local threads. */
+  onOpenRef: ((open: LeadOpen) => void) | undefined = undefined;
+  /** When opened from a chat, show that chat's links instead of the directory. */
+  @Prop @Watch('onInitialRefChanged') initialRef: string = '';
+  /** The chat's live poll result; updates the open panel while it is visible. */
+  @Prop @Watch('onInitialLinksChanged') initialLinks: LeadLinks | undefined = undefined;
 
   @State private leads: LeadInfo[] = [];
   @State private detail: LeadLinks | undefined = undefined;
@@ -42,43 +52,89 @@ export struct LeadView {
   @State private answerText: string = '';
   @State private goalDraft: string = '';
   @State private goalFor: string = '';
+  @State private sheetShown: boolean = false;
+  @State private sheetMode: string = '';
+  @State private spawnTitle: string = '';
+  @State private spawnBrief: string = '';
+  @State private followUpFor: string = '';
+  @State private followUpDraft: string = '';
   @State private sort: LeadThreadSort = LeadThreadSort.Running;
   @State private showArchived: boolean = false;
-  @State private handoffShown: boolean = false;
 
   aboutToAppear(): void {
-    this.reload();
+    if (this.initialRef.length > 0) {
+      this.loadInitialRef();
+    } else {
+      this.reload();
+    }
+  }
+
+  onInitialRefChanged(): void {
+    if (this.initialRef.length > 0) {
+      this.detail = undefined;
+      this.loadInitialRef();
+    }
+  }
+
+  onInitialLinksChanged(): void {
+    const links = this.initialLinks;
+    if (links !== undefined && links.ref === this.initialRef && this.initialRef.length > 0) {
+      this.applyDetail(links);
+      this.loading = false;
+    }
   }
 
   build() {
     Column() {
       Row({ space: Tokens.spaceSm }) {
-        Button('‹').width(36).height(36).borderRadius(18).backgroundColor(Color.Transparent)
-          .fontColor(this.fg()).onClick(() => {
-            if (this.detail !== undefined) {
+        IconButton({
+          icon: $r('sys.symbol.chevron_backward'), iconSize: 20, diameter: 36,
+          immersive: true,
+          dark: this.dark(), label: 'Back', onTap: () => {
+            if (this.initialRef.length > 0) {
+              this.onBack?.();
+            } else if (this.detail !== undefined) {
               this.detail = undefined;
               this.notice = '';
               this.resetAnswer();
             } else {
               this.onBack?.();
             }
-          })
+          }
+        })
         Text(this.detail?.lead?.title ?? 'Lead').fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium)
           .fontColor(this.fg()).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (this.detail !== undefined) {
-          Button('Hand off…').height(30).borderRadius(8).fontSize(Tokens.textCaption)
-            .fontColor(this.secondary()).backgroundColor(Color.Transparent)
-            .enabled(!this.busy).onClick(() => { this.openHandoff(); })
-          Button(this.detail?.lead?.active === true ? 'Stop' : 'Start')
-            .height(30).borderRadius(8).fontSize(Tokens.textCaption)
-            .fontColor(this.secondary()).backgroundColor(Color.Transparent)
-            .enabled(!this.busy).onClick(() => { this.toggleLead(); })
-        }
-        Button('Refresh').height(30).borderRadius(8).fontSize(Tokens.textCaption)
-          .fontColor(this.secondary()).backgroundColor(Color.Transparent)
-          .enabled(!this.busy).onClick(() => { this.reload(); })
+        IconButton({
+          icon: $r('sys.symbol.arrow_clockwise'), iconSize: 18, diameter: 36,
+          immersive: true,
+          tint: this.secondary(), dark: this.dark(), label: 'Refresh', interactive: !this.busy,
+          onTap: () => { this.reload(); }
+        })
       }
       .width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+
+      if (this.detail !== undefined) {
+        Scroll() {
+          Row({ space: 8 }) {
+            Button('New thread')
+              .height(32).borderRadius(16).fontSize(Tokens.textCaption)
+              .padding({ left: 12, right: 12 }).fontColor(this.fg())
+              .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+              .enabled(!this.busy && this.detail?.lead !== undefined).onClick(() => { this.openSpawn(); })
+            Button('Hand off…').height(32).borderRadius(16).fontSize(Tokens.textCaption)
+              .padding({ left: 12, right: 12 }).fontColor(this.secondary())
+              .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+              .enabled(!this.busy).onClick(() => { this.openHandoff(); })
+            Button(this.detail?.lead?.active === true ? 'Stop Lead' : 'Start Lead')
+              .height(32).borderRadius(16).fontSize(Tokens.textCaption)
+              .padding({ left: 12, right: 12 }).fontColor(this.fg())
+              .backgroundColor(Color.Transparent).enabled(!this.busy)
+              .onClick(() => { this.toggleLead(); })
+          }
+          .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd })
+        }
+        .width('100%').height(38).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+      }
 
       if (this.error.length > 0) {
         Text(this.error).fontSize(Tokens.textCaption).fontColor(Palette.destructive)
@@ -95,7 +151,7 @@ export struct LeadView {
       }
     }
     .width('100%').height('100%').backgroundColor(this.dark() ? Palette.backgroundDark : Palette.background)
-    .bindSheet($$this.handoffShown, this.handoffSheet(), {
+    .bindSheet($$this.sheetShown, this.actionSheet(), {
       detents: [SheetSize.LARGE],
       showClose: false,
       backgroundColor: this.dark() ? Palette.backgroundDark : Palette.background
@@ -103,17 +159,55 @@ export struct LeadView {
   }
 
   @Builder
-  private handoffSheet() {
-    LeadHandoffSheet({
-      client: this.client,
-      fromRef: this.detail?.lead?.ref ?? this.detail?.ref ?? '',
-      themeMode: this.themeMode,
-      onCancel: () => { this.handoffShown = false; },
-      onDone: (result: LeadHandoffResult) => {
-        this.handoffShown = false;
-        this.afterHandoff(result);
-      }
-    })
+  private actionSheet() {
+    if (this.sheetMode === 'handoff') {
+      LeadHandoffSheet({
+        client: this.client,
+        fromRef: this.detail?.lead?.ref ?? this.detail?.ref ?? '',
+        themeMode: this.themeMode,
+        onCancel: () => { this.sheetShown = false; },
+        onDone: (result: LeadHandoffResult) => {
+          this.sheetShown = false;
+          this.afterHandoff(result);
+        }
+      })
+    } else {
+      this.spawnSheet()
+    }
+  }
+
+  @Builder
+  private spawnSheet() {
+    Column({ space: 12 }) {
+      Row() {
+        Text('New Lead thread').fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.fg())
+        Blank()
+        IconButton({
+          icon: $r('sys.symbol.xmark'), iconSize: 16, diameter: 32,
+          tint: this.secondary(), dark: this.dark(), label: 'Close',
+          onTap: () => { this.sheetShown = false; }
+        })
+      }.width('100%')
+      TextInput({ placeholder: 'Thread title', text: this.spawnTitle })
+        .width('100%').fontSize(Tokens.textBody).fontColor(this.fg())
+        .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+        .onChange((value: string) => { this.spawnTitle = value; })
+      TextArea({ placeholder: 'What should this thread do?', text: this.spawnBrief })
+        .width('100%').height(112).fontSize(Tokens.textBody).fontColor(this.fg())
+        .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+        .onChange((value: string) => { this.spawnBrief = value; })
+      Row({ space: 8 }) {
+        Blank()
+        Button('Cancel').height(36).borderRadius(18).fontSize(Tokens.textCaption)
+          .fontColor(this.secondary()).backgroundColor(Color.Transparent)
+          .onClick(() => { this.sheetShown = false; })
+        Button(this.busy ? 'Starting…' : 'Start thread').height(36).borderRadius(18).fontSize(Tokens.textCaption)
+          .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
+          .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
+          .enabled(!this.busy && this.spawnTitle.trim().length > 0 && this.spawnBrief.trim().length > 0)
+          .onClick(() => { this.spawnChild(); })
+      }.width('100%')
+    }.width('100%').padding({ left: Tokens.spaceLg, right: Tokens.spaceLg, top: Tokens.spaceMd, bottom: Tokens.spaceLg })
   }
 
   @Builder
@@ -166,6 +260,17 @@ export struct LeadView {
         Column({ space: 6 }) {
           Text(this.detail?.lead?.active === true ? 'Lead mode · Active' : 'Lead mode · Stopped')
             .fontSize(Tokens.textCaption).fontColor(this.secondary())
+          LeadStrip({
+            links: this.detail,
+            themeMode: this.themeMode,
+            onOpen: () => { this.refreshDetail(); }
+          })
+          LeadBanners({
+            links: this.detail,
+            themeMode: this.themeMode,
+            onOpenThread: (id: string) => { this.onOpenThread?.(id); },
+            onOpenRef: (open: LeadOpen) => { this.openTarget(open); }
+          })
           if (this.detail?.lead !== undefined) {
             TextArea({ placeholder: 'What should the threads get done?', text: this.goalDraft })
               .width('100%').height(64).fontSize(Tokens.textBody)
@@ -248,19 +353,53 @@ export struct LeadView {
         this.askCard(child, child.ask)
       }
       Row({ space: Tokens.spaceSm }) {
-        if (child.open.threadId.length > 0 && child.open.computerId.length === 0 && this.onOpenThread !== undefined) {
+        if ((this.onOpenThread !== undefined || this.onOpenRef !== undefined) &&
+          (child.open.threadId.length > 0 || child.open.pane.length > 0)) {
           Button('Open the thread').height(30).borderRadius(8).fontSize(Tokens.textCaption)
             .fontColor(this.secondary()).backgroundColor(Color.Transparent)
-            .onClick(() => { this.onOpenThread?.(child.open.threadId); })
+            .onClick(() => { this.openTarget(child.open); })
         } else if (child.open.threadId.length > 0 && child.open.computerId.length > 0) {
           Text(`Thread on ${child.open.computer || child.open.computerId}`)
             .fontSize(Tokens.textCaption).fontColor(this.secondary())
         }
         Blank()
+        if (!child.archived) {
+          Button(this.followUpFor === child.ref ? 'Cancel follow-up' : 'Follow up')
+            .height(30).borderRadius(8).fontSize(Tokens.textCaption)
+            .fontColor(this.secondary()).backgroundColor(Color.Transparent)
+            .enabled(!this.busy)
+            .onClick(() => {
+              if (this.followUpFor === child.ref) {
+                this.followUpFor = '';
+                this.followUpDraft = '';
+              } else {
+                this.followUpFor = child.ref;
+                this.followUpDraft = '';
+              }
+            })
+        }
         Button(child.archived ? 'Unarchive' : 'Archive').height(30).borderRadius(8).fontSize(Tokens.textCaption)
           .fontColor(this.secondary()).backgroundColor(Color.Transparent)
           .enabled(!this.busy).onClick(() => { this.toggleArchive(child); })
       }.width('100%')
+      if (this.followUpFor === child.ref && !child.archived) {
+        Column({ space: 8 }) {
+          TextArea({ placeholder: 'Send a follow-up to this thread', text: this.followUpDraft })
+            .width('100%').height(74).fontSize(Tokens.textBody).fontColor(this.fg())
+            .backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+            .enabled(!this.busy)
+            .onChange((value: string) => { this.followUpDraft = value; })
+          Row({ space: 8 }) {
+            Blank()
+            Button('Send follow-up').height(32).borderRadius(16).fontSize(Tokens.textCaption)
+              .fontColor(this.dark() ? Palette.primaryForegroundDark : Palette.primaryForeground)
+              .backgroundColor(this.dark() ? Palette.primaryDark : Palette.primary)
+              .enabled(!this.busy && this.followUpDraft.trim().length > 0)
+              .onClick(() => { this.sendFollowUp(child); })
+          }.width('100%')
+        }.width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceSm, top: 4, bottom: 4 })
+          .borderRadius(10).backgroundColor(this.dark() ? '#26262c' : '#f3f3f5')
+      }
     }.alignItems(HorizontalAlign.Start).width('100%')
       .padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: 10, bottom: 10 })
       .opacity(child.archived ? 0.6 : 1)
@@ -329,8 +468,54 @@ export struct LeadView {
       this.loading = false;
     }).catch((error: Error) => {
       this.loading = false;
-      this.error = error.message;
+      if (this.isMissingLinks(error)) {
+        this.detail = undefined;
+        this.error = '';
+      } else {
+        this.error = error.message;
+      }
     });
+  }
+
+  private loadInitialRef(force: boolean = false): void {
+    const ref = this.initialRef;
+    const links = this.initialLinks;
+    this.error = '';
+    this.notice = '';
+    this.resetAnswer();
+    if (!force && links !== undefined && links.ref === ref) {
+      this.applyDetail(links);
+      this.loading = false;
+      return;
+    }
+    const client = this.client;
+    if (client === undefined || ref.length === 0) {
+      this.loading = false;
+      this.error = 'Lead is not connected to a computer.';
+      return;
+    }
+    this.loading = true;
+    client.links(ref).then((fresh: LeadLinks) => {
+      if (this.initialRef !== ref) {
+        return;
+      }
+      this.applyDetail(fresh);
+      this.loading = false;
+    }).catch((error: Error) => {
+      if (this.initialRef === ref) {
+        this.loading = false;
+        if (this.isMissingLinks(error)) {
+          this.detail = undefined;
+          this.error = '';
+        } else {
+          this.error = error.message;
+        }
+      }
+    });
+  }
+
+  private isMissingLinks(error: Error): boolean {
+    return error instanceof LeadRequestError && error.status === 404;
   }
 
   private applyDetail(links: LeadLinks): void {
@@ -343,13 +528,18 @@ export struct LeadView {
   }
 
   private reload(): void {
+    if (this.initialRef.length > 0) {
+      this.loadInitialRef(true);
+      return;
+    }
     if (this.client === undefined) {
       this.loading = false;
       this.error = 'Lead is not connected to a computer.';
       return;
     }
     this.error = '';
-    this.client.all().then((leads: LeadInfo[]) => {
+    this.client.all().then((index: LeadIndex) => {
+      const leads = index.leads;
       this.leads = leads;
       this.loading = false;
       if (this.detail !== undefined) {
@@ -375,7 +565,12 @@ export struct LeadView {
     this.client?.links(leadRef).then((links: LeadLinks) => {
       this.applyDetail(links);
     }).catch((error: Error) => {
-      this.error = error.message;
+      if (this.isMissingLinks(error)) {
+        this.detail = undefined;
+        this.error = '';
+      } else {
+        this.error = error.message;
+      }
     });
     this.loading = false;
   }
@@ -419,17 +614,89 @@ export struct LeadView {
     if (fromRef.length === 0) {
       return;
     }
-    this.handoffShown = true;
+    this.sheetMode = 'handoff';
+    this.sheetShown = true;
+  }
+
+  private openSpawn(): void {
+    const lead = this.detail?.lead;
+    if (lead === undefined) {
+      return;
+    }
+    this.sheetMode = 'spawn';
+    this.spawnTitle = '';
+    this.spawnBrief = '';
+    this.sheetShown = true;
+  }
+
+  private spawnChild(): void {
+    const client = this.client;
+    const leadRef = this.detail?.lead?.ref ?? '';
+    const title = this.spawnTitle.trim();
+    const brief = this.spawnBrief.trim();
+    if (client === undefined || leadRef.length === 0 || !title || !brief || this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.error = '';
+    client.spawn(leadRef, title, brief).then((child: LeadChild) => {
+      this.busy = false;
+      this.sheetShown = false;
+      this.followUpFor = '';
+      this.notice = `Started “${child.title || title}”.`;
+      this.refreshDetail();
+      this.openTarget(child.open);
+    }).catch((error: Error) => {
+      this.busy = false;
+      this.error = error.message;
+    });
+  }
+
+  private sendFollowUp(child: LeadChild): void {
+    const client = this.client;
+    const leadRef = this.detail?.lead?.ref ?? this.detail?.ref ?? '';
+    const text = this.followUpDraft.trim();
+    if (client === undefined || leadRef.length === 0 || !text || this.busy) {
+      return;
+    }
+    this.busy = true;
+    this.error = '';
+    client.send(child.ref, text, leadRef).then((steered: boolean) => {
+      this.busy = false;
+      this.followUpFor = '';
+      this.followUpDraft = '';
+      this.notice = steered ? 'Follow-up sent to the active turn.' : 'Follow-up sent.';
+      this.refreshDetail();
+    }).catch((error: Error) => {
+      this.busy = false;
+      this.error = error.message;
+    });
+  }
+
+  private openTarget(open: LeadOpen): boolean {
+    if (this.onOpenRef !== undefined && (open.threadId.length > 0 || open.pane.length > 0)) {
+      this.onOpenRef(open);
+      return true;
+    }
+    if (open.threadId.length > 0 && open.computerId.length === 0 && this.onOpenThread !== undefined) {
+      this.onOpenThread(open.threadId);
+      return true;
+    }
+    if (open.computerId.length > 0 || open.pane.length > 0) {
+      this.notice = `This conversation is on ${open.computer || open.computerId || 'a paired computer'}.`;
+    }
+    return false;
   }
 
   private toggleLead(): void {
     const client = this.client;
     const lead = this.detail?.lead;
-    if (client === undefined || lead === undefined) {
+    const ref = lead?.ref ?? this.detail?.ref ?? this.initialRef;
+    if (client === undefined || ref.length === 0) {
       return;
     }
     this.busy = true;
-    const action = lead.active ? client.stop(lead.ref) : client.start(lead.ref);
+    const action = lead?.active === true ? client.stop(ref) : client.start(ref);
     action.then(() => {
       this.busy = false;
       this.reload();
@@ -443,8 +710,7 @@ export struct LeadView {
     const open = result.target.open;
     const title = result.target.title.length > 0 ? result.target.title : result.target.ref;
     this.notice = `Continued in ${title} · ${result.target.agent || 'agent'}`;
-    if (open.threadId.length > 0 && open.computerId.length === 0 && this.onOpenThread !== undefined) {
-      this.onOpenThread(open.threadId);
+    if (this.openTarget(open)) {
       return;
     }
     this.refreshDetail();
@@ -527,5 +793,115 @@ export struct LeadView {
       return false;
     }
     return systemDark(context);
+  }
+}
+
+/** The compact composer-row summary used by a chat whose conversation leads threads. */
+@Component
+export struct LeadStrip {
+  @Prop links: LeadLinks | undefined = undefined;
+  themeMode: string = 'system';
+  onOpen: (() => void) | undefined = undefined;
+
+  build() {
+    if (this.links !== undefined) {
+      Row({ space: 8 }) {
+        Text(this.links.shown().length === 0 ? 'Lead mode' : `${this.links.shown().length} threads`)
+          .fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium).fontColor(this.fg())
+        if (this.links.needsYou() > 0) {
+          Text(`· ${this.links.needsYou()} needs you`).fontSize(Tokens.textCaption)
+            .fontColor(this.dark() ? Palette.primaryDark : Palette.primary)
+        }
+        if (this.links.working() > 0) {
+          Text(`· ${this.links.working()} working`).fontSize(Tokens.textCaption).fontColor(this.secondary())
+        }
+        Blank()
+        Text('›').fontSize(Tokens.textBody).fontColor(this.secondary())
+      }
+      .width('100%').height(38).padding({ left: 14, right: 12 })
+      .borderRadius(19).backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
+      .onClick(() => { this.onOpen?.(); })
+    }
+  }
+
+  private fg(): string { return this.dark() ? Palette.foregroundDark : Palette.foreground; }
+  private secondary(): string { return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground; }
+  private dark(): boolean {
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    return this.themeMode === 'dark' || (this.themeMode !== 'light' && systemDark(context));
+  }
+}
+
+/** `Led by`, `Continued from`, and `Continued in` links shown above a chat. */
+@Component
+export struct LeadBanners {
+  @Prop links: LeadLinks | undefined = undefined;
+  themeMode: string = 'system';
+  onOpenThread: ((id: string) => void) | undefined = undefined;
+  onOpenRef: ((open: LeadOpen) => void) | undefined = undefined;
+
+  build() {
+    Column() {
+      if (this.links !== undefined && this.hasBanners()) {
+        Column({ space: 6 }) {
+          if (this.links.ledBy !== undefined) {
+            this.banner(`Led by ${this.linkTitle(this.links.ledBy)}`, this.links.ledBy.open)
+          }
+          if (this.links.handoffFrom !== undefined) {
+            this.banner(`Continued from ${this.linkTitle(this.links.handoffFrom)}`, this.links.handoffFrom.open)
+          }
+          if (this.links.latestHandoff() !== undefined) {
+            this.banner(this.latestHandoffText(), this.latestHandoffOpen())
+          }
+        }
+        .width('100%').padding({ left: Tokens.spaceMd, right: Tokens.spaceMd, top: Tokens.spaceXs, bottom: Tokens.spaceXs })
+      }
+    }
+    .width('100%')
+  }
+
+  @Builder
+  private banner(title: string, open: LeadOpen) {
+    Button() {
+      Row({ space: 7 }) {
+        Text('↶').fontSize(Tokens.textCaption).fontColor(this.secondary())
+        Text(title).fontSize(Tokens.textCaption).fontColor(this.secondary())
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        Text('›').fontSize(Tokens.textCaption).fontColor(this.secondary())
+      }.width('100%')
+    }
+    .width('100%').height(30).borderRadius(15).padding({ left: 12, right: 12 })
+    .backgroundColor(this.dark() ? '#26262c' : '#f3f3f5')
+    .onClick(() => {
+      if (this.onOpenRef !== undefined) {
+        this.onOpenRef(open);
+      } else if (open.threadId.length > 0 && open.computerId.length === 0) {
+        this.onOpenThread?.(open.threadId);
+      }
+    })
+  }
+
+  private hasBanners(): boolean {
+    return this.links !== undefined && (this.links.ledBy !== undefined || this.links.handoffFrom !== undefined ||
+      this.links.handoffTo.length > 0);
+  }
+
+  private linkTitle(link: LeadInfo | LeadLinkRef): string {
+    return link.title.trim() || link.ref;
+  }
+
+  private latestHandoffText(): string {
+    const latest = this.links?.latestHandoff();
+    return latest === undefined ? '' : `Continued in ${this.linkTitle(latest)}`;
+  }
+
+  private latestHandoffOpen(): LeadOpen {
+    return this.links?.latestHandoff()?.open ?? new LeadOpen();
+  }
+
+  private secondary(): string { return this.dark() ? Palette.mutedForegroundDark : Palette.mutedForeground; }
+  private dark(): boolean {
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    return this.themeMode === 'dark' || (this.themeMode !== 'light' && systemDark(context));
   }
 }

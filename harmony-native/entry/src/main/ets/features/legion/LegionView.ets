@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { preferences } from '@kit.ArkData';
 import {
   LegionAsk,
   LegionDeployResult,
@@ -25,16 +26,195 @@ import {
 } from '../../core/legion/LegionModels';
 import { LegionClient } from '../../core/networking/LegionClient';
 import { LeadOpen } from '../../core/lead/LeadModels';
+import { RemotePushRoute } from '../../platform/DeepLink';
 import { Palette, Tokens } from '../../design/Tokens';
 import { systemDark } from '../settings/SettingsTheme';
+import { IconButton } from '../../design/Controls';
+
+interface LegionHexPoint {
+  x: number;
+  y: number;
+}
+
+/** The same coordinate based project board shown in the iOS and Android apps. */
+@Component
+export struct LegionBoardMap {
+  @Prop @Watch('inputChanged') regions: LegionRegion[] = [];
+  @Prop @Watch('inputChanged') members: LegionMember[] = [];
+  @Prop @Watch('inputChanged') dark: boolean = false;
+
+  private settings: RenderingContextSettings = new RenderingContextSettings(true);
+  private context: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);
+  @State private ready: boolean = false;
+
+  build() {
+    Canvas(this.context)
+      .width('100%')
+      .height(172)
+      .backgroundColor(Color.Transparent)
+      .accessibilityText(this.accessibilityLabel())
+      .onAreaChange((_before: Area, _after: Area) => { this.paint(); })
+      .onReady(() => {
+        this.ready = true;
+        this.paint();
+      })
+  }
+
+  private inputChanged(): void {
+    this.paint();
+  }
+
+  private accessibilityLabel(): string {
+    return this.regions.map((region: LegionRegion) =>
+      `${region.dir.length > 0 ? region.dir : '/'} ${region.state} ${Math.round(region.progress * 100)}%`
+    ).join(', ');
+  }
+
+  private channel(): string {
+    return this.dark ? '237,237,241' : '28,28,33';
+  }
+
+  private ownerAlpha(owner: string): number {
+    const index = this.members.findIndex((member: LegionMember) => member.callsign === owner);
+    if (index < 0) {
+      return 0.3;
+    }
+    const tints: number[] = [0.62, 0.36, 0.5, 0.24, 0.44, 0.3];
+    return tints[index % tints.length];
+  }
+
+  private paint(): void {
+    if (!this.ready) {
+      return;
+    }
+    const width = this.context.width;
+    const height = this.context.height;
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+    this.context.clearRect(0, 0, width, height);
+    const points: LegionHexPoint[] = [];
+    for (const region of this.regions) {
+      for (const cell of region.cells) {
+        points.push({ x: Math.sqrt(3) * (cell.q + cell.r / 2), y: 1.5 * cell.r });
+      }
+    }
+    if (points.length === 0) {
+      return;
+    }
+    let minX = points[0].x - Math.sqrt(3) / 2;
+    let maxX = points[0].x + Math.sqrt(3) / 2;
+    let minY = points[0].y - 1;
+    let maxY = points[0].y + 1;
+    for (const point of points) {
+      minX = Math.min(minX, point.x - Math.sqrt(3) / 2);
+      maxX = Math.max(maxX, point.x + Math.sqrt(3) / 2);
+      minY = Math.min(minY, point.y - 1);
+      maxY = Math.max(maxY, point.y + 1);
+    }
+    const unit = Math.min(width / Math.max(maxX - minX, 1), height / Math.max(maxY - minY, 1), 26);
+    const ox = (width - (maxX - minX) * unit) / 2 - minX * unit;
+    const oy = (height - (maxY - minY) * unit) / 2 - minY * unit;
+    const radius = unit * 0.9;
+    const channel = this.channel();
+    const hairline = this.dark ? Palette.borderDark : Palette.border;
+    const primary = this.dark ? Palette.primaryDark : Palette.primary;
+    for (const region of this.regions) {
+      const alpha = this.ownerAlpha(region.owner);
+      const owner = `rgba(${channel}, ${alpha})`;
+      const filled = region.state === 'taken' ? region.cells.length :
+        Math.round(region.progress * region.cells.length);
+      for (let index = 0; index < region.cells.length; index += 1) {
+        const cell = region.cells[index];
+        const x = ox + Math.sqrt(3) * (cell.q + cell.r / 2) * unit;
+        const y = oy + 1.5 * cell.r * unit;
+        this.traceHex(x, y, radius);
+        if (!region.scouted) {
+          this.context.fillStyle = `rgba(${channel}, 0.045)`;
+          this.context.fill();
+          this.context.strokeStyle = `rgba(${channel}, 0.28)`;
+          this.context.lineWidth = 0.7;
+          this.context.setLineDash([]);
+          this.context.stroke();
+          this.drawHatch(x, y, radius, channel);
+        } else if (region.state === 'taken') {
+          this.context.fillStyle = owner;
+          this.context.fill();
+          this.context.strokeStyle = hairline;
+          this.context.lineWidth = 0.5;
+          this.context.setLineDash([]);
+          this.context.stroke();
+        } else if (region.state === 'active') {
+          this.context.fillStyle = `rgba(${channel}, ${index < filled ? alpha * 0.55 : 0.08})`;
+          this.context.fill();
+          this.context.strokeStyle = `rgba(${channel}, 0.65)`;
+          this.context.lineWidth = 1;
+          this.context.setLineDash([2.5, 2]);
+          this.context.stroke();
+        } else if (region.state === 'conflict') {
+          if (index < filled) {
+            this.context.fillStyle = `rgba(${channel}, ${alpha * 0.55})`;
+            this.context.fill();
+          }
+          this.context.strokeStyle = primary;
+          this.context.lineWidth = 1.3;
+          this.context.setLineDash([]);
+          this.context.stroke();
+        } else {
+          this.context.fillStyle = `rgba(${channel}, 0.04)`;
+          this.context.fill();
+          this.context.strokeStyle = hairline;
+          this.context.lineWidth = 0.6;
+          this.context.setLineDash([]);
+          this.context.stroke();
+        }
+      }
+    }
+  }
+
+  private traceHex(x: number, y: number, radius: number): void {
+    this.context.beginPath();
+    for (let index = 0; index < 6; index += 1) {
+      const angle = (index * 60 - 30) * Math.PI / 180;
+      const px = x + radius * Math.cos(angle);
+      const py = y + radius * Math.sin(angle);
+      if (index === 0) {
+        this.context.moveTo(px, py);
+      } else {
+        this.context.lineTo(px, py);
+      }
+    }
+    this.context.closePath();
+  }
+
+  private drawHatch(x: number, y: number, radius: number, channel: string): void {
+    this.context.save();
+    this.traceHex(x, y, radius);
+    this.context.clip();
+    this.context.beginPath();
+    for (let offset = -radius * 2; offset < radius * 2; offset += 4) {
+      this.context.moveTo(x - radius + offset, y + radius);
+      this.context.lineTo(x - radius + offset + radius * 2, y - radius);
+    }
+    this.context.strokeStyle = `rgba(${channel}, 0.18)`;
+    this.context.lineWidth = 0.5;
+    this.context.setLineDash([]);
+    this.context.stroke();
+    this.context.restore();
+  }
+}
 
 @Component
 export struct LegionView {
   client: LegionClient | undefined = undefined;
   themeMode: string = 'system';
   onBack: (() => void) | undefined = undefined;
-  /** Opens a conversation (Alma thread, or a herdr pane via the shell). */
-  onOpenThread: ((id: string) => void) | undefined = undefined;
+  /** Opens a Lead ref: an Alma chat here, or a paired computer's herdr pane.
+   *  The shell owns that routing (including the switch to another pairing). */
+  onOpenRef: ((open: LeadOpen) => void) | undefined = undefined;
+  /** A Legion operation named by a remote push, held until active operations load. */
+  @Prop @Watch('openRequestChanged') openRequest: RemotePushRoute | undefined = undefined;
+  onOpenRequestConsumed: ((token: string) => void) | undefined = undefined;
 
   @State private squads: LegionSquad[] = [];
   @State private ops: LegionOpView[] = [];
@@ -51,14 +231,22 @@ export struct LegionView {
   @State private deployTask: string = '';
   @State private deployError: string = '';
   @State private deploying: boolean = false;
+  private draftStore: preferences.Preferences | undefined = undefined;
+  private consumedRequestToken: string = '';
+  private loadingRequestToken: string = '';
 
-  aboutToAppear(): void { this.reload(); }
+  aboutToAppear(): void {
+    this.openDraftStore();
+    this.reload();
+  }
 
   build() {
     Column() {
       Row({ space: Tokens.spaceSm }) {
-        Button('‹').width(36).height(36).borderRadius(18).backgroundColor(Color.Transparent)
-          .fontColor(this.fg()).onClick(() => {
+        IconButton({
+          icon: $r('sys.symbol.chevron_backward'), iconSize: 20, diameter: 36,
+          immersive: true,
+          dark: this.dark(), label: 'Back', onTap: () => {
             if (this.selectedOp !== undefined || this.selectedId.length > 0) {
               if (this.selectedOp !== undefined) {
                 this.selectedOp = undefined;
@@ -74,12 +262,15 @@ export struct LegionView {
             } else {
               this.onBack?.();
             }
-          })
+          }
+        })
         Text(this.headerTitle()).fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium)
           .fontColor(this.fg()).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Button('Refresh').height(30).borderRadius(8).fontSize(Tokens.textCaption)
-          .fontColor(this.secondary()).backgroundColor(Color.Transparent).enabled(!this.busy)
-          .onClick(() => { this.reload(); })
+        IconButton({
+          icon: $r('sys.symbol.arrow_clockwise'), iconSize: 18, diameter: 36,
+          immersive: true, tint: this.secondary(), dark: this.dark(), label: 'Refresh', interactive: !this.busy,
+          onTap: () => { this.reload(); }
+        })
       }.width('100%').padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
 
       if (this.error.length > 0) {
@@ -197,10 +388,13 @@ export struct LegionView {
       Text(this.squadById(this.deployingId)?.name ?? '').fontSize(Tokens.textBody).fontWeight(FontWeight.Medium)
         .fontColor(this.fg()).width('100%')
       TextArea({ placeholder: 'What should the squad do?', text: this.deployTask })
-        .width('100%').height(110).fontSize(Tokens.textBody)
+        .width('100%').maxLines(14).fontSize(Tokens.textBody)
         .fontColor(this.fg()).backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
         .enabled(!this.deploying)
-        .onChange((value: string) => { this.deployTask = value; })
+        .onChange((value: string) => {
+          this.deployTask = value;
+          this.saveDraft(this.deployingId, value);
+        })
       if (this.deployError.length > 0) {
         Text(this.deployError).fontSize(Tokens.textCaption).fontColor(Palette.destructive).width('100%')
       }
@@ -331,6 +525,7 @@ export struct LegionView {
         ListItem() {
           Column({ space: 4 }) {
             Text('Board').fontSize(Tokens.textCaption).fontWeight(FontWeight.Medium).fontColor(this.secondary())
+            LegionBoardMap({ regions: view.op.regions, members: view.op.members, dark: this.dark() })
             ForEach(view.op.regions, (region: LegionRegion) => {
               Row({ space: 8 }) {
                 Text(region.dir.length > 0 ? region.dir : '/').fontSize(Tokens.textCaption).fontColor(this.fg()).layoutWeight(1)
@@ -419,6 +614,10 @@ export struct LegionView {
       }
     }.width('100%').alignItems(HorizontalAlign.Start).padding(Tokens.spaceSm)
       .borderRadius(10).backgroundColor(this.dark() ? '#26262c' : '#f3f3f5')
+      .border({
+        width: this.selectedAskOp === ask.id ? 1.5 : 0.8,
+        color: this.selectedAskOp === ask.id ? Palette.primary : (this.dark() ? Palette.borderDark : Palette.border)
+      })
   }
 
   private opStatus(view: LegionOpView): string {
@@ -492,7 +691,7 @@ export struct LegionView {
 
   private startDeploy(squadId: string): void {
     this.deployingId = squadId;
-    this.deployTask = '';
+    this.deployTask = this.readDraft(squadId);
     this.deployError = '';
     this.notice = '';
   }
@@ -517,6 +716,7 @@ export struct LegionView {
     this.deployError = '';
     client.deploy(squadId, task).then((result: LegionDeployResult) => {
       this.deploying = false;
+      this.clearDraft(squadId);
       this.closeDeploy();
       if (result.opId.length > 0) {
         this.selectedOp = undefined;
@@ -550,10 +750,99 @@ export struct LegionView {
           this.selectedOp = fresh;
         }
       }
+      this.openRequestedOperation();
     }).catch((error: Error) => {
       this.loading = false;
       this.error = error.message;
+      this.openRequestedOperation();
     });
+  }
+
+  private openRequestChanged(): void {
+    this.openRequestedOperation();
+  }
+
+  /** Opens only the current active operation named by the fresh notification.
+   *  The notification cannot answer or dismiss its ask; those remain explicit
+   *  actions on the operation detail page. */
+  private openRequestedOperation(): void {
+    const request = this.openRequest;
+    if (request === undefined || request.kind !== 'legion' || request.legionOp.trim().length === 0 ||
+      request.legionAsk.trim().length === 0 ||
+      request.token === this.consumedRequestToken || request.token === this.loadingRequestToken || this.loading) return;
+    if (Date.now() - request.receivedAt >= 60000) {
+      this.consumeOpenRequest(request);
+      return;
+    }
+    const client = this.client;
+    if (client === undefined) {
+      this.consumeOpenRequest(request);
+      return;
+    }
+    this.loadingRequestToken = request.token;
+    client.opById(request.legionOp).then((view: LegionOpView | undefined) => {
+      if (this.openRequest?.token !== request.token) return;
+      if (Date.now() - request.receivedAt >= 60000 || view === undefined || !view.op.active()) {
+        this.selectedOp = undefined;
+        this.selectedId = '';
+        this.selectedAskOp = '';
+        this.consumeOpenRequest(request);
+        return;
+      }
+      this.selectedOp = view;
+      this.selectedId = '';
+      this.selectedAskOp = request.legionAsk;
+      this.activeAsk = '';
+      this.askText = '';
+      this.consumeOpenRequest(request);
+    }).catch((error: Error) => {
+      if (this.openRequest?.token !== request.token) return;
+      this.error = error.message;
+      this.consumeOpenRequest(request);
+    }).finally(() => {
+      if (this.loadingRequestToken === request.token) this.loadingRequestToken = '';
+    });
+  }
+
+  private consumeOpenRequest(request: RemotePushRoute): void {
+    this.consumedRequestToken = request.token;
+    this.onOpenRequestConsumed?.(request.token);
+  }
+
+  private openDraftStore(): void {
+    const context = this.getUIContext().getHostContext() as common.Context | undefined;
+    if (context === undefined) {
+      return;
+    }
+    try {
+      this.draftStore = preferences.getPreferencesSync(context, { name: 'alma.legion' });
+    } catch (e) {
+      this.draftStore = undefined;
+    }
+  }
+
+  private draftKey(squadId: string): string {
+    return `legion.deploy.${squadId}`;
+  }
+
+  private readDraft(squadId: string): string {
+    try {
+      return String(this.draftStore?.getSync(this.draftKey(squadId), '') ?? '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  private saveDraft(squadId: string, task: string): void {
+    try {
+      this.draftStore?.putSync(this.draftKey(squadId), task);
+    } catch (e) {
+      // Keeping the in-memory draft still lets the user finish this session.
+    }
+  }
+
+  private clearDraft(squadId: string): void {
+    this.saveDraft(squadId, '');
   }
 
   private sendAnswer(view: LegionOpView, ask: LegionAsk, answer: string): void {
@@ -646,21 +935,19 @@ export struct LegionView {
     });
   }
 
-  /** Whether the shell's `onOpenThread` can open this ref: it takes an Alma
-   * thread id, so a herdr pane or a remote computer is not opened from here. */
+  /** A conversation this Legion operation names, whether it lives in an Alma
+   *  thread or in a herdr pane on this or another paired computer. */
   private canOpenRef(ref: string): boolean {
-    const open: LeadOpen | undefined = legionOpenOf(ref);
-    return open !== undefined && open.threadId.length > 0 && open.computerId.length === 0 &&
-      this.onOpenThread !== undefined;
+    return legionOpenOf(ref) !== undefined && this.onOpenRef !== undefined;
   }
 
-  /** Opens a local Alma thread through the shell. */
+  /** Hands the reference to the shell, which opens it on its own computer. */
   private openRef(ref: string): void {
     const open: LeadOpen | undefined = legionOpenOf(ref);
-    if (open === undefined || open.threadId.length === 0 || open.computerId.length > 0) {
+    if (open === undefined) {
       return;
     }
-    this.onOpenThread?.(open.threadId);
+    this.onOpenRef?.(open);
   }
 
   private dark(): boolean {

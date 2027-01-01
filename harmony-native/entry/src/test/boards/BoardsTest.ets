@@ -69,7 +69,17 @@ export default function boardsTest() {
       const gone = BoardCard.from(obj('{"id":"c1","chat":{"paneId":"p1","status":"gone"}}'));
       const failed = BoardCard.from(obj('{"id":"c2","error":"Could not start"}'));
       expect(gone?.statusLabel()).assertEqual('Chat closed');
+      expect(gone?.hasLiveChat()).assertFalse();
       expect(failed?.statusLabel()).assertEqual('Error');
+    });
+
+    it('only opens a board chat while its pane is still live', 0, () => {
+      const live = BoardCard.from(obj('{"id":"c1","chat":{"paneId":"w2:p31","status":"working"}}'));
+      const closed = BoardCard.from(obj('{"id":"c2","chat":{"paneId":"w2:p32","status":"gone"}}'));
+      const noPane = BoardCard.from(obj('{"id":"c3","chat":{"status":"working"}}'));
+      expect(live?.hasLiveChat()).assertTrue();
+      expect(closed?.hasLiveChat()).assertFalse();
+      expect(noPane?.hasLiveChat()).assertFalse();
     });
 
     it('folds the board context marker from task text', 0, () => {

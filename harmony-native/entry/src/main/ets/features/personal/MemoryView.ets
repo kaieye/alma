@@ -7,6 +7,7 @@ import {
   PersonalMemoryPage
 } from '../../core/personal/PersonalModels';
 import { Palette, Tokens } from '../../design/Tokens';
+import { IconButton } from '../../design/Controls';
 
 /**
  * About You — what Alma remembers (`MemoryView.swift` / `MemoryView.kt`):
@@ -46,10 +47,10 @@ export struct MemoryView {
   build() {
     Column() {
       Row({ space: Tokens.spaceSm }) {
-        Button('‹')
-          .fontSize(22).width(36).height(36).borderRadius(18)
-          .fontColor(this.fg()).backgroundColor(Color.Transparent)
-          .onClick(() => {
+        IconButton({
+          icon: $r('sys.symbol.chevron_backward'), iconSize: 20, diameter: 36,
+          immersive: true,
+          dark: this.dark, label: 'Back', onTap: () => {
             if (this.showAll) {
               this.showAll = false;
               this.query = '';
@@ -57,14 +58,18 @@ export struct MemoryView {
             } else {
               this.onClose?.();
             }
-          })
+          }
+        })
         Text(this.showAll ? (this.zh ? '记忆' : 'Memories') : (this.zh ? '关于你' : 'About You'))
           .fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.fg())
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         if (this.showAll) {
-          Button(this.zh ? '刷新' : 'Refresh')
-            .fontSize(Tokens.textCaption).height(32).fontColor(this.secondary()).backgroundColor(Color.Transparent)
-            .onClick(() => { this.load(); })
+          IconButton({
+            icon: $r('sys.symbol.arrow_clockwise'), iconSize: 18, diameter: 36,
+            immersive: true,
+            tint: this.secondary(), dark: this.dark, label: this.zh ? '刷新' : 'Refresh',
+            onTap: () => { this.load(); }
+          })
         }
       }
       .width('100%')

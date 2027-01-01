@@ -237,14 +237,15 @@ export struct TerminalSchemePage {
  */
 @Component
 export struct TerminalTextSizeRow {
-  dark: boolean = false;
+  @Prop dark: boolean = false;
+  @Prop zh: boolean = false;
   onChanged: (() => void) | undefined = undefined;
 
   @State private textSize: number = SettingsStore.terminalSize();
 
   build() {
     Row({ space: 8 }) {
-      Text('Text Size')
+      Text(this.zh ? '文字大小' : 'Text Size')
         .fontSize(SettingsStyle.text(Tokens.textBody))
         .fontColor(SettingsStyle.fg(this.dark))
         .layoutWeight(1)

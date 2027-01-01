@@ -300,7 +300,7 @@ export struct WorkspaceScreenDock {
           .opacity(this.magnify)
           .offset({ x: this.nameOffsetX(this.picked), y: this.nameOffsetY(this.picked) })
           .hitTestBehavior(HitTestMode.None)
-          .accessibilityHidden(true)
+          .accessibilityLevel('no')
       }
     }
     .width('100%').height(WorkspaceScreenDock.dockHeight)

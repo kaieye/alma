@@ -99,14 +99,27 @@ export class WorkspaceFilePath {
     if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'bmp', 'tiff', 'tif', 'avif'].includes(ext)) {
       return 'image';
     }
+    if (ext === 'pdf') {
+      return 'pdf';
+    }
+    if (['md', 'markdown', 'mdx'].includes(ext)) {
+      return 'markdown';
+    }
+    if (['html', 'htm', 'svg'].includes(ext)) {
+      return 'page';
+    }
+    if (['mp4', 'm4v', 'mov', 'mp3', 'm4a', 'wav', 'aac', 'aif', 'aiff', 'caf', 'flac', 'ogg', 'opus'].includes(ext)) {
+      return 'media';
+    }
+    if (['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'key', 'pages', 'numbers', 'rtf', 'epub'].includes(ext)) {
+      return 'document';
+    }
     if ([
-      'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'key', 'pages', 'numbers', 'rtf',
-      'mp4', 'm4v', 'mov', 'mp3', 'm4a', 'wav', 'aac', 'aif', 'aiff', 'caf',
       'zip', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst', '7z', 'rar', 'jar', 'war',
       'apk', 'aab', 'ipa', 'dmg', 'pkg', 'exe', 'msi', 'deb', 'rpm', 'iso', 'img',
       'bin', 'dat', 'wasm', 'so', 'dylib', 'dll', 'o', 'a', 'class', 'pyc',
       'sqlite', 'sqlite3', 'db', 'parquet', 'npy', 'npz', 'pt', 'onnx', 'safetensors',
-      'ttf', 'otf', 'woff', 'woff2', 'epub', 'flac', 'ogg', 'opus', 'webm', 'mkv', 'avi', 'psd', 'sketch', 'fig'
+      'ttf', 'otf', 'woff', 'woff2', 'webm', 'mkv', 'avi', 'psd', 'sketch', 'fig'
     ].includes(ext)) {
       return 'binary';
     }

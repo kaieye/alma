@@ -110,8 +110,11 @@ export class BrowserHistory {
     if (visits[0]?.url === url && visits[0]?.title === name) {
       return visits;
     }
-    return [new BrowserVisit(url, name), ...visits.filter((visit: BrowserVisit) => visit.url !== url)]
-      .slice(0, BrowserHistory.LIMIT);
+    const next: BrowserVisit[] = [new BrowserVisit(url, name)];
+    for (const visit of visits) {
+      if (visit.url !== url) next.push(visit);
+    }
+    return next.slice(0, BrowserHistory.LIMIT);
   }
 
   static matches(visits: BrowserVisit[], query: string, current: string): BrowserVisit[] {
@@ -140,7 +143,12 @@ export class BrowserHistory {
   }
 
   static bare(value: string): string {
-    return value.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+    let address = value.toLowerCase();
+    const scheme = address.indexOf('://');
+    if (scheme >= 0) {
+      address = address.substring(scheme + 3);
+    }
+    return address.replace(/^www\./, '').replace(/\/$/, '');
   }
 
   private static webURL(value: string): boolean {

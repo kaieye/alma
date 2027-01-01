@@ -9,12 +9,17 @@ import {
   BotAvatarSpec,
   BotPastChat,
   BotProfileDraft,
+  BotRoomModels,
+  PersonalBotRunContext,
   PersonalBot
 } from '../../core/personal/PersonalModels';
 import { LengthMetrics } from '@kit.ArkUI';
+import { IconButton } from '../../design/Controls';
 import { Palette, Tokens } from '../../design/Tokens';
 import { BotAvatarView } from './BotAvatarView';
 import { BotRoutinesSection } from './BotRoutinesSection';
+import { BotMembershipSection } from './BotMembershipSection';
+import { BotPromptFilesSection } from './BotPromptFilesSection';
 import { PastChatsView } from './PastChatsView';
 
 /**
@@ -28,7 +33,9 @@ import { PastChatsView } from './PastChatsView';
 export struct BotDetailView {
   bot: PersonalBot = new PersonalBot();
   client: BotsClient | undefined = undefined;
+  bots: PersonalBot[] = [];
   models: ModelInfo[] = [];
+  runContext: PersonalBotRunContext = new PersonalBotRunContext();
   dark: boolean = false;
   onBack: (() => void) | undefined = undefined;
   onUpdated: ((bot: PersonalBot) => void) | undefined = undefined;
@@ -76,6 +83,12 @@ export struct BotDetailView {
     return this.current.slug.length > 0 ? this.current.slug : this.current.id;
   }
 
+  private effectiveRuns(): string | undefined {
+    const threadModel = this.runContext.threadModels.get(this.current.threadId);
+    const key = BotRoomModels.key(this.model, threadModel, this.runContext.defaultModel);
+    return BotRoomModels.runs(this.current.name, key, this.models);
+  }
+
   private activeColor(): string {
     return this.color.trim().length > 0 ? this.color.trim() : BotAvatarColors.DEFAULT;
   }
@@ -83,10 +96,8 @@ export struct BotDetailView {
   build() {
     Column() {
       Row({ space: Tokens.spaceSm }) {
-        Button('‹')
-          .fontSize(22).width(36).height(36).borderRadius(18)
-          .fontColor(this.color_()).backgroundColor(Color.Transparent)
-          .onClick(() => { this.onBack?.(); })
+        IconButton({ icon: $r('sys.symbol.chevron_backward'), iconSize: 20, diameter: 36,
+          immersive: true, tint: this.color_(), dark: this.dark, label: 'Back', onTap: () => { this.onBack?.(); } })
         Text(this.current.name)
           .fontSize(Tokens.textTitle).fontWeight(FontWeight.Medium).fontColor(this.color_())
           .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -133,6 +144,8 @@ export struct BotDetailView {
           BotRoutinesSection({ bot: this.current, client: this.client, models: this.models, dark: this.dark, zh: this.zh })
           this.avatarSection()
           this.profileSection()
+          BotPromptFilesSection({ botId: this.current.id, client: this.client, dark: this.dark, zh: this.zh })
+          BotMembershipSection({ bot: this.current, client: this.client, bots: this.bots, dark: this.dark, zh: this.zh })
 
           if (!this.current.isDefault) {
             Button(this.zh ? '删除 Bot' : 'Delete Bot')
@@ -294,6 +307,9 @@ export struct BotDetailView {
     Column({ space: Tokens.spaceSm }) {
       Text(this.zh ? '资料' : 'Profile')
         .fontSize(Tokens.textBody).fontWeight(FontWeight.Medium).fontColor(this.color_()).width('100%')
+      if (this.effectiveRuns() !== undefined) {
+        Text(this.effectiveRuns() ?? '').fontSize(Tokens.textCaption).fontColor(this.color_()).width('100%')
+      }
       this.field(this.zh ? '名字' : 'Name', this.name, false, (value: string) => { this.name = value; })
       TextArea({ placeholder: this.zh ? '描述' : 'Description', text: this.description })
         .width('100%').height(72).borderRadius(10)
