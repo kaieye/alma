@@ -176,3 +176,49 @@ jobs:
       - name: Row-key and ledger tests
         working-directory: android-native
         run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.chat.RowKeysTest' --tests 'me.yetone.alma.chat.LiveOrderTest' --tests 'me.yetone.alma.chat.ThreadFetchRaceTest'
+
+  harmony-chat-fences:
+    # The HarmonyOS client's row identity and thread ledger (postmortem/364,
+    # PM-011): the ArkTS suite under harmony-native/entry/src/test is pure
+    # logic and runs on DevEco's host previewer without a phone. DevEco's
+    # command-line tools (hvigorw + ohpm + the OHOS SDK) are installed on the
+    # runner; the project's build-profile.json5 pins the 6.1.1 toolchain.
+    name: Harmony chat fences
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require DevEco command-line tools
+        # HarmonyOS's toolchain is not on the hosted runner image; the job
+        # says so plainly instead of failing with a confusing "hvigorw: not
+        # found". Set DEVECO_HOME (or install the command-line tools under
+        # /Applications/DevEco-Studio.app) before enabling this job.
+        run: |
+          set -euo pipefail
+          if [ -n "${DEVECO_HOME:-}" ] && [ -x "$DEVECO_HOME/tools/hvigor/bin/hvigorw" ]; then
+            echo "using DEVECO_HOME=$DEVECO_HOME"
+          elif [ -x /Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw ]; then
+            echo "DEVECO_HOME=/Applications/DevEco-Studio.app/Contents" >> "$GITHUB_ENV"
+          else
+            echo "::error::DevEco command-line tools are not installed on this runner."
+            echo "::error::Install HarmonyOS command-line-tools 6.1.1 (hvigorw, ohpm, sdk) and set DEVECO_HOME, or run the job on a self-hosted macOS runner with DevEco Studio."
+            exit 1
+          fi
+
+      - name: ArkTS ledger, pairing and markdown tests
+        working-directory: harmony-native
+        run: |
+          set -euo pipefail
+          export DEVECO_SDK_HOME="${DEVECO_HOME:-/Applications/DevEco-Studio.app/Contents}/sdk"
+          export JAVA_HOME="${DEVECO_HOME:-/Applications/DevEco-Studio.app/Contents}/jbr/Contents/Home"
+          export PATH="$JAVA_HOME/bin:${DEVECO_HOME:-/Applications/DevEco-Studio.app/Contents}/tools/node/bin:${DEVECO_HOME:-/Applications/DevEco-Studio.app/Contents}/tools/ohpm/bin:$PATH"
+          ohpm install
+          "${DEVECO_HOME:-/Applications/DevEco-Studio.app/Contents}/tools/hvigor/bin/hvigorw" \
+            test --mode module -p module=entry@default -p product=default
+          # The harness verdict is in the log, not hvigor's exit code: a suite
+          # that never registered a case still prints BUILD SUCCESSFUL.
+          LOG=entry/.test/default/intermediates/test/coverage_data/coverage.log
+          grep OHOS_REPORT_RESULT "$LOG"
+          grep -q 'Failure: 0' "$LOG"
+          grep -q 'Tests run: [1-9]' "$LOG"

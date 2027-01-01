@@ -594,7 +594,18 @@ export async function unstageAll(workspacePath: string): Promise<void> {
 // Discard changes in working directory
 export async function discardChanges(workspacePath: string, paths: string[]): Promise<void> {
     if (paths.length === 0) return;
-    await runGit(workspacePath, ['checkout', '--', ...paths]);
+    const listed = await runGit(workspacePath, ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...paths]);
+    const untracked = new Set(listed.split('\0').filter(Boolean));
+    const checkout = paths.filter(filePath => !untracked.has(filePath));
+    const clean = paths.filter(filePath => untracked.has(filePath));
+    if (checkout.length > 0) {
+        await runGit(workspacePath, ['--literal-pathspecs', 'checkout', '--', ...checkout]);
+    }
+    if (clean.length > 0) {
+        // Match the selected files and exclude any directories that replaced them.
+        const exactFiles = clean.flatMap(filePath => [':(literal)' + filePath, ':(literal,exclude)' + filePath + '/']);
+        await runGit(workspacePath, ['clean', '-f', '--', ...exactFiles]);
+    }
 }
 
 // Discard all changes

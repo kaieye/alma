@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commit, getBranches, resolveConflict } from './gitService';
+import { commit, discardChanges, getBranches, resolveConflict } from './gitService';
 
 let tmp: string;
 let repo: string;
@@ -79,5 +79,18 @@ describe('commit error message', () => {
     it("keeps git's own explanation when nothing is staged", async () => {
         git(repo, 'commit', '-q', '-m', 'flush staged');
         await expect(commit(repo, 'nothing')).rejects.toThrow(/nothing (added )?to commit|working tree clean/);
+    });
+});
+
+describe('discardChanges', () => {
+    it('removes exactly the selected untracked file and restores the selected tracked file', async () => {
+        const original = git(repo, 'show', 'HEAD:a.txt');
+        fs.writeFileSync(path.join(repo, 'a.txt'), 'working change\n');
+        fs.writeFileSync(path.join(repo, 'scratch[1].txt'), 'discard\n');
+        fs.writeFileSync(path.join(repo, 'scratch1.txt'), 'keep\n');
+        await discardChanges(repo, ['a.txt', 'scratch[1].txt']);
+        expect(fs.existsSync(path.join(repo, 'scratch[1].txt'))).toBe(false);
+        expect(fs.readFileSync(path.join(repo, 'scratch1.txt'), 'utf8')).toBe('keep\n');
+        expect(fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe(original);
     });
 });

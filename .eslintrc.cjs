@@ -4,7 +4,9 @@ module.exports = {
     extends: ['eslint:recommended', 'plugin:@typescript-eslint/recommended', 'plugin:react-hooks/recommended', 'plugin:prettier/recommended'],
     // website has its own tsconfig + lint setup; the root type-aware lint can't
     // process it. relay-server is plain Node/Worker JS, linted separately.
-    ignorePatterns: ['dist', '.eslintrc.cjs', 'website', 'relay-server'],
+    // harmony-native is the ArkTS app: its hvigorfile.ts is compiled by
+    // hvigor, not by this TS config, and its .ets sources are not TS.
+    ignorePatterns: ['dist', '.eslintrc.cjs', 'website', 'relay-server', 'harmony-native'],
     parser: '@typescript-eslint/parser',
     rules: {
         // Standard convention — underscore-prefix marks intentionally-unused

@@ -38,6 +38,7 @@ don't need to build anything. The docs are there too.
 | `server-go/` | The Go port of `alma-server`; it owns the port and runs the Node server as a child for what is not ported yet |
 | `ios-native/` | iOS / iPadOS app (Swift 6, SwiftUI) |
 | `android-native/` | Android app (Kotlin, Jetpack Compose) |
+| `harmony-native/` | HarmonyOS app (ArkTS, ArkUI, Stage model). Skeleton only for now — see [`docs/harmony-native-plan.md`](docs/harmony-native-plan.md) |
 | `relay-server/` | Deployment of the end-to-end encrypted relay that connects phones to a desktop |
 | `shared/` | Contracts the backend and the clients share: locales, the thread ledger spec, relay E2E, API types, themes |
 | `website/` | alma.now and its docs |
@@ -60,6 +61,7 @@ Mobile:
 ```sh
 cd ios-native && xcodegen generate && open Alma.xcodeproj
 cd android-native && ./gradlew :app:assembleDebug
+cd harmony-native && hvigorw assembleHap --mode module -p product=default
 ```
 
 ## Tests

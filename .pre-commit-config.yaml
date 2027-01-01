@@ -21,6 +21,8 @@ repos:
       hooks:
           - id: eslint
             files: \.(ts|tsx|js|jsx)$
+            # hvigorfile.ts is ArkTS-side and compiled by hvigor, not by this config.
+            exclude: ^harmony-native/
             types: [file]
             additional_dependencies:
                 - 'eslint@^8.57.0'
@@ -36,12 +38,25 @@ repos:
       hooks:
           - id: prettier
             files: \.(ts|tsx|js|jsx|json|css|html|md)$
+            # ArkTS sources and hvigor configs are formatted by DevEco Studio's
+            # own rules; prettier would rewrite them into non-idiomatic output.
+            exclude: ^harmony-native/
             additional_dependencies:
                 - 'prettier@^3.6.2'
 
     # TypeScript type checking
     - repo: local
       hooks:
+          # DevEco Studio writes signing passwords inline into
+          # harmony-native/build-profile.json5 whenever signing is configured.
+          # Committing that block publishes the signing key, so the commit is
+          # refused instead of relying on a reviewer noticing.
+          - id: harmony-signing-secrets
+            name: harmony-native signing material must not be committed
+            entry: node harmony-native/scripts/signing-config.mjs guard
+            language: system
+            files: ^harmony-native/build-profile\.json5$
+            pass_filenames: false
           - id: tsc
             name: TypeScript type check
             entry: npx tsc --noEmit
