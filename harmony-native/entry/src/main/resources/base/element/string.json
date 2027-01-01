@@ -1929,6 +1929,14 @@
       "value": "Games"
     },
     {
+      "name": "agent_game_close",
+      "value": "Close game"
+    },
+    {
+      "name": "agent_game_close_menu",
+      "value": "Close menu"
+    },
+    {
       "name": "agent_game_bubbles",
       "value": "Bubble Wrap"
     },

@@ -688,6 +688,7 @@
     updateLabels();
     new ResizeObserver(layout).observe(film);
     layout();
+    post({ t: "ready" });
   })();
   </script>
 </body>

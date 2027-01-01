@@ -1917,6 +1917,14 @@
       "value": "小游戏"
     },
     {
+      "name": "agent_game_close",
+      "value": "关闭游戏"
+    },
+    {
+      "name": "agent_game_close_menu",
+      "value": "关闭菜单"
+    },
+    {
       "name": "agent_game_bubbles",
       "value": "捏泡泡"
     },

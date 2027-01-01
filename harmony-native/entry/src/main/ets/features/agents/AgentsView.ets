@@ -40,6 +40,7 @@ import { common } from '@kit.AbilityKit';
 import { openSystemBrowser } from '../chat/ChatBrowser';
 import { AgentChatView, AgentWorkingIndicator } from './AgentChatView';
 import { AgentGamesPanel } from './AgentGamesPanel';
+import { AgentGamePicker } from './AgentGamePicker';
 import { AgentArchiveView } from './AgentArchiveView';
 import { AgentLaunchView, agentOpensInChat } from './AgentLaunchView';
 import { WorkspaceManagementView } from './WorkspaceManagementView';
@@ -1029,15 +1030,8 @@ export struct AgentsView {
     this.gamesActivity = '';
     this.gamesStartedAt = 0;
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    if (context === undefined) {
-      this.presentGames();
-      return;
-    }
-    AgentGames.save(context, this.gameKey).then(() => {
-      this.presentGames();
-    }).catch(() => {
-      this.presentGames();
-    });
+    this.presentGames();
+    if (context !== undefined) void AgentGames.save(context, this.gameKey);
   }
 
   private presentGames(): void {
@@ -1075,16 +1069,6 @@ export struct AgentsView {
     this.gamesNeedsYou = needsYou;
     this.gamesActivity = activity;
     this.gamesStartedAt = startedAt;
-  }
-
-  @Builder
-  private gamesMenu() {
-    Menu() {
-      MenuItem({ content: $r('app.string.agent_game_bubbles') }).onClick(() => { this.openGame('bubbles'); })
-      MenuItem({ content: $r('app.string.agent_game_firewood') }).onClick(() => { this.openGame('firewood'); })
-      MenuItem({ content: $r('app.string.agent_game_cookie') }).onClick(() => { this.openGame('cookie'); })
-      MenuItem({ content: $r('app.string.agent_game_cat') }).onClick(() => { this.openGame('cat'); })
-    }
   }
 
   private boardWorkspaceChoices(): BoardWorkspaceChoice[] {
@@ -1145,11 +1129,7 @@ export struct AgentsView {
       && !this.showBoards && !this.showLead && !this.showLegion) {
       Scroll() {
         Row({ space: 8 }) {
-          Button($r('app.string.agent_games'))
-            .fontSize(this.fs(Tokens.textCaption)).height(30)
-            .padding({ left: 10, right: 10 }).borderRadius(15)
-            .fontColor(this.secondary()).backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
-            .bindMenu(this.gamesMenu())
+          AgentGamePicker({ dark: this.dark(), onPick: (key: string) => this.openGame(key) })
           if (this.boardsClient !== undefined && Feature.shows(this.hiddenFeatures, Feature.Boards.id)) {
             Button('Boards').fontSize(this.fs(Tokens.textCaption)).height(30)
               .padding({ left: 10, right: 10 }).borderRadius(15)
@@ -1422,11 +1402,7 @@ export struct AgentsView {
     if (this.embeddedInHome && this.openPane.length === 0 && this.detail === undefined &&
       this.workspaceScreen.length === 0 && !this.showBoards && !this.showArchive && !this.showLead && !this.showLegion) {
       Row() {
-        Button($r('app.string.agent_games'))
-          .fontSize(this.fs(Tokens.textCaption)).height(32).borderRadius(16)
-          .padding({ left: 12, right: 12 })
-          .fontColor(this.secondary()).backgroundColor(this.dark() ? Palette.pillDark : Palette.pill)
-          .bindMenu(this.gamesMenu())
+        AgentGamePicker({ dark: this.dark(), onPick: (key: string) => this.openGame(key) })
         if (this.herdrOnline) {
           Button(this.label('New Workspace', '新建工作区'))
             .fontSize(this.fs(Tokens.textCaption)).height(32).borderRadius(16)

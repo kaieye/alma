@@ -1,11 +1,11 @@
 import { common } from '@kit.AbilityKit';
 import { resourceText } from '../../design/SafeText';
 import { i18n } from '@kit.LocalizationKit';
-import { AgentGames, AgentGameEntry } from '../../core/herdr/AgentGames';
-import { Haptics } from '../../platform/Haptics';
+import { AgentGames } from '../../core/herdr/AgentGames';
 import { Palette, StatusColors, Tokens } from '../../design/Tokens';
 import { AgentGameWebView } from './AgentGameWebView';
 import { AgentFirewoodWebView } from './AgentFirewoodWebView';
+import { AgentGamePicker } from './AgentGamePicker';
 
 /**
  * The persistent Games surface from iOS BubbleWrapSheet / Android
@@ -85,10 +85,6 @@ export struct AgentGamesPanel {
     this.cookieScore = '';
   }
 
-  private selected(): AgentGameEntry {
-    return AgentGames.fromKey(this.game);
-  }
-
   private label(en: string, zh: string): string {
     return i18n.System.getSystemLanguage().toLowerCase().startsWith('zh') ? zh : en;
   }
@@ -105,7 +101,6 @@ export struct AgentGamesPanel {
     this.game = key;
     this.catScore = '';
     this.cookieScore = '';
-    Haptics.selection();
     this.onGameSelected?.(key);
     if (this.context !== undefined) AgentGames.save(this.context, key);
   }
@@ -124,28 +119,15 @@ export struct AgentGamesPanel {
           .width('100%')
           .height('100%')
           .backgroundColor('#60000000')
+          .accessibilityLevel('no')
           .onClick(() => { this.onClose?.(); })
       }
       Column() {
         Row({ space: Tokens.spaceSm }) {
           Column({ space: 2 }) {
-            Button() {
-              Row({ space: 5 }) {
-                Text(this.selected().title)
-                  .fontSize(Tokens.textHeadline)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.dark ? Palette.foregroundDark : Palette.foreground)
-                  .maxLines(1)
-        Text('⌃⌄')
-                  .fontSize(Tokens.textCaption)
-          .fontColor(this.dark ? Palette.mutedForegroundDark : Palette.mutedForeground)
-              }
-            }
-            .height(34)
-            .padding(0)
-            .backgroundColor(Color.Transparent)
-            .bindMenu(this.gameMenu())
+            AgentGamePicker({ selected: this.game, dark: this.dark, onPick: (key: string) => this.choose(key) })
             Text(this.score())
+              .id('agentGameScore')
               .fontSize(Tokens.textCaption)
               .fontColor(this.dark ? Palette.mutedForegroundDark : Palette.mutedForeground)
               .maxLines(1)
@@ -154,11 +136,16 @@ export struct AgentGamesPanel {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1)
 
-          Button('×')
-            .width(34).height(34).borderRadius(17).fontSize(21)
-            .fontColor(this.dark ? Palette.foreground2Dark : Palette.foreground2)
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize(17)
+              .fontColor([this.dark ? Palette.foregroundDark : Palette.foreground])
+          }
+            .id('agentGameClose')
+            .width(44).height(44)
+            .padding(0)
             .backgroundColor(this.dark ? Palette.pillDark : Palette.pill)
-            .accessibilityText(this.label('Close', '关闭'))
+            .accessibilityText($r('app.string.agent_game_close'))
             .onClick(() => { this.onClose?.(); })
         }
         .width('100%')
@@ -211,25 +198,7 @@ export struct AgentGamesPanel {
     }
     .width('100%')
     .height('100%')
-    .hitTestBehavior(this.shown ? HitTestMode.Block : HitTestMode.None)
-  }
-
-  @Builder
-  private gameMenu() {
-    Menu() {
-      MenuItem({ content: $r('app.string.agent_game_bubbles') })
-        .selectIcon(true).selected(this.game === 'bubbles')
-        .onClick(() => { this.choose('bubbles'); })
-      MenuItem({ content: $r('app.string.agent_game_firewood') })
-        .selectIcon(true).selected(this.game === 'firewood')
-        .onClick(() => { this.choose('firewood'); })
-      MenuItem({ content: $r('app.string.agent_game_cookie') })
-        .selectIcon(true).selected(this.game === 'cookie')
-        .onClick(() => { this.choose('cookie'); })
-      MenuItem({ content: $r('app.string.agent_game_cat') })
-        .selectIcon(true).selected(this.game === 'cat')
-        .onClick(() => { this.choose('cat'); })
-    }
+    .hitTestBehavior(this.shown ? HitTestMode.Default : HitTestMode.None)
   }
 
   @Builder
