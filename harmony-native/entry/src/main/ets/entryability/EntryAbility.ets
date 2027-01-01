@@ -50,7 +50,7 @@ export default class EntryAbility extends UIAbility {
     void this.loadWindowContent(windowStage);
   }
 
-  /** Establish edge-to-edge geometry before Index takes its first measure. */
+  /** Apply the saved system bar appearance before loading the first page. */
   private async loadWindowContent(windowStage: window.WindowStage): Promise<void> {
     // The saved appearance decides the bar icons, loaded first so a
     // dark-saved app does not flash dark-on-dark bars.
