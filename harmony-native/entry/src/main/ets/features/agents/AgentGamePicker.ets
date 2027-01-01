@@ -1,3 +1,4 @@
+import { SymbolGlyphModifier } from '@kit.ArkUI';
 import { AgentGames, AgentGameEntry } from '../../core/herdr/AgentGames';
 import { Palette, Tokens } from '../../design/Tokens';
 import { Haptics } from '../../platform/Haptics';
@@ -44,14 +45,13 @@ export struct AgentGamePicker {
         }, (game: AgentGameEntry) => game.key)
       }
       MenuItemGroup() {
-        MenuItem() {
-          Row({ space: 8 }) {
-            SymbolGlyph($r('sys.symbol.xmark')).fontSize(14)
-            Text($r('app.string.agent_game_close_menu')).fontSize(Tokens.textBody)
-          }
-        }
-        .accessibilityText($r('app.string.agent_game_close_menu'))
-        .onClick(() => { Haptics.selection(); })
+        MenuItem({
+          content: $r('app.string.agent_game_close_menu'),
+          symbolEndIcon: new SymbolGlyphModifier($r('sys.symbol.xmark'))
+        })
+          .id('agentGamesCloseMenu')
+          .selectIcon(this.selected.length > 0)
+          .onClick(() => { Haptics.selection(); })
       }
     }
   }
