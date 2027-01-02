@@ -7,7 +7,7 @@ import me.yetone.alma.support.L10n
  *  `hc run --bg` helpers) does not fill the list with them once they are
  *  done (X: C2hhh1992761). Nothing is closed or archived: the tab stays,
  *  the lead can still send it more (postmortem/356), and a child that works
- *  again unfolds by itself. The desktop's hdsKidDone / hdsKidsShown. */
+ *  again unfolds by itself. The desktop's hdsKidDone; [KidTree] folds them. */
 object AgentKidFold {
     /** Fewer finished children than this stay rows of their own: one fold
      *  row in place of one row would save nothing. */
@@ -31,18 +31,6 @@ object AgentKidFold {
         return pane.agentStatus != AgentStatus.Blocked && pane.agentStatus != AgentStatus.Working
     }
 
-    /** The children drawn as rows, and how many finished ones fold under
-     *  the lead (0 when none do). open: the fold is open. */
-    fun <T> shown(kids: List<T>, done: (T) -> Boolean, open: Boolean): Pair<List<T>, Int> {
-        val finished = kids.map(done)
-        val folded = finished.count { it }
-        if (folded < MIN) return kids to 0
-        if (open) return kids to folded
-        return kids.filterIndexed { i, _ -> !finished[i] } to folded
-    }
-
-    data class Result<T>(val shown: List<T>, val folded: Int, val hidden: Int)
-
     /** Whether a child tab stays visible even while its parent is manually
      *  collapsed: the currently open tab, or a tab with an agent waiting on user input. */
     fun pinnedWhenParentFolded(kid: HerdrTab, snapshot: HerdrSnapshot, openTab: String?): Boolean {
@@ -55,24 +43,6 @@ object AgentKidFold {
     fun pinnedPaneWhenParentFolded(pane: HerdrPane, openRoute: String?): Boolean {
         if (openRoute != null && openRoute == AgentRoute.pane(pane.id)) return true
         return pane.agentStatus == AgentStatus.Blocked
-    }
-
-    /** Extends [shown] with manual parent collapse: when [parentFolded] is true,
-     *  every child except [pinned] ones is hidden (including working children and
-     *  the finished-kids fold row), and `hidden` reports how many are tucked under the parent. */
-    fun <T> shownWithParentFold(
-        kids: List<T>,
-        done: (T) -> Boolean,
-        pinned: (T) -> Boolean,
-        open: Boolean,
-        parentFolded: Boolean,
-    ): Result<T> {
-        if (!parentFolded) {
-            val (vis, folded) = shown(kids, done, open)
-            return Result(vis, folded, 0)
-        }
-        val kept = kids.filter(pinned)
-        return Result(kept, 0, kids.size - kept.size)
     }
 
     fun decodeFoldedParents(raw: String?): Set<String> =

@@ -197,7 +197,9 @@ func (a *App) hdsUnitShape(host, lead string, u *hdsUnit, activeTab string) uint
 		str(string(k.Pane.AgentStatus))
 		flag(k.Unread)
 		flag(id == activeTab) // shown though its parent is folded
-		flag(a.lgFolded("hdsub:"+id, false))
+		str(k.Under)          // which agent's row it stands under
+		flag(a.lgFolded(hdsSubFoldKey(id), false))
+		flag(a.hds.kidsOpen[id])
 		row(k)
 	}
 	return h

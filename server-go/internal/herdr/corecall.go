@@ -687,6 +687,11 @@ const CoreParentParam = "parent_pane"
 // and no parent.
 const CoreLeadParam = "lead_pane"
 
+// CoreOpenerParam is the same for one that is to have OpenerLabel: a chat an
+// agent opened with `alma herdr new`. It says only where the chat is listed,
+// not where it opens: on another computer it is left out.
+const CoreOpenerParam = "opener_pane"
+
 // openShell is openShell: a shell in a new tab of a space, put in the
 // window the way Herdr.app would; on `machine` when given.
 func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
@@ -720,18 +725,25 @@ func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string) (string,
 }
 
 // openShellCall is openShellFor for a tab.create or workspace.create on this
-// computer, by its CoreParentParam or CoreLeadParam. The label is there from
-// the terminal's first moment, so its row is never one of its own first.
+// computer, by its CoreParentParam, CoreLeadParam or CoreOpenerParam. A label
+// is there from the terminal's first moment, so its row is never one of its
+// own first.
 func (s *CoreSource) openShellCall(spaceID, cwd string, p *jsonx.Object) (string, error) {
-	lead := fromCoreID(paramStr(p, CoreLeadParam))
-	if lead == "" || strings.Contains(lead, "/") { // a label names a terminal beside it
-		return s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam))
+	if parent := paramStr(p, CoreParentParam); parent != "" {
+		return s.openShellFor(spaceID, cwd, "", parent)
 	}
-	return s.openShellParams(spaceID, cwd, func(run *jsonx.Object) {
-		if labels := objOf(run.Val("labels")); labels != nil {
-			labels.Set(LeadLabel, lead)
+	for _, by := range [][2]string{{CoreLeadParam, LeadLabel}, {CoreOpenerParam, OpenerLabel}} {
+		at := fromCoreID(paramStr(p, by[0]))
+		if at == "" || strings.Contains(at, "/") { // a label names a terminal beside it
+			continue
 		}
-	})
+		return s.openShellParams(spaceID, cwd, func(run *jsonx.Object) {
+			if labels := objOf(run.Val("labels")); labels != nil {
+				labels.Set(by[1], at)
+			}
+		})
+	}
+	return s.openShellFor(spaceID, cwd, "", "")
 }
 
 // openShellOn is openShell on another machine. Herdr Core starts it in its

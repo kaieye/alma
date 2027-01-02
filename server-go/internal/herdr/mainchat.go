@@ -25,11 +25,21 @@ const (
 	// listed under, by its address on the computer both are on.
 	LeadLabel = "alma.lead"
 
+	// OpenerLabel is the same for a chat an agent opened with `alma herdr
+	// new`: the terminal of that agent. It is listed there and no more.
+	// Nobody waits for what it says at its end, as a coordinator does for
+	// its worker, so it stays a chat of its own for the inbox (openedKey).
+	OpenerLabel = "alma.opener"
+
 	// mainChatKey is, on a terminal of one Snapshot, the whole address of
 	// the running terminal its chat is listed under. parentIn takes it
 	// before hc's parent, which is an address on the terminal's own
 	// computer.
 	mainChatKey = "alma_main_chat"
+
+	// openedKey is true on a terminal whose mainChatKey is from OpenerLabel,
+	// and on its pane in the snapshot.
+	openedKey = "opened_by_chat"
 
 	// mainChatsMS is how long an answer of MainChats is good.
 	mainChatsMS = 2_000
@@ -95,8 +105,9 @@ func (s *CoreSource) mainChatsNow() map[string]string {
 }
 
 // noteMainChats notes on each terminal (a clone of the snapshot's) the one
-// its chat is listed under: by MainChats, else by its label, which another
-// computer's Alma put there. A lead that isn't running leaves what hc says.
+// its chat is listed under: by MainChats, else by its LeadLabel, which another
+// computer's Alma put there, else by its OpenerLabel. A lead that isn't
+// running leaves what hc says.
 func (s *CoreSource) noteMainChats(terminals []*jsonx.Object) {
 	mains := s.mainChatsNow()
 	live := make(map[string]bool, len(terminals))
@@ -129,6 +140,12 @@ func (s *CoreSource) noteMainChats(terminals []*jsonx.Object) {
 		}
 		if had != "" && !strings.Contains(had, "/") && machine+had != address && live[machine+had] {
 			t.Set(mainChatKey, machine+had)
+			continue
+		}
+		by, _ := labelOf(t, OpenerLabel)
+		if by != "" && !jsonx.Truthy(t.Val("parent")) && !strings.Contains(by, "/") && machine+by != address && live[machine+by] {
+			t.Set(mainChatKey, machine+by)
+			t.Set(openedKey, true)
 		}
 	}
 	s.labelLeads(missing)

@@ -204,7 +204,7 @@ func hdsHomes(rows []herdr.Conversation) func(herdr.Conversation) string {
 	}
 	return func(cv herdr.Conversation) string {
 		t := cv.Tab.ID
-		for range 8 { // a coordinator that is another swarm's worker; no loops
+		for range under { // a coordinator that is another swarm's worker; no loops
 			u := under[t]
 			if u == "" || !led[u] {
 				break
@@ -360,28 +360,6 @@ func hdsKidDone(cv herdr.Conversation, activeTab string) bool {
 // as one fold row in place of one row would save nothing.
 const hdsKidFoldMin = 2
 
-// hdsKidsShown is the children drawn as rows, and how many finished ones
-// fold under the lead (0 when none do). open: the fold is open.
-func hdsKidsShown(kids []herdr.Conversation, activeTab string, open bool) (shown []herdr.Conversation, folded int) {
-	for _, k := range kids {
-		if hdsKidDone(k, activeTab) {
-			folded++
-		}
-	}
-	if folded < hdsKidFoldMin {
-		return kids, 0
-	}
-	if open {
-		return kids, folded
-	}
-	for _, k := range kids {
-		if !hdsKidDone(k, activeTab) {
-			shown = append(shown, k)
-		}
-	}
-	return shown, folded
-}
-
 // hdsKidPinnedWhenParentFolded reports whether a child stays surfaced even
 // while its parent row is manually collapsed: the open chat, or an agent
 // waiting on user input (StatusBlocked).
@@ -390,23 +368,6 @@ func hdsKidPinnedWhenParentFolded(cv herdr.Conversation, activeTab string) bool 
 		return true
 	}
 	return cv.Pane.AgentStatus == herdr.StatusBlocked
-}
-
-// hdsKidsShownWithParentFold extends hdsKidsShown with manual parent collapse.
-// When parentFolded is true, every child except activeTab / StatusBlocked is
-// hidden (including working children and the finished fold row), and
-// parentHidden reports how many children are tucked under the parent.
-func hdsKidsShownWithParentFold(kids []herdr.Conversation, activeTab string, finishedOpen, parentFolded bool) (shown []herdr.Conversation, finishedFolded, parentHidden int) {
-	if !parentFolded {
-		shown, finishedFolded = hdsKidsShown(kids, activeTab, finishedOpen)
-		return shown, finishedFolded, 0
-	}
-	for _, k := range kids {
-		if hdsKidPinnedWhenParentFolded(k, activeTab) {
-			shown = append(shown, k)
-		}
-	}
-	return shown, 0, len(kids) - len(shown)
 }
 
 func hdsFoldedParentsKey(host string) string {
@@ -482,51 +443,19 @@ func (a *App) hdsParentRowFold(host, parentID string, folded bool, hidden int) *
 	}
 }
 
-// hdsUnitTreeShown is what a unit of two levels shows under its lead: the
-// children, those under each, and how many rows that makes.
-func (a *App) hdsUnitTreeShown(topKids []herdr.Conversation, subByParent map[string][]herdr.Conversation, parentFolded bool, activeTab string) (top []herdr.Conversation, subs map[string][]herdr.Conversation, rows int) {
-	subs = map[string][]herdr.Conversation{}
-	for _, k := range topKids {
-		var shown []herdr.Conversation
-		if under := subByParent[k.RowID()]; len(under) > 0 {
-			open := !parentFolded && !a.lgFolded("hdsub:"+k.RowID(), false)
-			for _, sub := range under {
-				if open || hdsKidPinnedWhenParentFolded(sub, activeTab) {
-					shown = append(shown, sub)
-				}
-			}
-		}
-		if !parentFolded || hdsKidPinnedWhenParentFolded(k, activeTab) || len(shown) > 0 {
-			top = append(top, k)
-			subs[k.RowID()] = shown
-			rows += 1 + len(shown)
-		}
-	}
-	return top, subs, rows
-}
-
 // hdsUnitShown is the rows hdsUnitRows draws for u, top to bottom, but for
 // a Legion's commander.
 func (a *App) hdsUnitShown(host string, u *hdsUnit, activeTab string) []herdr.Conversation {
+	out := append(make([]herdr.Conversation, 0, 1+len(u.Kids)), u.Lead)
 	if len(u.Kids) == 0 {
-		return []herdr.Conversation{u.Lead}
-	}
-	lead := u.Lead.RowID()
-	folded := a.hdsParentFolded(host, lead)
-	if topKids, subByParent := hdsUnitDirectTree(*u); len(subByParent) > 0 {
-		out := []herdr.Conversation{u.Lead}
-		top, subs, _ := a.hdsUnitTreeShown(topKids, subByParent, folded, activeTab)
-		for _, k := range top {
-			out = append(append(out, k), subs[k.RowID()]...)
-		}
 		return out
 	}
-	shown, _, _ := hdsKidsShownWithParentFold(u.Kids, activeTab, a.hds.kidsOpen[lead], folded)
-	return append([]herdr.Conversation{u.Lead}, shown...)
+	lead := u.Lead.RowID()
+	return a.hdsTreeShown(out, hdsUnitTree(u, activeTab), -1, 1, lead, a.hdsParentFolded(host, lead))
 }
 
-// hdsUnitRows draws a unit: its lead's row, then each child's, indented,
-// and the finished children folded into one row under them.
+// hdsUnitRows draws a unit: its lead's row, then the agents under it as the
+// tree they are (hds_unit_tree.go), the finished ones folded into one row.
 // dim fades the rows neither open nor hovered (Working). It gives the
 // lead's row.
 func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit, space string, showProject bool, activeTab string, now int64, dim bool) ui.Element {
@@ -539,7 +468,6 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		active := cv.RowID() == activeTab
 		return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, fold, dim)
 	}
-	one := func(cv herdr.Conversation) ui.Element { return oneFold(cv, nil) }
 
 	// 2-level Legion folding for a Herdr commander: Commander → Member Agents → Sub-sessions.
 	if sel.Host != nil && u.Lead.Pane.ID != "" {
@@ -565,101 +493,18 @@ func (a *App) hdsUnitRows(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUnit
 		}
 	}
 
-	foldKey := u.Lead.RowID()
-	parentFolded := len(u.Kids) > 0 && a.hdsParentFolded(hostID, foldKey)
-
-	// Multi-level non-Legion Herdr tree (c → w → h): preserve depth 2 with fold on c and w.
-	if topKids, subByParent := hdsUnitDirectTree(u); len(subByParent) > 0 {
-		visTop, _, visCount := a.hdsUnitTreeShown(topKids, subByParent, parentFolded, activeTab)
-		hidden := max(0, len(u.Kids)-visCount)
-		lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
-		top := make(map[string]bool, len(visTop))
-		for _, k := range visTop {
-			top[k.RowID()] = true
-		}
-		a.hdsKidRows(c, hdsLinkAbove(lead), len(topKids), func(i int) string { return "kid:" + topKids[i].RowID() }, func(i int) bool { return top[topKids[i].RowID()] }, func(i int, above float32, last bool) {
-			k := topKids[i]
-			subs := subByParent[k.RowID()]
-			ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
-				hdsKidLink(c, p, above, last)
-				if len(subs) == 0 {
-					one(k)
-					return
-				}
-				subKey := "hdsub:" + k.RowID()
-				subOpen := !a.lgFolded(subKey, false)
-				tip := i18n.T("legion.nest.showSessions", "Show sub-sessions")
-				if subOpen {
-					tip = i18n.T("legion.nest.hideSessions", "Hide sub-sessions")
-				}
-				parentEl := oneFold(k, &hdsRowFold{
-					open:    subOpen,
-					tip:     tip,
-					onClick: func() { a.lgToggleFold(subKey, false) },
-				})
-				// Going with its lead, it keeps its own as they are.
-				open := subOpen && (!parentFolded || !top[k.RowID()])
-				a.hdsKidRows(c, hdsLinkAbove(parentEl), len(subs), func(j int) string { return "sub:" + subs[j].RowID() }, func(j int) bool {
-					return open || hdsKidPinnedWhenParentFolded(subs[j], activeTab)
-				}, func(j int, above float32, last bool) {
-					ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
-						hdsKidLink(c, p, above, last)
-						one(subs[j])
-					})
-				})
-			})
-		})
-		return lead
-	}
-
 	if len(u.Kids) == 0 {
-		return one(u.Lead)
+		return oneFold(u.Lead, nil)
 	}
-	open := a.hds.kidsOpen[foldKey]
-	kids, _, hidden := hdsKidsShownWithParentFold(u.Kids, activeTab, open, parentFolded)
-	lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, foldKey, parentFolded, hidden))
-	on := make(map[string]bool, len(kids))
-	for _, k := range kids {
-		on[k.RowID()] = true
+	key := u.Lead.RowID()
+	folded := a.hdsParentFolded(hostID, key)
+	tree := hdsUnitTree(&u, activeTab)
+	hidden := 0
+	if folded {
+		hidden = tree.hidden(-1)
 	}
-	done := 0
-	for _, k := range u.Kids {
-		if hdsKidDone(k, activeTab) {
-			done++
-		}
-	}
-	// The row the finished ones fold into is the last.
-	fold := len(u.Kids)
-	a.hdsKidRows(c, hdsLinkAbove(lead), fold+1, func(i int) string {
-		if i == fold {
-			return "kid-fold:" + foldKey
-		}
-		return "kid:" + u.Kids[i].RowID()
-	}, func(i int) bool {
-		if i == fold {
-			return !parentFolded && done >= hdsKidFoldMin
-		}
-		return on[u.Kids[i].RowID()]
-	}, func(i int, above float32, last bool) {
-		ui.Column(c.Key("in")).Shrink(0).Padding(0, 0, 0, hdsKidIn()).Children(func() {
-			if i < fold {
-				hdsKidLink(c, p, above, last)
-				one(u.Kids[i])
-				return
-			}
-			hdsKidLinkAt(c, p, above, hdsPlainMid(), last)
-			if a.hdsKidFold(c, p, done, open) {
-				if a.hds.kidsOpen == nil {
-					a.hds.kidsOpen = map[string]bool{}
-				}
-				if open {
-					delete(a.hds.kidsOpen, foldKey)
-				} else {
-					a.hds.kidsOpen[foldKey] = true
-				}
-			}
-		})
-	})
+	lead := oneFold(u.Lead, a.hdsParentRowFold(hostID, key, folded, hidden))
+	a.hdsTreeRows(c, p, tree, -1, 1, key, folded, lead, oneFold)
 	return lead
 }
 

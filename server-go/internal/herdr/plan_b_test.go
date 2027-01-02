@@ -227,6 +227,48 @@ func TestPlanBTempDirAndUnopenedWorktreeFoldIntoCallerWorkspace(t *testing.T) {
 	}
 }
 
+// A new chat is listed under the agent's that opened it: not under a person's
+// own shell, a chat of the old herdr (no labels there), one the caller names
+// another lead for, nor with no_parent.
+func TestNewChatIsListedUnderItsCaller(t *testing.T) {
+	oldDir := isDir
+	defer func() { isDir = oldDir }()
+	isDir = func(string) bool { return true }
+	snap := `{"workspaces":[{"workspace_id":"hc:s1","label":"alma","folder":"/Users/me/code/alma"}],
+		"tabs":[{"tab_id":"hc:b1","workspace_id":"hc:s1","number":1},{"tab_id":"hc:b2","workspace_id":"hc:s1","number":2}],
+		"panes":[{"pane_id":"hc:t1","tab_id":"hc:b1","workspace_id":"hc:s1","agent":"claude","agent_status":"working","cwd":"/Users/me/code/alma"},
+			{"pane_id":"hc:t2","tab_id":"hc:b2","workspace_id":"hc:s1","agent":null,"cwd":"/Users/me/code/alma"},
+			{"pane_id":"w2:p1","tab_id":"w2:t1","workspace_id":"hc:s1","agent":"claude","agent_status":"working","cwd":"/Users/me/code/alma"}]}`
+	_, reg, _, tabCreates, _ := setupPlanBHub(t, snap)
+	for _, c := range []struct{ more, want string }{
+		{`"caller_pane":"hc:t1"`, `"opener_pane":"hc:t1"`},
+		{`"caller_pane":"t1"`, ``}, // not a pane's name
+		{`"caller_pane":"hc:t1","no_parent":true`, ``},
+		{`"caller_pane":"hc:t1","lead_pane":"hc:t9"`, `"lead_pane":"hc:t9"`},
+		{`"caller_pane":"hc:t1","parent_pane":"hc:t9"`, `"parent_pane":"hc:t9"`},
+		{`"caller_pane":"hc:t2"`, ``},
+		{`"caller_pane":"w2:p1"`, ``},
+		{`"caller_pane":"hc:t77"`, ``},
+		{`"caller_workspace":"hc:s1"`, ``},
+	} {
+		*tabCreates = nil
+		got := routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"cwd":"/Users/me/code/alma","text":"go",`+c.more+`}`, 200)
+		if got.Val("error") != nil || len(*tabCreates) != 1 {
+			t.Fatalf("%s: %s, tabs %v", c.more, js(got), *tabCreates)
+		}
+		var have []string
+		for _, k := range []string{CoreOpenerParam, CoreLeadParam, CoreParentParam} {
+			if at := strings.Index((*tabCreates)[0], `"`+k+`":`); at >= 0 {
+				rest := (*tabCreates)[0][at:]
+				have = append(have, rest[:strings.IndexAny(rest, ",}")])
+			}
+		}
+		if strings.Join(have, ",") != c.want {
+			t.Errorf("%s: tab.create has %v, want %q", c.more, have, c.want)
+		}
+	}
+}
+
 func TestPlanBRefusalsAndExplicitNewWorkspace(t *testing.T) {
 	oldDir := isDir
 	defer func() { isDir = oldDir }()

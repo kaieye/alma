@@ -199,6 +199,8 @@ alma herdr new --workspace alma --group "Editor Refactor" "Implement toolbar"
 
 Chats opened with `alma herdr new` from inside a grouped herdr chat inherit the caller's group automatically (pass `--no-group` to opt out).
 
+A chat opened with `alma herdr new` from inside a herdr chat is listed under that chat, to any depth, so the user sees which agent started which. Pass `--no-parent` when the new chat has nothing to do with this one and should stand on its own.
+
 ## When herdr isn't running
 
 `alma herdr` starts Herdr Core on its own when it is installed but not running, so don't start it yourself. If `alma herdr` still says herdr is unavailable, there is no herdr to hand the work to: it isn't installed, or didn't start. Don't stop there and don't ask the user to install or open it. Do the coding work in this conversation yourself, and mention in a few words that herdr wasn't reachable. Only when the user said they want this task in herdr, tell them herdr isn't available and that the agents sidebar in Alma installs Herdr Core with one click, and wait for them.

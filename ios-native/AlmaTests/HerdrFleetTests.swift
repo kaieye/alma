@@ -287,7 +287,7 @@ final class HerdrFleetTests: XCTestCase {
         XCTAssertEqual(snap.panes.count, 7, "only the Studio's own chat went")
         XCTAssertEqual(fleet.mirrored, ["hc:box/t1"])
         XCTAssertEqual(snap.workspaces.map(\.id), ["hc:w", "hc:mine"], "an empty one on the Studio goes too, this Mac's stays")
-        XCTAssertEqual(fleet.swarmUnder(in: snap), ["kid": "own", "grandkid": "own"])
+        XCTAssertEqual(fleet.swarmParents(in: snap), ["kid": "own", "grandkid": "kid"])
         // No other computer's core known: as it came.
         XCTAssertEqual(Self.alone(raw, without: []).snapshot.panes.count, 8)
     }

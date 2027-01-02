@@ -916,21 +916,23 @@ struct AgentSwarmTeam: Equatable, Sendable {
     }
 
     /// Each of those tabs, to the tab whose row it is listed under: its
-    /// `parents` followed up to the top one.
+    /// `parents` followed up to the top one, however many there are. One that
+    /// comes round to itself is under none: it stands by itself.
     static func under(_ snapshot: HerdrSnapshot, _ teams: [AgentSwarmTeam]) -> [String: String] {
-        let direct = parents(snapshot, teams)
+        under(parents(snapshot, teams))
+    }
+
+    static func under(_ parents: [String: String]) -> [String: String] {
         var out: [String: String] = [:]
-        for (tab, first) in direct {
+        for (tab, first) in parents {
             var home = first
-            var seen: Set<String> = [tab]
-            var cycle = false
-            for _ in 0..<8 {
-                if !seen.insert(home).inserted { cycle = true; break }
-                guard let up = direct[home] else { break }
-                if up == tab { cycle = true; break }
+            var seen: Set<String> = [tab, first]
+            var round = first == tab
+            while !round, let up = parents[home] {
                 home = up
+                round = !seen.insert(up).inserted
             }
-            if !cycle && home != tab { out[tab] = home }
+            if !round { out[tab] = home }
         }
         return out
     }

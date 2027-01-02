@@ -664,11 +664,12 @@ fun AgentsHomeView(
      *  it covers the list). It stays in the section it was opened from
      *  until another is opened: it never moves under you. */
     val openRoute = (nav as? SidebarPath)?.shown
-    /** Each swarm worker's or child terminal's tab to its coordinator's/parent's,
+    /** Each swarm worker's or child terminal's tab to the top one over it,
      *  for those listed under their lead's row: only when neither was put off
      *  until later and the lead's workspace is visible in the current filter. */
     val shownSpaces = shown(snapshot).map { it.id }.toSet()
-    val swarmUnder = agents?.swarmUnder.orEmpty()
+    val swarmParents = agents?.swarmParents.orEmpty()
+    val swarmUnder = AgentSwarmTeam.under(swarmParents)
     val wholeNest = swarmUnder.filter { (w, c) -> later[w] == null && later[c] == null && snapshot.tab(c) != null }
     val nest: Map<String, String> = wholeNest.filter { (_, c) -> snapshot.tab(c)?.workspaceID in shownSpaces }
     /** The tabs out of the list's own sections: put off until later, or
@@ -1723,110 +1724,72 @@ fun AgentsHomeView(
         }
 
         /** A chat's row and, indented under it, its same-tab further agents and
-         *  nested child/worker tabs: their tabs are listed there only, never
-         *  again beside it. The finished ones fold into one row after them
-         *  (AgentKidFold). `placed`: under its folder (the Tree style). */
+         *  nested child/worker tabs, one an agent of these opened under that
+         *  one (KidTree): their tabs are listed there only, never again beside
+         *  it. The finished ones under a row fold into one row after them
+         *  (AgentKidFold). `placed`: under its folder (the Tree style).
+         *  `asked`: the pane that waits on you, which the chat's row opens
+         *  when it has no row of its own here. */
         @Composable
-        fun unitRows(tab: HerdrTab, route: String = route(tab), time: Boolean = false, dimmed: Boolean = false, placed: Boolean = false, named: Boolean = false) {
-            val sameTabPanes = if (editing) emptyList() else AgentAttention.furtherPanes(tab, snapshot)
-            val workerTabs = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
-            val all: List<Any> = sameTabPanes + workerTabs
-            val open = kidsOpen[tab.id] == true
-            val openTab = AgentKidFold.openTab(openRoute, snapshot)
-            val parentFolded = all.isNotEmpty() && tab.id in foldedParents
-            val (kids, folded, hidden) = AgentKidFold.shownWithParentFold(
-                all,
-                done = { item ->
-                    when (item) {
-                        is HerdrPane -> AgentKidFold.donePane(item, nest, openRoute)
-                        is HerdrTab -> AgentKidFold.done(item, snapshot, nest, openTab)
-                        else -> false
-                    }
-                },
-                pinned = { item ->
-                    when (item) {
-                        is HerdrPane -> AgentKidFold.pinnedPaneWhenParentFolded(item, openRoute)
-                        is HerdrTab -> AgentKidFold.pinnedWhenParentFolded(item, snapshot, openTab)
-                        else -> false
-                    }
-                },
-                open = open,
-                parentFolded = parentFolded,
-            )
-            val hasKids = kids.isNotEmpty() || folded > 0
-            val parentFold = if (all.isNotEmpty()) {
-                ParentFoldControl(folded = parentFolded, hiddenCount = hidden) { toggleParentFold(tab.id) }
-            } else {
-                null
-            }
+        fun unitRows(tab: HerdrTab, time: Boolean = false, dimmed: Boolean = false, placed: Boolean = false, named: Boolean = false, asked: HerdrPane? = null) {
+            val kids = if (editing) emptyList() else AgentAttention.kids(tab, snapshot, nest)
+            val tree = AgentAttention.kidTree(tab, kids, snapshot, swarmParents, nest, openRoute)
+            val lines = tree.lines(foldedParents) { kidsOpen[it] == true }
+            val listed = asked != null && lines.any { it.kid?.let { kid -> kid.pane ?: snapshot.leadPane(kid.tab) }?.id == asked.id }
+            val route = if (asked == null || listed) route(tab) else AgentRoute.pane(asked.id)
             val margin = HomeMargin
             val treeInk = Theme.Text.primary.copy(alpha = 0.16f)
-            val parentMod = if (hasKids) Modifier.kidTreeLine(KidTreeRole.Parent, margin, treeInk) else Modifier
-            Box(parentMod) {
-                Box(Modifier.graphicsLayer { alpha = if (dimmed && route != openRoute) 0.55f else 1f }) {
+            fun shade(route: String?) = if (dimmed && (route == null || route != openRoute)) 0.55f else 1f
+            Box(if (lines.isNotEmpty()) Modifier.kidTreeLine(KidTreePlace.Chat, margin, treeInk) else Modifier) {
+                Box(Modifier.graphicsLayer { alpha = shade(route) }) {
+                    val folded = tab.id in foldedParents
                     tabRow(
                         tab,
                         placed = placed,
                         named = named,
                         route = route,
                         time = time,
-                        parentFold = parentFold,
+                        parentFold = if (kids.isEmpty()) null else {
+                            ParentFoldControl(folded = folded, hiddenCount = if (folded) tree.hidden(-1) else 0) { toggleParentFold(tab.id) }
+                        },
                     )
                 }
             }
-            kids.forEachIndexed { j, item ->
-                val role = KidTreeRole.child(index = j, count = kids.size, hasFoldRow = folded > 0)
-                when (item) {
-                    is HerdrPane -> key("pane:" + item.id) {
-                        val paneRoute = AgentRoute.pane(item.id)
-                        val paneTitle = item.label?.takeIf { it.isNotBlank() }
-                            ?: item.topicTitle
-                            ?: item.turnTitle?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: item.displayName
-                        val st = agents?.shownStatus(item) ?: item.agentStatus
-                        Box(Modifier.fillMaxWidth().kidTreeLine(role, margin, treeInk)) {
-                            Box(
-                                Modifier
-                                    .padding(start = WorkerIndent)
-                                    .graphicsLayer { alpha = if (dimmed && paneRoute != openRoute) 0.55f else 1f },
-                            ) {
+            for (line in lines) {
+                val kid = line.kid
+                val pane = kid?.pane
+                key(if (kid == null) "kid-fold:" + line.key else if (pane != null) "pane:" + pane.id else kid.tab.id) {
+                    val kidRoute = if (kid == null) null else if (pane != null) AgentRoute.pane(pane.id) else route(kid.tab)
+                    Box(Modifier.fillMaxWidth().kidTreeLine(line.place, margin, treeInk)) {
+                        Box(Modifier.padding(start = line.place.inset).graphicsLayer { alpha = shade(kidRoute) }) {
+                            if (kid == null || kidRoute == null) {
+                                val open = kidsOpen[line.key] == true
+                                KidFoldRow(line.finished, open) { if (open) kidsOpen.remove(line.key) else kidsOpen[line.key] = true }
+                            } else if (pane != null) {
+                                val title = pane.label?.takeIf { it.isNotBlank() }
+                                    ?: pane.topicTitle
+                                    ?: pane.turnTitle?.trim()?.takeIf { it.isNotEmpty() }
+                                    ?: pane.displayName
+                                val st = agents?.shownStatus(pane) ?: pane.agentStatus
                                 IosRow(
-                                    Modifier.beforeTap { app.ready(paneRoute) },
-                                    onClick = { nav?.push(paneRoute) },
+                                    Modifier.beforeTap { app.ready(kidRoute) },
+                                    onClick = { nav?.push(kidRoute) },
                                     separator = false, contentPadding = HomeRowPadding,
                                 ) {
                                     AgentRowLine(
-                                        paneTitle, strong = st == AgentStatus.Blocked || st == AgentStatus.Done,
-                                        mark = { AgentRowMark(item.agent) },
+                                        title, strong = st == AgentStatus.Blocked || st == AgentStatus.Done,
+                                        mark = { AgentRowMark(pane.agent) },
                                         slot = { StatusAccessory(st, inRow = true) },
                                     )
                                 }
+                            } else {
+                                tabRow(
+                                    kid.tab, route = kidRoute, time = time, named = named,
+                                    parentFold = if (line.total == 0) null else {
+                                        ParentFoldControl(folded = line.folded, hiddenCount = line.hidden) { toggleParentFold(line.key) }
+                                    },
+                                )
                             }
-                        }
-                    }
-                    is HerdrTab -> key(item.id) {
-                        val childRoute = route(item)
-                        Box(Modifier.fillMaxWidth().kidTreeLine(role, margin, treeInk)) {
-                            Box(
-                                Modifier
-                                    .padding(start = WorkerIndent)
-                                    .graphicsLayer { alpha = if (dimmed && childRoute != openRoute) 0.55f else 1f },
-                            ) {
-                                tabRow(item, route = childRoute, time = time, named = named)
-                            }
-                        }
-                    }
-                }
-            }
-            if (folded > 0) {
-                key("kid-fold:" + tab.id) {
-                    Box(Modifier.fillMaxWidth().kidTreeLine(KidTreeRole.Last, margin, treeInk)) {
-                        Box(
-                            Modifier
-                                .padding(start = WorkerIndent)
-                                .graphicsLayer { alpha = if (dimmed) 0.55f else 1f },
-                        ) {
-                            KidFoldRow(folded, open) { if (open) kidsOpen.remove(tab.id) else kidsOpen[tab.id] = true }
                         }
                     }
                 }
@@ -1935,7 +1898,9 @@ fun AgentsHomeView(
         // The agents waiting on you, questions first, as rows like the
         // rest: a row opens the pane that asked. By workspace too, as on
         // the desktop: what waits on you comes first, whichever workspace or
-        // pin it is under.
+        // pin it is under. By status a chat is nowhere else, so the agents
+        // under it are here too, and one of them that asked has a row of its
+        // own.
         val needsRows = if (editing) emptyList() else AgentAttention.needsYou(snapshot, urgent, nest)
         if (needsRows.isNotEmpty()) {
             item("needs-you") {
@@ -1947,7 +1912,11 @@ fun AgentsHomeView(
                         val shownRows = if (needsYouAll) needsRows else needsRows.take(TRAY_ROWS)
                         val more = needsRows.size > TRAY_ROWS
                         shownRows.forEachIndexed { i, (tab, pane) ->
-                            key(tab.id) { tabRow(tab, route = AgentRoute.pane(pane.id)) }
+                            key(tab.id) {
+                                // In its workspace, its category or under Pinned it has them there.
+                                if (byWorkspace || bySmart || treeOn || tab.id in pins) tabRow(tab, route = AgentRoute.pane(pane.id))
+                                else unitRows(tab, asked = pane)
+                            }
                         }
                         if (more) {
                             IosRow(
@@ -2145,7 +2114,7 @@ fun AgentsHomeView(
                 }
                 if (!workingFolded) {
                     ledItems(working, "working", "working-", dimmed = true, modifier = { foldingSection().foldingRows(folds, "working") }) { tab ->
-                        unitRows(tab, route = route(tab), dimmed = true)
+                        unitRows(tab, dimmed = true)
                     }
                 }
                 if (starting != null) {
@@ -3653,47 +3622,40 @@ internal fun RowScope.FormField(
 /** Where a `.grouped` List's headers and rows start on a phone: the list's
  *  own margin. The space bar's chips and the Needs You cards start here too
  *  (5f61966f), in line with "Chats" and the rows. */
-/** How far a swarm's worker sits in from its coordinator's row, as on iOS. */
-private val WorkerIndent = AgentRowMetrics.lead
-
-/** A row's role in a parent-child agent tree, matching desktop `hdsKidLink`
- *  and iOS `KidTreeRole`. */
-internal enum class KidTreeRole {
-    Parent,
-    Middle,
-    Last,
-    ;
-
-    companion object {
-        fun child(index: Int, count: Int, hasFoldRow: Boolean): KidTreeRole =
-            if (index == count - 1 && !hasFoldRow) Last else Middle
-    }
-}
-
-/** Hairline connector drawn over a parent/child unit row (`│`, `├`, `└`),
- *  dropping from beneath the lead's agent mark to each child row. */
+/** Hairline connector drawn over a row of a chat's tree: the line to the row
+ *  (`├`, `└`) from beneath the mark of the one it is under, a short stem under
+ *  its own mark when others hang from it, and the lines of the steps before
+ *  its own that go on below it. */
 private fun Modifier.kidTreeLine(
-    role: KidTreeRole,
+    place: KidTreePlace,
     leadX: androidx.compose.ui.unit.Dp,
     ink: Color,
 ): Modifier = drawWithContent {
     drawContent()
     if (size.width <= 0f || size.height <= 0f) return@drawWithContent
     val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val rawX = (leadX + AgentRowMetrics.mark / 2).toPx()
-    val rawArmEnd = (leadX + WorkerIndent - 5.dp).toPx()
-    val x = if (rtl) size.width - rawX else rawX
-    val armEnd = if (rtl) size.width - rawArmEnd else rawArmEnd
+    /** The line under the mark of a row [step] steps in. */
+    fun trunk(step: Int): Float {
+        val at = (leadX + AgentRowMetrics.lead * step + AgentRowMetrics.mark / 2).toPx()
+        return if (rtl) size.width - at else at
+    }
+    val x = trunk(place.step - 1)
+    val arm = (AgentRowMetrics.lead - 5.dp - AgentRowMetrics.mark / 2).toPx()
     val dir = if (rtl) -1f else 1f
-    val r = minOf(6.dp.toPx(), kotlin.math.abs(armEnd - x))
+    val armEnd = x + dir * arm
+    val r = minOf(6.dp.toPx(), arm)
     val midY = size.height / 2f
     val path = androidx.compose.ui.graphics.Path().apply {
-        when (role) {
-            KidTreeRole.Parent -> {
-                val topY = (midY + AgentRowMetrics.mark.toPx() / 2 + 2.dp.toPx()).coerceAtMost(size.height)
-                moveTo(x, topY)
-                lineTo(x, size.height)
-            }
+        for (step in 1 until place.step) if (place.rails and (1 shl step) != 0) {
+            moveTo(trunk(step - 1), 0f)
+            lineTo(trunk(step - 1), size.height)
+        }
+        if (place.stem) {
+            moveTo(trunk(place.step), (midY + AgentRowMetrics.mark.toPx() / 2 + 2.dp.toPx()).coerceAtMost(size.height))
+            lineTo(trunk(place.step), size.height)
+        }
+        when (place.role) {
+            null -> {}
             KidTreeRole.Middle -> {
                 moveTo(x, 0f)
                 lineTo(x, size.height)
@@ -4159,6 +4121,26 @@ object AgentAttention {
     /** The swarm workers and nested child tabs listed under a tab's row, in herdr's order. */
     fun workers(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<String, String>): List<HerdrTab> =
         if (tab.id !in under.values) emptyList() else snapshot.tabs.filter { under[it.id] == tab.id }
+
+    /** The rows under a chat's: its own tab's further agents, then each tab
+     *  listed under it, with that one's further agents. */
+    fun kids(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<String, String>): List<KidTree.Kid> =
+        furtherPanes(tab, snapshot).map { KidTree.Kid(tab, it) } +
+            workers(tab, snapshot, under).flatMap { w -> listOf(KidTree.Kid(w)) + furtherPanes(w, snapshot).map { KidTree.Kid(w, it) } }
+
+    /** Those as the tree they are. [parents]: each tab to the one that opened
+     *  it; [open]: the route of the page beside a wide screen's list. */
+    fun kidTree(tab: HerdrTab, kids: List<KidTree.Kid>, snapshot: HerdrSnapshot, parents: Map<String, String>, under: Map<String, String>, open: String?): KidTree {
+        val openTab = AgentKidFold.openTab(open, snapshot)
+        return KidTree(
+            tab.id, kids, parents,
+            done = { if (it.pane != null) AgentKidFold.donePane(it.pane, under, open) else AgentKidFold.done(it.tab, snapshot, under, openTab) },
+            kept = {
+                if (it.pane != null) AgentKidFold.pinnedPaneWhenParentFolded(it.pane, open)
+                else AgentKidFold.pinnedWhenParentFolded(it.tab, snapshot, openTab)
+            },
+        )
+    }
 
     /** The tabs put away as Done: the chats marked, with those listed under
      *  one, which go along. A chat under another goes where that one is,

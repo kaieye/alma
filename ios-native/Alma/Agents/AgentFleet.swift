@@ -428,17 +428,14 @@ struct AgentFleet {
         await m.model.removeSmartCategory(id: HerdrScope.local(id))
     }
 
-    /// With the computer on screen alone, worked out from the snapshot the
-    /// list shows (PM-382); several computers' come from their own.
-    func swarmUnder(in snapshot: HerdrSnapshot) -> [String: String] {
-        if members.count == 1, members[0].scope == nil { return AgentSwarmTeam.under(snapshot, members[0].model.swarms) }
-        return swarmUnder
-    }
-
-    var swarmUnder: [String: String] {
+    /// Each tab an agent opened, to that agent's tab. With the computer on
+    /// screen alone, worked out from the snapshot the list shows (PM-382);
+    /// several computers' come from their own.
+    func swarmParents(in snapshot: HerdrSnapshot) -> [String: String] {
+        if members.count == 1, members[0].scope == nil { return AgentSwarmTeam.parents(snapshot, members[0].model.swarms) }
         var out: [String: String] = [:]
         for m in members {
-            for (k, v) in m.model.swarmUnder { out[HerdrScope.scoped(k, m.scope)] = HerdrScope.scoped(v, m.scope) }
+            for (k, v) in m.model.swarmParents { out[HerdrScope.scoped(k, m.scope)] = HerdrScope.scoped(v, m.scope) }
         }
         return out
     }

@@ -102,6 +102,40 @@ func TestCoreShellUnderLeadPane(t *testing.T) {
 	}
 }
 
+// A chat an agent opened gets the label its row is listed by, and no parent: a
+// parent or a lead that is named too comes first.
+func TestCoreShellUnderOpenerPane(t *testing.T) {
+	h, src := newParentSource(t)
+	dir := t.TempDir()
+	ws, err := src.Call("workspace.create", obj("label", "proj", "cwd", dir), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsID := ccStr(ccGet(ccGet(ws, "workspace"), "workspace_id"))
+	for _, c := range []struct {
+		params               []any
+		opener, lead, parent any
+	}{
+		{[]any{CoreOpenerParam, "hc:t7"}, "t7", nil, nil},
+		{[]any{CoreOpenerParam, "hc:box/t7"}, nil, nil, nil},
+		{[]any{CoreOpenerParam, "hc:t7", CoreLeadParam, "hc:t8"}, nil, "t8", nil},
+		{[]any{CoreOpenerParam, "hc:t7", CoreParentParam, "hc:t8"}, nil, nil, "t8"},
+	} {
+		p := obj("workspace_id", wsID, "cwd", dir)
+		for i := 0; i < len(c.params); i += 2 {
+			p.Set(c.params[i].(string), c.params[i+1])
+		}
+		if _, err := src.Call("tab.create", p, 5*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		run := h.runs[len(h.runs)-1]
+		labels := objOf(run["labels"])
+		if labels.Val(OpenerLabel) != c.opener || labels.Val(LeadLabel) != c.lead || run["parent"] != c.parent || labels.Val(SpaceLabel) == nil {
+			t.Fatalf("%v: terminal.run = %v", c.params, run)
+		}
+	}
+}
+
 // An hc that refuses the parent (it has no such pane) still opens the
 // thread, without one.
 func TestCoreShellParentRefusedFallsBack(t *testing.T) {
@@ -123,10 +157,10 @@ func TestRouterStripsParentPaneForOldHerdr(t *testing.T) {
 		got = objOf(p)
 		return obj(), nil
 	}}
-	if _, err := r.CallDirect("tab.create", obj("workspace_id", "w1", CoreParentParam, "hc:t7", CoreLeadParam, "hc:t7"), time.Second); err != nil {
+	if _, err := r.CallDirect("tab.create", obj("workspace_id", "w1", CoreParentParam, "hc:t7", CoreLeadParam, "hc:t7", CoreOpenerParam, "hc:t7"), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if got == nil || got.Has(CoreParentParam) || got.Has(CoreLeadParam) {
+	if got == nil || got.Has(CoreParentParam) || got.Has(CoreLeadParam) || got.Has(CoreOpenerParam) {
 		t.Fatalf("the old herdr got %v", got)
 	}
 }

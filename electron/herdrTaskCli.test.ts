@@ -213,6 +213,15 @@ describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
             body: { cwd: '/tmp/wt', caller_pane: 'w2:p1', no_group: true, text: 'work' },
         });
         expect(seen[0].body).not.toHaveProperty('new_workspace');
+        expect(seen[0].body).not.toHaveProperty('no_parent');
+    });
+
+    it('sends no_parent:true for --no-parent, and keeps it out of the task', async () => {
+        seen.length = 0;
+        await run(process.execPath, [path.resolve('bin/alma'), 'herdr', 'new', '--cwd', '/tmp/wt', '--no-parent', 'work'], {
+            env: { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: '', HC_TERMINAL_ID: 't7' },
+        });
+        expect(seen[0].body).toMatchObject({ cwd: '/tmp/wt', caller_pane: 'hc:t7', no_parent: true, text: 'work' });
     });
 
     it('sends workspace and newWorkspace:true on alma lead spawn and alma lead handoff', async () => {

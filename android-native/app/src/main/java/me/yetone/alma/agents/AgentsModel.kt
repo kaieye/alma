@@ -1639,9 +1639,6 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** False once the computer's Alma turned GET /api/herdr/swarms away. */
     private var swarmsSupported = true
 
-    /** Each swarm worker's tab, to its coordinator's tab. */
-    val swarmUnder: Map<String, String> get() = AgentSwarmTeam.under(snapshot, swarms)
-
     /** Every 30 seconds while connected, and soon after a tab opens or
      *  closes: a swarm adding workers opens their tabs. */
     private suspend fun pollSwarms() {

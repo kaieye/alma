@@ -299,6 +299,17 @@ enum DevHerdrFixture {
             panes.append(kidPane("p5a", "t5a", "w2", "claude", "working", "/Users/me/magpie", "Index API docs", "p5"))
             panes.append(kidPane("p5b", "t5b", "w2", "claude", "done", "/Users/me/magpie", "Index CLI docs", "p5"))
             panes.append(kidPane("p5c", "t5c", "w2", "claude", "done", "/Users/me/magpie", "Index guides", "p5"))
+            // ALMA_DEV_HERDR_DEEP=1: agents under those, each opened by the
+            // one over it, past the last step in.
+            if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_DEEP"] == "1" {
+                for (id, status, title, parent) in [
+                    ("4c", "working", "Measure the scroll", "4a"), ("4d", "working", "Record a trace", "4c"), ("4e", "blocked", "Read the trace", "4d"),
+                    ("4f", "working", "Compare with main", "4c"), ("4g", "done", "List the callers", "4a"), ("4h", "done", "Find the commit", "4a"),
+                ] {
+                    tabs.append(tab("t\(id)", "w1", 25, title, status))
+                    panes.append(kidPane("p\(id)", "t\(id)", "w1", "claude", status, "/Users/me/alma", title, "p\(parent)"))
+                }
+            }
         }
         // ALMA_DEV_HERDR_MANY=1: a Mac with dozens of chats, unnamed tabs
         // (herdr's numbers), each saying when it last moved, over two months.

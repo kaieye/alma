@@ -247,18 +247,18 @@ final class AgentAttentionTests: XCTestCase {
         for w in tabs.dropFirst() { under[w] = "lead" }
         let kids = AgentAttention.furtherAgents(snap.tab("lead")!, snap, under: under)
         let open = AgentRoute.pane("p5")
-        let folded = AgentAttention.kidsShown(kids, under: under, open: open, unfolded: false)
-        XCTAssertEqual(folded.folded, 3)
-        XCTAssertEqual(folded.shown.map(\.id), ["s1", "p2", "p4", "p5"])
-        let all = AgentAttention.kidsShown(kids, under: under, open: open, unfolded: true)
-        XCTAssertEqual(all.folded, 3)
-        XCTAssertEqual(all.shown.count, kids.count)
+        let tree = AgentAttention.kidTree(kids, of: "lead", snap, parents: under, under: under, open: open)
+        let folded = tree.lines(folded: [], opened: [])
+        XCTAssertEqual(folded.last?.kind, .finished(3))
+        XCTAssertEqual(folded.compactMap(\.pane?.id), ["s1", "p2", "p4", "p5"])
+        let all = tree.lines(folded: [], opened: ["lead"])
+        XCTAssertEqual(all.last?.kind, .finished(3))
+        XCTAssertEqual(all.compactMap(\.pane).count, kids.count)
         // A worker's tab open is the worker's chat open.
         XCTAssertFalse(AgentAttention.kidDone(snap.pane("p1")!, under: under, open: AgentRoute.tab("w1")))
         // One finished stays a row: a fold row would save nothing.
-        let one = AgentAttention.kidsShown(kids.filter { ["p1", "p2"].contains($0.id) }, under: under, open: nil, unfolded: false)
-        XCTAssertEqual(one.folded, 0)
-        XCTAssertEqual(one.shown.count, 2)
+        let one = AgentAttention.kidTree(kids.filter { ["p1", "p2"].contains($0.id) }, of: "lead", snap, parents: under, under: under, open: nil)
+        XCTAssertEqual(one.lines(folded: [], opened: []).map(\.pane?.id), ["p1", "p2"])
     }
 
     /// X: @Orz_C — 1 main agent + 4 child agents (2 same-tab helpers + 2
@@ -303,14 +303,6 @@ final class AgentAttentionTests: XCTestCase {
         XCTAssertTrue(split.settled.isEmpty)
     }
 
-    func testKidTreeRoleAssignment() {
-        XCTAssertEqual(KidTreeRole.child(index: 0, count: 1, hasFoldRow: false), .last)
-        XCTAssertEqual(KidTreeRole.child(index: 0, count: 1, hasFoldRow: true), .middle)
-        XCTAssertEqual(KidTreeRole.child(index: 0, count: 2, hasFoldRow: false), .middle)
-        XCTAssertEqual(KidTreeRole.child(index: 1, count: 2, hasFoldRow: false), .last)
-        XCTAssertEqual(KidTreeRole.child(index: 1, count: 2, hasFoldRow: true), .middle)
-    }
-
     func testParentFoldHidesWorkingAndDoneKeepsBlockedAndOpen() {
         func pane(_ id: String, tab: String, _ status: String, parent: String? = nil) -> JSONValue {
             var o: [String: JSONValue] = ["pane_id": .string(id), "workspace_id": "w1", "tab_id": .string(tab), "agent": "claude", "agent_status": .string(status)]
@@ -337,22 +329,17 @@ final class AgentAttentionTests: XCTestCase {
         let open = AgentRoute.pane("p5")
 
         // Expanded parent keeps existing finished-fold logic.
-        let expanded = AgentAttention.kidsShown(kids, under: under, open: open, unfolded: false, parentFolded: false)
-        XCTAssertEqual(expanded.hidden, 0)
-        XCTAssertEqual(expanded.folded, 0)
-        XCTAssertEqual(expanded.shown.count, kids.count)
+        let tree = AgentAttention.kidTree(kids, of: "lead", snap, parents: under, under: under, open: open)
+        XCTAssertEqual(tree.lines(folded: [], opened: []).map(\.pane?.id), kids.map(\.id))
 
         // Collapsed parent hides working, done, and split children, keeping only blocked and open.
-        let collapsed = AgentAttention.kidsShown(kids, under: under, open: open, unfolded: false, parentFolded: true)
-        XCTAssertEqual(collapsed.folded, 0)
-        XCTAssertEqual(collapsed.hidden, 4)
-        XCTAssertEqual(collapsed.shown.map(\.id), ["p4", "p5"])
+        XCTAssertEqual(tree.hidden(under: -1), 4)
+        XCTAssertEqual(tree.lines(folded: ["lead"], opened: []).map(\.pane?.id), ["p4", "p5"])
 
         // Single working child collapses completely.
-        let single = AgentAttention.kidsShown(kids.filter { $0.id == "p1" }, under: under, open: nil, unfolded: false, parentFolded: true)
-        XCTAssertTrue(single.shown.isEmpty)
-        XCTAssertEqual(single.folded, 0)
-        XCTAssertEqual(single.hidden, 1)
+        let single = AgentAttention.kidTree(kids.filter { $0.id == "p1" }, of: "lead", snap, parents: under, under: under, open: nil)
+        XCTAssertEqual(single.lines(folded: ["lead"], opened: []), [])
+        XCTAssertEqual(single.hidden(under: -1), 1)
 
         // Storage encoding round-trip.
         let encoded = AgentAttention.encodeFoldedParents(["t2", "t1", ""])

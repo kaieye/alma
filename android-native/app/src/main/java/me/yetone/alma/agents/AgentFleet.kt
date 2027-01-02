@@ -299,9 +299,10 @@ class AgentFleet(
     /** Whether the computer of this tab keeps the chats marked Done. */
     fun keepsDone(tabID: String): Boolean = member(tabID)?.model?.doneTabs != null
 
-    val swarmUnder: Map<String, String>
+    /** Each tab an agent opened, to that agent's tab. */
+    val swarmParents: Map<String, String>
         get() = buildMap {
-            for (m in members) for ((k, v) in AgentSwarmTeam.under(snapshotOf(m), m.model.swarms)) put(HerdrScope.scoped(k, m.scope), HerdrScope.scoped(v, m.scope))
+            for (m in members) for ((k, v) in AgentSwarmTeam.parents(snapshotOf(m), m.model.swarms)) put(HerdrScope.scoped(k, m.scope), HerdrScope.scoped(v, m.scope))
         }
 
     /** Every computer's Alma leads, by the ids the list knows. */

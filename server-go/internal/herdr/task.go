@@ -769,6 +769,9 @@ type taskRequest struct {
 	// leadPane is parentPane for a chat Herdr Core is to keep no parent of,
 	// only the label its row is listed by (LeadLabel): a swarm's worker.
 	leadPane string
+	// byCaller lists the new chat under callerPane's, when that is an
+	// agent's: only a label (OpenerLabel).
+	byCaller bool
 	// ownWords says the text is Alma's (a swarm's brief, a thread's report),
 	// not a person's: its `alma` commands may name the chat (namePane).
 	ownWords bool
@@ -799,6 +802,9 @@ func (req *taskRequest) under(p *jsonx.Object) {
 	}
 	if isCoreID(req.leadPane) {
 		p.Set(CoreLeadParam, req.leadPane)
+	}
+	if req.byCaller && isCoreID(req.callerPane) {
+		p.Set(CoreOpenerParam, req.callerPane)
 	}
 }
 
@@ -1189,6 +1195,8 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		return nil, errHubDefer
 	}
 	all := coreFirst(listWorkspaces(snap))
+	// A person's own terminal is no chat to list one under.
+	req.byCaller = req.byCaller && slices.ContainsFunc(snap.panes, func(p snapPane) bool { return p.id == req.callerPane && p.agent != "" })
 
 	if req.pane != "" {
 		var ws *workspaceSummary

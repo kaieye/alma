@@ -123,6 +123,7 @@ func (s *Service) farCall(ctx context.Context, method string, params any) (statu
 	}
 	rt := s.Runtime
 	machine, q, took := "", p.Clone(), time.Duration(0)
+	q.Delete(CoreOpenerParam) // a chat of this computer, nothing there
 	space, _ := strAt(p, "workspace_id")
 	switch method {
 	case "tab.create":

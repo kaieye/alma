@@ -75,7 +75,7 @@ func (s *Service) InboxPanes() ([]InboxPane, bool) {
 			x.Mesh, _, _ = MeshOf(fromCoreID(x.ID), strVal(p, "machine_id"))
 		}
 		x.Up = up[x.ID]
-		if x.Up == "" {
+		if x.Up == "" && p.Val(openedKey) != true {
 			x.Up = strVal(p, "parent_pane_id")
 		}
 		if x.Up == x.ID {

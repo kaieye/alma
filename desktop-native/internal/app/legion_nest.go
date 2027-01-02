@@ -9,7 +9,6 @@ package app
 // members or Herdr commander + Alma members) squads.
 
 import (
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1451,7 +1450,7 @@ func (a *App) hdsMatchLegionKids(tree *lgNestTree, kids []herdr.Conversation, ho
 	}
 	// Pass 2: propagate subagent tabs (Under) and split panes (same Tab.ID)
 	// to their parent member agent.
-	for pass := 0; pass < 4; pass++ {
+	for range kids { // one further down the tree each time
 		changed := false
 		for i, k := range kids {
 			if assigned[i] >= 0 {
@@ -1549,63 +1548,6 @@ func (a *App) hdsMatchLegionKids(tree *lgNestTree, kids []herdr.Conversation, ho
 		res = append(res, g)
 	}
 	return res
-}
-
-// hdsUnitHasSubKids checks whether any child in u.Kids is nested under another
-// child in u.Kids (multi-level non-Legion tree: c → w → h or w → split pane).
-func hdsUnitDirectTree(u hdsUnit) (topKids []herdr.Conversation, subByParent map[string][]herdr.Conversation) {
-	if len(u.Kids) < 2 {
-		return u.Kids, nil
-	}
-	kidLeadByTab := map[string]string{}
-	for _, k := range u.Kids {
-		if hdsIsLead(k) {
-			kidLeadByTab[k.Tab.ID] = k.RowID()
-		}
-	}
-	for _, k := range u.Kids {
-		parentRow := ""
-		if !hdsIsLead(k) {
-			if lid, ok := kidLeadByTab[k.Tab.ID]; ok && lid != k.RowID() {
-				parentRow = lid
-			}
-		} else if k.Under != "" && k.Under != u.Lead.Tab.ID {
-			if lid, ok := kidLeadByTab[k.Under]; ok && lid != k.RowID() {
-				parentRow = lid
-			}
-		}
-		if parentRow != "" {
-			if subByParent == nil {
-				subByParent = map[string][]herdr.Conversation{}
-			}
-			subByParent[parentRow] = append(subByParent[parentRow], k)
-		} else {
-			topKids = append(topKids, k)
-		}
-	}
-	if len(subByParent) == 0 {
-		return u.Kids, nil
-	}
-	// Flatten any 3+ level Herdr sub-sub-kids onto their depth-1 parent so nothing drops.
-	placed := map[string]bool{}
-	for _, k := range topKids {
-		placed[k.RowID()] = true
-	}
-	for _, subs := range subByParent {
-		for _, k := range subs {
-			placed[k.RowID()] = true
-		}
-	}
-	for _, k := range u.Kids {
-		if !placed[k.RowID()] {
-			topKids = append(topKids, k)
-		}
-	}
-	// Ensure deterministic order: topKids preserve u.Kids order.
-	if slices.ContainsFunc(topKids, func(k herdr.Conversation) bool { return len(subByParent[k.RowID()]) > 0 }) {
-		return topKids, subByParent
-	}
-	return u.Kids, nil
 }
 
 // lgFlatGrow is dst emptied, with room for n rows: its own array when that

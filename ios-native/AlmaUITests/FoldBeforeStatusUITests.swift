@@ -23,6 +23,46 @@ final class FoldBeforeStatusUITests: XCTestCase {
         agents("agents-large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"], large: true)
     }
 
+    /// Agents under agents under agents: each level folds by its own button,
+    /// and a folded one keeps a row that asks something in sight, with the
+    /// ones it is under.
+    func testAgentsUnderAgents() {
+        let app = launch(["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_TREE": "1", "ALMA_DEV_HERDR_DEEP": "1"], ["-agents.workspace", "w1"])
+        let fold = { app.buttons["agentsParentFold:\($0 as String)"].firstMatch }
+        let row = { app.staticTexts[$0 as String].firstMatch }
+        let done = app.buttons["2 finished"].firstMatch
+        XCTAssertTrue(fold("t4").waitForExistence(timeout: 60), app.debugDescription)
+        sleep(2)
+        // A run that stopped halfway leaves a level folded.
+        for tab in ["t4", "t4a", "t4c"] where fold(tab).label.hasPrefix("Show") { press(fold(tab)); sleep(1) }
+        for _ in 0..<6 where !row("Compare with main").isHittable { app.swipeUp(velocity: .slow) }
+        sleep(1)
+        shot("agents-deep-open")
+        for t in ["Fix iPad scroll", "Measure the scroll", "Record a trace", "Read the trace", "Compare with main"] { XCTAssertTrue(row(t).exists, "no row: \(t)") }
+        let x = ["Fix iPad scroll", "Measure the scroll", "Record a trace", "Read the trace", "Compare with main"].map { row($0).frame.minX }
+        XCTAssertLessThan(x[0], x[1]); XCTAssertLessThan(x[1], x[2])
+        XCTAssertEqual(x[2], x[3], accuracy: 1, "past the last step in")
+        XCTAssertEqual(x[2], x[4], accuracy: 1)
+
+        let way = { for t in ["Measure the scroll", "Record a trace", "Read the trace"] { XCTAssertTrue(row(t).exists, "on the way to the one that asks, and hidden: \(t)") } }
+        press(fold("t4c"))
+        XCTAssertTrue(row("Compare with main").waitForNonExistence(timeout: 5), "the level didn't fold")
+        sleep(1)
+        shot("agents-deep-inner-folded")
+        XCTAssertTrue(done.exists, "the level over it folded too")
+        way()
+
+        press(fold("t4a"))
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "the level over it didn't fold")
+        sleep(1)
+        shot("agents-deep-outer-folded")
+        way()
+        press(fold("t4a"))
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "the level didn't unfold")
+        XCTAssertFalse(row("Compare with main").exists, "the inner level's own fold was forgotten")
+        XCTAssertFalse(app.buttons["composerMore"].exists, "a button opened the chat")
+    }
+
     private func agents(_ name: String, _ args: [String] = [], large: Bool = false) {
         let app = launch(["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_TREE": "1"], ["-agents.workspace", "w1"] + args)
         let fold = app.buttons["agentsParentFold:t4"].firstMatch, kid = app.staticTexts["Fix iPad scroll"].firstMatch

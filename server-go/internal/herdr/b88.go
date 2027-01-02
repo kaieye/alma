@@ -715,6 +715,8 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 	if callerPane == "" {
 		callerPane = trimmedStr(b.Val("callerPane"))
 	}
+	callerPane = normalizePaneRef(callerPane)
+	parentPane, leadPane := normalizePaneRef(trimmedStr(b.Val("parent_pane"))), normalizePaneRef(trimmedStr(b.Val("lead_pane")))
 	newWorkspace := b.Val("new_workspace") == true || b.Val("newWorkspace") == true
 	worktreeBase := trimmedStr(b.Val("worktree_base"))
 	if worktreeBase == "" {
@@ -735,8 +737,9 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		env:             sanitizeAgentEnv(b.Val("env")),
 		callerWorkspace: callerWorkspace,
 		callerPane:      callerPane,
-		parentPane:      normalizePaneRef(trimmedStr(b.Val("parent_pane"))),
-		leadPane:        normalizePaneRef(trimmedStr(b.Val("lead_pane"))),
+		parentPane:      parentPane,
+		leadPane:        leadPane,
+		byCaller:        parentPane == "" && leadPane == "" && b.Val("no_parent") != true,
 		ownWords:        h.ownWords,
 	})
 	if err != nil {

@@ -918,6 +918,9 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 					sess = sessionOf(t, agent)
 				}
 				p.Set("agent_session", sess)
+				if t.Val(openedKey) == true {
+					p.Set(openedKey, true)
+				}
 				if parent != "" {
 					if placed[parent] {
 						p.Set("parent_pane_id", CorePrefix+parent)

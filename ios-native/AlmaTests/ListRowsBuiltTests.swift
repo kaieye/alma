@@ -126,8 +126,16 @@ final class ListRowsBuiltTests: XCTestCase {
     private func tab(_ id: String) -> HerdrTab { HerdrSnapshot(DuoSideSwitchCostTests.bigSnapshot(tabs: 12)).tab(id)! }
     private func pane(_ id: String) -> HerdrPane { HerdrSnapshot(DuoSideSwitchCostTests.bigSnapshot(tabs: 12)).pane(id)! }
 
+    /// A chat with the agents of `ids` right under it, and `finished` more
+    /// behind the row that opens them.
+    private func kids(of tab: String, _ ids: [String], finished: Int = 0) -> KidVisibility {
+        var lines = ids.map { KidTree.Line(kind: .agent(pane($0)), key: $0, place: KidTreePlace(role: .middle, step: 1)) }
+        if finished > 0 { lines.append(.init(kind: .finished(finished), key: tab, place: KidTreePlace(role: .last, step: 1))) }
+        return KidVisibility(total: ids.count + finished, lines: lines, hidden: 0, parentFolded: false)
+    }
+
     func testAChatsAgentsFollowItAndEachLineHasItsOwnID() {
-        let kids = KidVisibility(total: 4, shown: [pane("p5"), pane("p6")], folded: 2, hidden: 2, parentFolded: false)
+        let kids = kids(of: "t1", ["p5", "p6"], finished: 2)
         let lines = AgentLine.of(tab("t1"), id: "a", kids: kids) + AgentLine.of(tab("t2"), id: "b", kids: .empty)
         XCTAssertEqual(lines.map(\.id), ["a", "kid:t1:p5", "kid:t1:p6", "kid-fold:t1", "b"])
         XCTAssertEqual(lines.map(\.isChat), [true, false, false, false, true])
@@ -135,18 +143,8 @@ final class ListRowsBuiltTests: XCTestCase {
         XCTAssertEqual(lines.map(\.isFold), [false, false, false, true, false])
     }
 
-    func testTheLastAgentClosesTheTreeUnlessARowFollows() {
-        func roles(folded: Int) -> [KidTreeRole] {
-            AgentLine.of(tab("t1"), id: "a", kids: KidVisibility(total: 2, shown: [pane("p5"), pane("p6")], folded: folded, hidden: 0, parentFolded: false)).compactMap {
-                if case .kid(_, let role) = $0.kind { role } else { nil }
-            }
-        }
-        XCTAssertEqual(roles(folded: 0), [.middle, .last])
-        XCTAssertEqual(roles(folded: 1), [.middle, .middle])
-    }
-
     func testADragOverTheRowsMovesTheChatAmongTheChats() {
-        let kids = KidVisibility(total: 2, shown: [pane("p5"), pane("p6")], folded: 0, hidden: 0, parentFolded: false)
+        let kids = kids(of: "t1", ["p5", "p6"])
         // a, its two agents, b, c.
         let lines = AgentLine.of(tab("t1"), id: "a", kids: kids) + AgentLine.of(tab("t2"), id: "b", kids: .empty) + AgentLine.of(tab("t3"), id: "c", kids: .empty)
         func move(_ from: Int, _ to: Int) -> [Int] { let m = AgentLine.chatMove(lines, from: [from], to: to, in: ["t1", "t2", "t3"].map(tab)); return Array(m.from) + [m.to] }

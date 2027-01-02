@@ -580,6 +580,23 @@ func TestInboxHerdrRounds(t *testing.T) {
 	g.want("")
 }
 
+// A worker's reply is its coordinator's to read: no row. A chat an agent opened
+// with `alma herdr new` stands under that agent's in the list too, but nobody
+// is told for it, so what it says at its end is in the inbox.
+func TestInboxHerdrUnderAnother(t *testing.T) {
+	g := newInboxRig(t)
+	with := func(id, status, more string) string {
+		return strings.Replace(inboxPane(id, status), `{`, `{"parent_pane_id":"p1",`+more, 1)
+	}
+	panes := func(status string) string {
+		return inboxPane("p1", "working") + "," + with("p2", status, ``) + "," + with("p3", status, `"opened_by_chat":true,`)
+	}
+	g.herdr(panes("working"))
+	g.want("")
+	g.now(panes("done"))
+	g.want("review herdr:p3 reply")
+}
+
 // A terminal two computers list has one name in the inbox of both.
 func TestInboxHerdrMesh(t *testing.T) {
 	g := newInboxRig(t)

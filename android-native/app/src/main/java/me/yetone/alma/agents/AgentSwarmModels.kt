@@ -619,27 +619,17 @@ data class AgentSwarmTeam(val lead: String, val panes: List<String>) {
         }
 
         /** Each of those tabs, to the tab whose row it is listed under: its
-         *  [parents] followed up to the top one. */
-        fun under(snapshot: HerdrSnapshot, teams: List<AgentSwarmTeam>): Map<String, String> {
-            val direct = parents(snapshot, teams)
+         *  [parents] followed up to the top one, however many there are. One
+         *  that comes round to itself is under none: it stands by itself. */
+        fun under(snapshot: HerdrSnapshot, teams: List<AgentSwarmTeam>): Map<String, String> = under(parents(snapshot, teams))
+
+        fun under(parents: Map<String, String>): Map<String, String> {
             val out = HashMap<String, String>()
-            for ((tab, first) in direct) {
+            for ((tab, first) in parents) {
                 var home = first
                 val seen = hashSetOf(tab)
-                var cycle = false
-                for (i in 0 until 8) {
-                    if (!seen.add(home)) {
-                        cycle = true
-                        break
-                    }
-                    val up = direct[home] ?: break
-                    if (up == tab) {
-                        cycle = true
-                        break
-                    }
-                    home = up
-                }
-                if (!cycle && home != tab) out[tab] = home
+                while (seen.add(home)) home = parents[home] ?: break
+                if (home !in parents) out[tab] = home
             }
             return out
         }

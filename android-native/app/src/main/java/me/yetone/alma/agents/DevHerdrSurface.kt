@@ -386,7 +386,29 @@ internal object DevHerdrFixture {
         return JsonValue.of("start" to 0, "end" to 4000, "items" to items)
     }
 
-    private class Chat(val ws: String, val agent: String, val status: String, val title: String, val kind: String? = null, val asleep: Boolean = false)
+    /** [over]: the number (from 1) of the chat this one stands under. */
+    private class Chat(val ws: String, val agent: String, val status: String, val title: String, val kind: String? = null, val asleep: Boolean = false, val over: Int? = null)
+
+    /** Agents under the working chat (ALMA_DEV_HERDR_TREE=1), and under those,
+     *  past the last step in (ALMA_DEV_HERDR_DEEP=1 too), as on iOS. [at]:
+     *  how many chats come before them. */
+    private fun tree(at: Int): List<Chat> {
+        if (DevFlags.env("ALMA_DEV_HERDR_TREE") != "1") return emptyList()
+        val kids = listOf(
+            Chat("w1", "claude", "working", "Fix list scroll", over = 2),
+            Chat("w1", "claude", "done", "Update the tests", over = 2),
+            Chat("w1", "claude", "done", "Write the docs", over = 2),
+        )
+        if (DevFlags.env("ALMA_DEV_HERDR_DEEP") != "1") return kids
+        return kids + listOf(
+            Chat("w1", "claude", "working", "Measure the scroll", over = at + 1),
+            Chat("w1", "claude", "working", "Record a trace", over = at + 4),
+            Chat("w1", "claude", "blocked", "Read the trace", "approve", over = at + 5),
+            Chat("w1", "claude", "working", "Compare with main", over = at + 4),
+            Chat("w1", "claude", "done", "List the callers", over = at + 1),
+            Chat("w1", "claude", "done", "Find the commit", over = at + 1),
+        )
+    }
 
     private fun snapshot(spaces: List<Pair<String, String>>, chats: List<Chat>, minutesFrom: Int, session: String): HerdrSnapshot {
         val now = System.currentTimeMillis()
@@ -404,6 +426,7 @@ internal object DevHerdrFixture {
             )
             if (c.kind != null) pane += "blocked_kind" to c.kind
             if (c.asleep) pane += "sleeping" to true
+            if (c.over != null) pane += "parent_pane_id" to "p${c.over}"
             // ALMA_DEV_HERDR_FOLDERGONE=1: the first chat's folder was taken away.
             if (session == "here" && id == "3" && DevFlags.env("ALMA_DEV_HERDR_FOLDERGONE") != null) pane += "folder_gone" to "/Users/me/wt/alma-fix"
             if (session == "here" && id == "3" && DevFlags.env("ALMA_DEV_HERDR_SCHEDSEND") != null) {
@@ -443,17 +466,14 @@ internal object DevHerdrFixture {
                 .zip(if (DevFlags.env("ALMA_DEV_HERDR_SPACES") == "deep") listOf("lab/", "lab/x/", "lab/x/", "work/", "work/", "", "work/airpods/") else List(7) { "" })
                 .mapIndexed { i, (n, over) -> "w${i + 3}" to over + n }
         else emptyList()
-        return snapshot(
-            listOf("w1" to "alma", "w2" to "magpie") + many,
-            listOf(
-                Chat("w1", "claude", "blocked", "Ship the multi-computer list", "approve"),
-                Chat("w1", "codex", "working", "Port the fleet to Android"),
-                Chat("w2", "claude", if (subtree != null) "working" else "done", "Relay reconnect metrics"),
-                Chat("w2", "claude", "idle", "Tidy the settings page", asleep = true),
-            ) + (if (DevFlags.env("ALMA_DEV_HERDR_AGYCRON") == "1") listOf(Chat("w1", "agy", "idle", "Daily commit digest")) else emptyList()) +
-                many.map { (id, n) -> Chat(id, "claude", "idle", "Look around $n") },
-            minutesFrom = 0, session = "here",
-        )
+        val chats = listOf(
+            Chat("w1", "claude", "blocked", "Ship the multi-computer list", "approve"),
+            Chat("w1", "codex", "working", "Port the fleet to Android"),
+            Chat("w2", "claude", if (subtree != null) "working" else "done", "Relay reconnect metrics"),
+            Chat("w2", "claude", "idle", "Tidy the settings page", asleep = true),
+        ) + (if (DevFlags.env("ALMA_DEV_HERDR_AGYCRON") == "1") listOf(Chat("w1", "agy", "idle", "Daily commit digest")) else emptyList()) +
+            many.map { (id, n) -> Chat(id, "claude", "idle", "Look around $n") }
+        return snapshot(listOf("w1" to "alma", "w2" to "magpie") + many, chats + tree(chats.size), minutesFrom = 0, session = "here")
     }
 
     /** Another paired computer: herdr's own ids, the same as the first's. */

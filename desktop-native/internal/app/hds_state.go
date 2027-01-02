@@ -110,7 +110,7 @@ type hdsState struct {
 	cores map[string]*hdsCoreEnt
 	// lists is the agents list's steps after it (hds_listmemo.go).
 	lists hdsListMemo
-	// kidsOpen: the leads whose finished children are unfolded (hds_nest.go).
+	// kidsOpen: the rows whose finished children are unfolded (hds_unit_tree.go).
 	kidsOpen map[string]bool
 	// merge is the herdr agents listed in Alma's sidebar (hds_merge.go).
 	merge hdsMergeState

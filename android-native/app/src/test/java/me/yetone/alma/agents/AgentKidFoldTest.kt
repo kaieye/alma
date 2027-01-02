@@ -28,6 +28,9 @@ class AgentKidFoldTest {
         )
     }
 
+    private fun tree(snap: HerdrSnapshot, kids: List<HerdrTab>, under: Map<String, String>, open: String? = null): KidTree =
+        AgentAttention.kidTree(snap.tab("lead")!!, kids.map { KidTree.Kid(it) }, snap, under, under, open)
+
     @Test fun foldsFinishedChildren() {
         val snap = snapshot(
             listOf(
@@ -44,20 +47,17 @@ class AgentKidFoldTest {
         val kids = listOf("w1", "w2", "w3", "w4", "h1", "s1", "w5").map { snap.tab(it)!! }
         val openTab = AgentKidFold.openTab(AgentRoute.pane("w5p"), snap)
         assertEquals("w5", openTab)
-        val done = { t: HerdrTab -> AgentKidFold.done(t, snap, under, openTab) }
+        val tree = tree(snap, kids, under, AgentRoute.pane("w5p"))
+        val shut = tree.lines(emptySet()) { false }
+        assertEquals(3, shut.last().finished)
+        assertEquals(listOf("w2", "w4", "s1", "w5"), shut.mapNotNull { it.kid?.tab?.id })
 
-        val (shown, folded) = AgentKidFold.shown(kids, done, open = false)
-        assertEquals(3, folded)
-        assertEquals(listOf("w2", "w4", "s1", "w5"), shown.map { it.id })
-
-        val (all, folded2) = AgentKidFold.shown(kids, done, open = true)
-        assertEquals(3, folded2)
-        assertEquals(kids.size, all.size)
+        val all = tree.lines(emptySet()) { true }
+        assertEquals(3, all.last().finished)
+        assertEquals(kids.size, all.count { it.kid != null })
 
         // One finished child stays a row: a fold row would save nothing.
-        val (one, none) = AgentKidFold.shown(kids.take(2), done, open = false)
-        assertEquals(0, none)
-        assertEquals(2, one.size)
+        assertEquals(listOf("w1", "w2"), tree(snap, kids.take(2), under).lines(emptySet()) { false }.map { it.kid?.tab?.id })
     }
 
     @Test fun aChildAtWorkAgainUnfolds() {
@@ -66,9 +66,8 @@ class AgentKidFoldTest {
         assertTrue(AgentKidFold.done(idle.tab("w1")!!, idle, under, null))
         val back = snapshot(listOf(K("w1", "working"), K("w2", "idle")))
         assertFalse(AgentKidFold.done(back.tab("w1")!!, back, under, null))
-        val (shown, folded) = AgentKidFold.shown(listOf("w1", "w2").map { back.tab(it)!! }, { AgentKidFold.done(it, back, under, null) }, open = false)
-        assertEquals(0, folded)
-        assertEquals(2, shown.size)
+        val lines = tree(back, listOf("w1", "w2").map { back.tab(it)!! }, under).lines(emptySet()) { false }
+        assertEquals(listOf("w1", "w2"), lines.map { it.kid?.tab?.id })
     }
 
     @Test fun parsesParentPane() {
@@ -81,14 +80,6 @@ class AgentKidFoldTest {
         assertEquals("3 finished", AgentKidFold.label(3, lang = "en"))
         assertEquals("3 个已完成", AgentKidFold.label(3, lang = "zh"))
         assertEquals("완료 3개", AgentKidFold.label(3, lang = "ko"))
-    }
-
-    @Test fun kidTreeRoleAssignment() {
-        assertEquals(KidTreeRole.Last, KidTreeRole.child(index = 0, count = 1, hasFoldRow = false))
-        assertEquals(KidTreeRole.Middle, KidTreeRole.child(index = 0, count = 1, hasFoldRow = true))
-        assertEquals(KidTreeRole.Middle, KidTreeRole.child(index = 0, count = 2, hasFoldRow = false))
-        assertEquals(KidTreeRole.Last, KidTreeRole.child(index = 1, count = 2, hasFoldRow = false))
-        assertEquals(KidTreeRole.Middle, KidTreeRole.child(index = 1, count = 2, hasFoldRow = true))
     }
 
     @Test fun fiveAgentTreeMixedTabsAndLeadPanePriority() {
@@ -136,20 +127,10 @@ class AgentKidFoldTest {
         assertTrue(settled.isEmpty())
 
         // Finished same-tab helper + finished separate-tab child fold together (2 finished -> folded=2).
-        val combined: List<Any> = sameTabKids + workerTabs
-        val (shown, folded) = AgentKidFold.shown(
-            combined,
-            { item ->
-                when (item) {
-                    is HerdrPane -> AgentKidFold.donePane(item, under, null)
-                    is HerdrTab -> AgentKidFold.done(item, snap, under, null)
-                    else -> false
-                }
-            },
-            open = false,
-        )
-        assertEquals(2, folded)
-        assertEquals(2, shown.size)
+        val kids = AgentAttention.kids(mainTab, snap, under)
+        val lines = AgentAttention.kidTree(mainTab, kids, snap, under, under, null).lines(emptySet()) { false }
+        assertEquals(listOf("p-c1", "t-c3", null), lines.map { it.kid?.pane?.id ?: it.kid?.tab?.id })
+        assertEquals(2, lines.last().finished)
     }
 
     @Test fun parentFoldHidesWorkingAndDoneKeepsBlockedAndOpen() {
@@ -165,43 +146,19 @@ class AgentKidFoldTest {
         )
         val under = listOf("w1", "w2", "w3", "w4", "w5").associateWith { "lead" }
         val kids = listOf("w1", "w2", "w3", "w4", "w5", "s1").map { snap.tab(it)!! }
-        val openTab = AgentKidFold.openTab(AgentRoute.pane("w5p"), snap)
+        val tree = tree(snap, kids, under, AgentRoute.pane("w5p"))
 
         // Expanded parent keeps existing finished-fold behavior.
-        val expanded = AgentKidFold.shownWithParentFold(
-            kids,
-            done = { AgentKidFold.done(it, snap, under, openTab) },
-            pinned = { AgentKidFold.pinnedWhenParentFolded(it, snap, openTab) },
-            open = false,
-            parentFolded = false,
-        )
-        assertEquals(0, expanded.hidden)
-        assertEquals(0, expanded.folded)
-        assertEquals(kids.size, expanded.shown.size)
+        assertEquals(kids.map { it.id }, tree.lines(emptySet()) { false }.map { it.kid?.tab?.id })
 
         // Collapsed parent hides working, done, and split children, keeping only blocked and open.
-        val collapsed = AgentKidFold.shownWithParentFold(
-            kids,
-            done = { AgentKidFold.done(it, snap, under, openTab) },
-            pinned = { AgentKidFold.pinnedWhenParentFolded(it, snap, openTab) },
-            open = false,
-            parentFolded = true,
-        )
-        assertEquals(0, collapsed.folded)
-        assertEquals(4, collapsed.hidden)
-        assertEquals(listOf("w4", "w5"), collapsed.shown.map { it.id })
+        assertEquals(4, tree.hidden(-1))
+        assertEquals(listOf("w4", "w5"), tree.lines(setOf("lead")) { false }.map { it.kid?.tab?.id })
 
         // Single working child collapses completely.
-        val single = AgentKidFold.shownWithParentFold(
-            listOf(snap.tab("w1")!!),
-            done = { AgentKidFold.done(it, snap, under, null) },
-            pinned = { AgentKidFold.pinnedWhenParentFolded(it, snap, null) },
-            open = false,
-            parentFolded = true,
-        )
-        assertTrue(single.shown.isEmpty())
-        assertEquals(0, single.folded)
-        assertEquals(1, single.hidden)
+        val single = tree(snap, kids.take(1), under)
+        assertTrue(single.lines(setOf("lead")) { false }.isEmpty())
+        assertEquals(1, single.hidden(-1))
 
         // Storage round-trip.
         val encoded = AgentKidFold.encodeFoldedParents(setOf("t2", "t1", ""))

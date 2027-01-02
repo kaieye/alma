@@ -425,19 +425,6 @@ func TestLegionNestHerdrHelpers(t *testing.T) {
 	if owners["t_sco"] == nil || owners["t_sco"].LeadRef != "alma:cmd2" {
 		t.Fatalf("alma owners = %+v", owners)
 	}
-
-	// Non-Legion multi-level Herdr unit: c → w → h preserves depth 2.
-	u := hdsUnit{
-		Lead: hdsConv("c", herdr.StatusIdle),
-		Kids: []herdr.Conversation{
-			hdsWorker("w", "c", herdr.StatusIdle),
-			hdsWorker("h", "w", herdr.StatusIdle),
-		},
-	}
-	topKids, subs := hdsUnitDirectTree(u)
-	if len(topKids) != 1 || topKids[0].RowID() != "w" || len(subs["w"]) != 1 || subs["w"][0].RowID() != "h" {
-		t.Fatalf("direct tree = top:%+v subs:%+v", topKids, subs)
-	}
 }
 
 func saveLegionTestShot(tt *ui.Tester, name string) {

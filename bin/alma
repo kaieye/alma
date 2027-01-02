@@ -1854,7 +1854,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [--no-parent] [<task>]   Open a new coding chat and send it the task (no task: just open it); from inside a herdr chat it is listed under that chat (--no-parent: on its own); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -10100,6 +10100,9 @@ Without --squad: the squad of the project this folder is in.`;
             const noGroupIdx = rest.indexOf('--no-group');
             const noGroup = noGroupIdx >= 0;
             if (noGroup) rest.splice(noGroupIdx, 1);
+            const noParentIdx = rest.indexOf('--no-parent');
+            const noParent = noParentIdx >= 0;
+            if (noParent) rest.splice(noParentIdx, 1);
             const newWsIdx = rest.indexOf('--new-workspace');
             const newWorkspace = newWsIdx >= 0;
             if (newWorkspace) rest.splice(newWsIdx, 1);
@@ -10124,6 +10127,7 @@ Without --squad: the squad of the project this folder is in.`;
                 ...(group ? { group } : {}),
                 ...(sub === 'new' && callerPane ? { caller_pane: callerPane } : {}),
                 ...(sub === 'new' && noGroup ? { no_group: true } : {}),
+                ...(sub === 'new' && noParent ? { no_parent: true } : {}),
                 ...(sub === 'new' && newWorkspace ? { new_workspace: true } : {}),
             };
             body.text = rest.join(' ').trim();

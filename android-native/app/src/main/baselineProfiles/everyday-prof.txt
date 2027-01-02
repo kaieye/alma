@@ -4377,8 +4377,6 @@ HPLme/yetone/alma/agents/AgentGoalKt;->GoalLoopChipSlot(**)**
 HPLme/yetone/alma/agents/AgentGoalKt;->GoalLoopOverlay(**)**
 HPLme/yetone/alma/agents/AgentKidFold;->decodeFoldedParents(**)**
 HPLme/yetone/alma/agents/AgentKidFold;->openTab(**)**
-HPLme/yetone/alma/agents/AgentKidFold;->shown(**)**
-HPLme/yetone/alma/agents/AgentKidFold;->shownWithParentFold(**)**
 HSPLme/yetone/alma/agents/AgentKind;->$values(**)**
 HSPLme/yetone/alma/agents/AgentKind;-><clinit>(**)**
 HPLme/yetone/alma/agents/AgentKind;->getDrawable(**)**
@@ -4786,6 +4784,10 @@ HPLme/yetone/alma/agents/HerdrWorkspace;->getTitle(**)**
 HPLme/yetone/alma/agents/HerdrWorkspace$Companion;->**(**)**
 HPLme/yetone/alma/agents/IdleStatusWatch;->**(**)**
 HSPLme/yetone/alma/agents/InsetPadding;->**(**)**
+HPLme/yetone/alma/agents/KidTree$Line;->**(**)**
+HPLme/yetone/alma/agents/KidTree$Row;->**(**)**
+HPLme/yetone/alma/agents/KidTree;->**(**)**
+HPLme/yetone/alma/agents/KidTreePlace;->**(**)**
 HPLme/yetone/alma/agents/KidTreeRole;->**(**)**
 HPLme/yetone/alma/agents/ListHold;->**(**)**
 HPLme/yetone/alma/agents/PaneHere;-><init>(**)**

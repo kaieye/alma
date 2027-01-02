@@ -176,6 +176,48 @@ func TestMainChatsKeepWhatHcSays(t *testing.T) {
 	wantNoLabels(t, src) // hc had the parents
 }
 
+// A chat an agent opened with `alma herdr new` is listed under that agent's, to
+// any depth, here and on a computer that views this one. A worker's lead and
+// what hc says come first; a label that names nothing running does nothing.
+func TestChatsNestUnderTheOneThatOpenedThem(t *testing.T) {
+	opened := func(address, by string) *jsonx.Object {
+		x := farTerm(address, "claude")
+		objOf(x.Val("labels")).Set(OpenerLabel, by)
+		return x
+	}
+	worker := opened("t4", "t1")
+	objOf(worker.Val("labels")).Set(LeadLabel, "t2")
+	kid := opened("t5", "t1")
+	kid.Set("parent", "t3")
+	terminals := []any{farTerm("t1", "claude"), opened("t2", "t1"), opened("t3", "t2"), worker, kid, opened("t6", "t66"), opened("t7", "t7"), opened("t8", "box/t1")}
+	_, src, _ := newLeadSource(t, terminals...)
+	wantParents(t, src, map[string]string{"hc:t2": "hc:t1", "hc:t3": "hc:t2", "hc:t4": "hc:t2", "hc:t5": "hc:t3"})
+	wantNoLabels(t, src)
+	snap, err := src.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only the ones listed by that label are marked: the inbox goes by it.
+	var marked []string
+	for _, v := range asAnyList(snap.Val("panes")) {
+		if p := objOf(v); p.Has(openedKey) {
+			marked = append(marked, ccStr(p.Val("pane_id")))
+		}
+	}
+	if slices.Sort(marked); !slices.Equal(marked, []string{"hc:t2", "hc:t3"}) {
+		t.Fatalf("marked as opened by a chat: %v", marked)
+	}
+
+	far := []any{farTerm("t1", "claude")}
+	for _, v := range terminals[:3] {
+		x := objOf(jsonx.DeepClone(v))
+		x.Set("address", "box/"+ccStr(x.Val("address")))
+		far = append(far, x)
+	}
+	_, view, _ := newLeadSource(t, far...)
+	wantParents(t, view, map[string]string{"hc:box/t2": "hc:box/t1", "hc:box/t3": "hc:box/t2"})
+}
+
 // Services at work under their locks hold no snapshot back.
 func TestSnapshotDoesNotWaitForMainChats(t *testing.T) {
 	_, src, at := newLeadSource(t, farTerm("t1", "claude"), farTerm("t2", "claude"))
