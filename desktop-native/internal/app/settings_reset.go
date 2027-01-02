@@ -22,6 +22,7 @@ func init() {
 	for k, v := range map[string]any{
 		"general.theme":                        "system",
 		"general.autoStart":                    false,
+		"general.botApplications":              true,
 		"general.closeToTray":                  false,
 		minimizeToTrayPath:                     false, // menus_a3.go: off keeps minimize as it was
 		"general.startMinimized":               false,
@@ -75,11 +76,11 @@ var settingsResetPaths = map[string][]string{
 	},
 	"chat": {
 		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "ui.toolCardDefaultExpand", "chat.autoCollapseReasoning",
-		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", "chat.openLinksInApp", "chat.copyOnSelect", "chat.clickCodeToCopy", "chat.defaultToolSelection", "chat.defaultSkillSelection",
+		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", sideChatRunPath, "chat.openLinksInApp", "chat.copyOnSelect", "chat.clickCodeToCopy", "chat.defaultToolSelection", "chat.defaultSkillSelection",
 		"chat.soundEffects.enabled", "chat.soundEffects.synthPreset", "chat.soundEffects.volume",
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",
 		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.autoArchiveInactiveDays",
-		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.companionEnabled", "chat.sidebarAlmaCard", "chat.browserAutoPip", "chat.browserPipAboveApps", "tools.hashlineEdit",
+		"chat.singleDollarTextMath", "chat.infographicEnabled", "chat.companionEnabled", "chat.sidebarAlmaCard", "chat.sidebarAlmaSteady", "chat.browserAutoPip", "chat.browserPipAboveApps", "tools.hashlineEdit",
 		"chat.followUpBehavior", "chat.agentFollowUpBehavior", "chat.imageOffloadAt",
 		"chat.maxTurnMinutes", "chat.maxTurnCostUsd", "chat.acpIdleTimeoutMinutes", "chat.acpMaxIdleSessions",
 		"chat.codexEphemeralChats", "chat.codexEphemeralScheduled",

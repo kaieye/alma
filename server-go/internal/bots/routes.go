@@ -25,8 +25,12 @@ type RoutesDeps struct {
 	// which is archived (prev); created is false when that one is still
 	// empty and stays.
 	NewDMThread func(ctx context.Context, bot *BotProfile) (threadID, prev string, created bool, err error)
-	// PastDMThreads is the bot's chats before the current one, newest
-	// first, each {threadId, until, title}.
+	// OpenChat opens one more chat with the bot beside those it has, in the
+	// place of replace when that is given; created is false when one opened
+	// before is still empty and is handed out again.
+	OpenChat func(ctx context.Context, bot *BotProfile, replace string) (threadID string, created bool, err error)
+	// PastDMThreads is the bot's chats that are archived, newest first,
+	// each {threadId, until, title}.
 	PastDMThreads    func(ctx context.Context, bot *BotProfile) ([]any, error)
 	ConsultBot       func(ctx context.Context, target *BotProfile, question, callerLabel string) (string, error)
 	ListGroupTargets func(ctx context.Context) []GroupTargetView
@@ -50,8 +54,20 @@ type RoutesDeps struct {
 	// all): role files from GitHub.
 	FetchURL func(ctx context.Context, url string) (status int, body []byte, err error)
 
+	// SayInDM puts a message of the bot's own in its chat.
+	SayInDM func(ctx context.Context, bot *BotProfile, text string)
+	// Recruiting is how the look for open positions stands.
+	Recruiting func() any
+
 	// OnBotEdited runs after a person changed a bot's settings.
 	OnBotEdited func(ctx context.Context, before, after *BotProfile)
+}
+
+func (d RoutesDeps) recruiting() any {
+	if d.Recruiting == nil {
+		return nil
+	}
+	return d.Recruiting()
 }
 
 // AskBotRequest delegates an async background task to a target bot.
@@ -210,13 +226,16 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			// client that finds no such field talks to an Alma that can't
 			// keep one.
 			"arranged": arranged,
+			// How the look for open positions stands (recruit). A client
+			// that finds no such field talks to an Alma that doesn't look.
+			"recruiting": deps.recruiting(),
 		})
 		return nil
 	})
 
 	reg.Handle("GET", "/api/bots/templates", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 		httpx.JSON(w, r, http.StatusOK, map[string]any{
-			"templates": bots.ListTemplates(),
+			"templates": bots.ListTemplates(r.Context()),
 			"roles":     ListRoles(),
 			// The repositories role files were brought in from. A client
 			// that finds no such field talks to an Alma that can't.
@@ -289,16 +308,36 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err := deps.requireUserAction(r, m); err != nil {
 			return writeErr(w, r, err)
 		}
-		dec := strField(m, "decision")
-		if dec != "approve" && dec != "deny" {
-			return writeErr(w, r, berr(400, `decision must be "approve" or "deny"`))
+		dec, id := strField(m, "decision"), router.Param(r, "id")
+		if dec == "reopen" {
+			prop, err := bots.ReopenProposal(id)
+			if err != nil {
+				return writeErr(w, r, err)
+			}
+			httpx.JSON(w, r, http.StatusOK, map[string]any{"proposal": prop})
+			return nil
 		}
-		prop, created, err := bots.DecideProposal(r.Context(), router.Param(r, "id"), dec == "approve")
+		if dec != "approve" && dec != "deny" {
+			return writeErr(w, r, berr(400, `decision must be "approve", "deny" or "reopen"`))
+		}
+		var req struct {
+			Overrides CreateBotInput `json:"overrides"`
+		}
+		_ = json.Unmarshal(body, &req)
+		prop, created, err := bots.DecideProposal(r.Context(), id, dec == "approve", req.Overrides)
 		if err != nil {
 			return writeErr(w, r, err)
 		}
 		out := map[string]any{"proposal": prop}
 		if created != nil {
+			if deps.EnsureDMThread != nil {
+				if tid, err := deps.EnsureDMThread(r.Context(), created); err == nil && tid != "" {
+					created.DmThreadID = &tid
+					if app := prop.Application; app != nil && app.Hello != "" && deps.SayInDM != nil {
+						deps.SayInDM(r.Context(), created, app.Hello)
+					}
+				}
+			}
 			out["bot"] = created
 		}
 		httpx.JSON(w, r, http.StatusOK, out)
@@ -535,6 +574,30 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			out["previousThreadId"] = prev
 		}
 		httpx.JSON(w, r, http.StatusOK, out)
+		return nil
+	})
+
+	reg.Handle("POST", "/api/bots/:id/chats", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		m := parseMap(body)
+		if err := deps.requireUserAction(r, m); err != nil {
+			return writeErr(w, r, err)
+		}
+		bot, err := bots.GetBot(r.Context(), router.Param(r, "id"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if bot == nil {
+			return writeErr(w, r, berr(404, "Bot not found"))
+		}
+		if deps.OpenChat == nil {
+			return writeErr(w, r, berr(503, "Chat creation unavailable"))
+		}
+		replace, _ := m["replace"].(string)
+		tid, created, err := deps.OpenChat(r.Context(), bot, replace)
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"threadId": tid, "created": created})
 		return nil
 	})
 

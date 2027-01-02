@@ -35,9 +35,8 @@ final class BotRoomCreateUITests: XCTestCase {
         shot("room-create")
         name.tap()
         name.typeText("Zoe")
-        // The members' own button of that name is under this sheet.
-        let make = app.buttons.matching(NSPredicate(format: "label == 'Create Bot' AND identifier != 'room-create-bot'")).firstMatch
-        XCTAssertTrue(make.waitForExistence(timeout: 5), "no Create Bot")
+        let make = app.buttons["bot-create"]
+        XCTAssertTrue(make.waitForExistence(timeout: 5), "no Create")
         make.tap()
 
         XCTAssertTrue(app.staticTexts["@zoe · Alma · Claude Opus 5.6"].waitForExistence(timeout: 10), "Zoe did not join")
@@ -61,6 +60,10 @@ final class BotRoomCreateUITests: XCTestCase {
         create.tap()
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 10), "no name field")
         shot("role-form")
+        app.swipeUp()
+        let advanced = app.staticTexts["Advanced"].firstMatch
+        XCTAssertTrue(advanced.waitForExistence(timeout: 5), "no Advanced")
+        advanced.tap()
         let row = app.staticTexts["Role file"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "no Role file row with no role files yet")
         row.tap()

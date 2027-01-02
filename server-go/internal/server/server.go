@@ -134,6 +134,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/ptcstats"
 	"github.com/yetone/alma/server-go/internal/raftbridge"
 	"github.com/yetone/alma/server-go/internal/rearview"
+	"github.com/yetone/alma/server-go/internal/recruit"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/remotehosts"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -233,6 +234,7 @@ type Server struct {
 	Plugins   *plugins.Service // B94
 	Health    *health.Service
 	soulGrow  *soulgrow.Service
+	recruits  *recruit.Service
 	smartAlma *smartclassify.Service
 	SettingsW *wshub.Channel
 	SmallWS   *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
@@ -334,6 +336,7 @@ type Server struct {
 	analysis           *toolanalysis.Bridge      // the turns' auto tool selection (toolanalysis.NodeBridgePath)
 	titles             *threadshttp.Service      // go-bridge(title): threadshttp.TitleSchedulePath
 	botThreads         *threadshttp.Service      // initBots: reviveBotDM
+	herdrRecruits      *herdr.Runtime            // recruitIn
 	botNewChatMu       sync.Mutex                // newBotChat: one at a time
 	afterTurn          *afterturn.Service        // G5c: a Go turn's after-turn pipelines
 	toolGroupSummaries *toolgroupsummary.Service // persisted human-readable step summaries (Alma + Herdr)
@@ -712,6 +715,7 @@ func New(cfg Config) *Server {
 			s.Archive.Observe(frame) // a deleted or incognito chat keeps no archive
 		}
 		s.inbox.threadEvent(frame)
+		s.chromeTurnOver(frame)
 	}
 	s.Threads.HiddenThread = s.lanes.Has    // after OnBroadcast: the orchestrator above hears a lane, no client does
 	s.Threads.LiveRooms = func() []string { // a room's members think in their lanes: it has no turn of its own
@@ -1436,7 +1440,7 @@ func New(cfg Config) *Server {
 			}
 			return turnrefs.ResolveWith(ctx, db, uri, full, s.Settings.ManagedAgents)
 		},
-		FileTree: func(ctx context.Context, p string) ([]any, bool, error) { // G324
+		FileTree: func(ctx context.Context, p string, hidden bool) ([]any, bool, error) { // G324
 			db := s.DB()
 			if db == nil {
 				return nil, false, httpx.ErrDefer
@@ -1446,7 +1450,7 @@ func New(cfg Config) *Server {
 			} else if h != "" {
 				return nil, true, nil
 			}
-			t, ok := workspaces.Tree(p, false)
+			t, ok := workspaces.Tree(p, hidden)
 			if !ok {
 				return []any{}, false, nil
 			}
@@ -1479,6 +1483,14 @@ func New(cfg Config) *Server {
 			}
 			return s.automatedTurnModel(ctx, db, threadID, "PromptOptimize", preferred, threadModel)
 		},
+		ListModels: func(ctx context.Context) []string {
+			db := s.DB()
+			if db == nil {
+				return nil
+			}
+			ms, _ := enabledModelStrings(ctx, db)
+			return ms
+		},
 	}).Register(r)
 	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G192
 	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r)                                                                                      // G193
@@ -1499,6 +1511,10 @@ func New(cfg Config) *Server {
 		wss.RemoteGit = s.remoteFS.GitSpawner // G378: remote workspaces' git over ssh
 		wss.RemoteTree = s.herdrRemoteTree    // G379: their file tree from the host's daemon
 		wss.RemoteCall = s.remoteFS.Call      // G380: their file reads (stat, readFile)
+	}
+	wss.Machine = func(machine, line string, timeoutS int) (int, []byte, error) { // the git of a folder on one of hc's machines
+		res, err := s.herdrSvc.MachineRun(machine, line, timeoutS)
+		return res.Code, res.Stdout, err
 	}
 	wss.Register(r)
 	s.Workspaces = wss
@@ -1853,6 +1869,9 @@ func New(cfg Config) *Server {
 				return "", errors.New("herdr service unavailable")
 			}
 			return s.herdrSvc.VerifySentFile(ctx, pane, rawPath)
+		},
+		HerdrSentFar: func(ctx context.Context, pane, rawPath string) (string, func(http.ResponseWriter, *http.Request, string), error) {
+			return s.herdrSvc.SentOnMachine(ctx, pane, rawPath)
 		},
 		Broadcast: func(ctx context.Context, typ string, data any) error {
 			if s.Threads == nil {
@@ -2522,6 +2541,8 @@ func New(cfg Config) *Server {
 	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.memorySleepEvent} // B76
 	s.soulGrow = s.newSoulGrowth()
 	soulgrow.Register(r, s.soulGrow)
+	s.recruits = s.newRecruit()
+	recruit.Register(r, s.recruits)
 	// go-bridge(memory-status): readiness answered in Go once Node's memory
 	// service said it initialized (ALMA_NODE_MEMORY_STATUS=1: always Node).
 	memRebuild := &memories.Rebuild{
@@ -3014,6 +3035,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	if s.Registry.Enabled(soulgrow.Group) && s.soulGrow != nil {
 		go s.soulGrow.RunScheduler(ctx, s.goReady)
+	}
+	if s.Registry.Enabled(bots.Group) && s.recruits != nil {
+		go s.recruits.RunScheduler(ctx, s.goReady)
 	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {
 		go s.trash.RunAutoArchive(ctx, s.goReady, func(ctx context.Context) (float64, error) {

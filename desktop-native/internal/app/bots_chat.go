@@ -230,9 +230,11 @@ func (a *App) botCapsuleAuthor(room *api.BotRoom, botID string) (api.BotAuthorMe
 
 // sbBotsUnderCard reports whether Bots and Rooms go under Alma's card in
 // the list (sbBotsGroups at each card), so her conversation stays on top
-// (Discord: 一个喷嚏是思念): whenever the list draws her card.
+// (Discord: 一个喷嚏是思念): whenever the list draws her card. All computers
+// draws none (rc_allhosts.go): there her row is listed (GitHub: #1717,
+// GwenMaxineStacy).
 func (a *App) sbBotsUnderCard() bool {
-	if !a.persCardShown() {
+	if !a.persCardShown() || a.rcAllShown() {
 		return false
 	}
 	switch a.sidebarMode {
@@ -281,19 +283,19 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	ui.Column(c.Key("sb-bots")).Shrink(0).Children(func() {
 		title := T("bots.sidebar.bots", "Bots")
-		if n := len(a.bots.proposals); n > 0 {
+		if n := len(a.bots.proposals); n > 0 && !a.sbBotsOpen("bots") { // open, they stand right under it
 			title = T("bots.sidebar.botsWithNew", "Bots ({{count}} new)", "count", n)
 		}
 		bots := a.sbBotsListed()
-		open := a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0)
+		open := a.sbBotsHeader(c, p, "bots", title, true)
 		a.sbBotsRows(c, "bots", open, func() {
+			a.sbBotsApplicants(c, p)
 			for _, bot := range bots {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
 				a.sbBotRowDrag(row, &bot, bots)
-				if row.Clicked() {
-					a.openBotDM(bot.ID)
-				}
+				topics := a.botTopicIDs(&bot) // bots_topics.go
+				took := false
 				row.ContextMenu(func(m *ui.Menu) {
 					if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
 						a.openBotDM(bot.ID)
@@ -318,17 +320,24 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 				})
 				row.Children(func() {
 					botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 16, a.botMoodOf(&bot), "sb", true)
-					sbBotsRowText(c, p, bot.Name, active)
+					took = a.sbBotRowBody(c, p, row, &bot, len(topics), active)
 					if bot.IsDefault {
 						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
+				if row.Clicked() && !took {
+					a.openBotDM(bot.ID)
+				}
+				a.sbBotTopicRows(c, p, &bot, topics)
+			}
+			if !a.botsOwn() {
+				a.sbBotsNewRow(c, p)
 			}
 		})
 		if len(a.bots.rooms) == 0 {
 			return
 		}
-		open = a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false)
+		open = a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false)
 		a.sbBotsRows(c, "rooms", open, func() {
 			for _, r := range a.bots.rooms {
 				room := r
@@ -337,6 +346,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 				if row.Clicked() {
 					a.navigate(room.ThreadID)
 				}
+				row.ContextMenu(func(m *ui.Menu) { a.botRoomMenu(m, &room) }) // bots_room_menu.go
 				row.Children(func() {
 					ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
@@ -360,12 +370,11 @@ func (a *App) sbBotsRows(c *ui.Context, key string, open bool, rows func()) {
 }
 
 // sbBotsHeader draws a group's header, Manage after Bots', and reports
-// whether the group is open; a click folds or opens it. Under the pointer
-// a + shows before Manage (or at Rooms' end): New room, whose popover
-// drops from the header (bots_newroom.go). A group with nothing to list
-// (empty) stays folded, and a click opens its settings.
-func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage, empty bool) bool {
-	open := !empty && a.sbBotsOpen(key)
+// whether the group is open; a click folds or opens it. A + stands before
+// Manage (at Rooms' end it shows under the pointer): a new bot or room
+// (bots_newroom.go).
+func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage bool) bool {
+	open := a.sbBotsOpen(key)
 	// Laid out as every group's header (sidebar_head.go), so Bots reads as
 	// one more group of the list, not a smaller label over it (Discord:
 	// WuSix).
@@ -378,12 +387,8 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 	row.Children(func() {
 		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).Height(sbHeadH()).Radius(mgRowRadius).PaddingStart(sbHeadPad()).AlignItems(ui.Center).Justify(ui.Start).Grow(1).MinWidth(0).Label(title)
 		if hdr.Clicked() {
-			if empty {
-				a.showSettings("bots", "")
-			} else {
-				open = !open
-				a.sbBotsSetOpen(key, open)
-			}
+			open = !open
+			a.sbBotsSetOpen(key, open)
 		}
 		hdr.Children(func() {
 			icon := bpIBot
@@ -406,6 +411,9 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 	return open
 }
 
+// sbBotsRowGap is the gap between what stands in such a row.
+const sbBotsRowGap = 7
+
 // sbBotsRow is a bot's or a room's row under its header, laid out as a
 // chat under its project: inset past the guide rule, 28 tall, the open
 // one in a chat's selected look, so their capsules share one left edge
@@ -414,7 +422,7 @@ func (a *App) sbBotsRow(c *ui.Context, p *theme.Palette, key, label string, acti
 	var row ui.Element
 	ui.Box(c.Key(key+"-box")).Padding(0, 0, 1, sbHeadInset()).Children(func() {
 		sbHeadRule(c, p, 0)
-		row = ui.ButtonBase(c.Key(key)).FillWidth().Height(28).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(7).AlignItems(ui.Center).Radius(mgNavSubRadius).Label(label)
+		row = ui.ButtonBase(c.Key(key)).FillWidth().Height(28).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(sbBotsRowGap).AlignItems(ui.Center).Radius(mgNavSubRadius).Label(label)
 		// The list's sliding pill lives in the projects' track, which
 		// this row is outside of: the open one is filled as the pill
 		// fills a chat under its project (projGlide's wash).
@@ -432,32 +440,35 @@ func (a *App) sbBotsRow(c *ui.Context, p *theme.Palette, key, label string, acti
 }
 
 // sbBotsRowText is a bot's or room's name at a chat title's size.
-func sbBotsRowText(c *ui.Context, p *theme.Palette, s string, active bool) {
+func sbBotsRowText(c *ui.Context, p *theme.Palette, s string, active bool) ui.Element {
 	fg := p.SidebarForeground
 	if active {
 		fg = p.SidebarAccFg
 	}
-	ui.Text(c, s).FontSize(mgText).LineHeight(1.4).FontWeight(sbRowWeight(active)).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+	return ui.Text(c, s).FontSize(mgText).LineHeight(1.4).FontWeight(sbRowWeight(active)).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
 }
 
 // sbBotsUIKey is settings.ui's {bots, rooms} → open, this computer's.
 const sbBotsUIKey = "botsSidebarSections"
 
-// sbBotsOpen is whether the group key is open: as last left, else open
-// when it holds something of the user's (a bot of their own or a
-// proposal; any room).
+// sbBotsOpen is whether the group key is open: as last left, else Bots is,
+// with the way to a first bot in it, and Rooms once there is one.
 func (a *App) sbBotsOpen(key string) bool {
-	if u, _ := a.rcRoot().settingsTree["ui"].(map[string]any); u != nil {
-		if m, _ := u[sbBotsUIKey].(map[string]any); m != nil {
-			if v, ok := m[key].(bool); ok {
-				return v
-			}
-		}
+	if open, ok := a.sbBotsKept(key); ok {
+		return open
 	}
 	if key == "rooms" {
 		return len(a.bots.rooms) > 0
 	}
-	return a.botsHasExtras()
+	return true
+}
+
+// sbBotsKept is how the group key was last left, if it ever was.
+func (a *App) sbBotsKept(key string) (open, ok bool) {
+	u, _ := a.rcRoot().settingsTree["ui"].(map[string]any)
+	m, _ := u[sbBotsUIKey].(map[string]any)
+	open, ok = m[key].(bool)
+	return open, ok
 }
 
 // sbBotsSetOpen keeps group key open or folded across launches.
@@ -478,7 +489,7 @@ func (a *App) sbBotsSetOpen(key string, open bool) {
 // botsOpenEditor opens Settings → Bots with botID's editor showing.
 func (a *App) botsOpenEditor(botID string) {
 	st := pageState[botsSettingsState](&a.sw, "bots")
-	st.selectedBotID, st.loadedBotID = botID, ""
+	a.botsShow(st, botID, "")
 	a.showSettings("bots", "")
 }
 

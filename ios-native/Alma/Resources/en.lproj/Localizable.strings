@@ -159,3 +159,6 @@
 "inbox.putBack" = "Put Back in Inbox";
 "inbox.previous" = "Previous";
 "inbox.next" = "Next";
+
+/* What a bot does, as a field's name (a room's members have a "Role" too). */
+"Bot role" = "Role";

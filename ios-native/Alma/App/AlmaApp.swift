@@ -51,6 +51,7 @@ struct AlmaApp: App {
             // the root, so a saved Light or Dark is there from frame one.
             .background(WindowAppearanceAnchor())
             .onAppear {
+                HoldWatch.watch()
                 #if DEBUG
                 // Pair a simulator run without the confirm alert: ALMA_DEV_PAIR=<alma://connect link>.
                 if let raw = ProcessInfo.processInfo.environment["ALMA_DEV_PAIR"], let link = PairingLink.parse(raw) { try? app.pair(with: link) }
@@ -107,6 +108,7 @@ struct AlmaApp: App {
         .commands { AlmaCommands(app: app) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                HoldWatch.watch()
                 AppPresence.becameActive()
                 AppIconStore.shared.refresh()
                 app.resume()
@@ -119,6 +121,7 @@ struct AlmaApp: App {
                 ComposerDrafts.flush()
                 AgentComposerDrafts.flush()
                 AppPresence.wentToBackground()
+                if app.status == .online, let id = app.pairing?.id { LastOnline.note(id) }
                 LaunchGuard.shared.sceneLeft(toBackground: true)
             default: LaunchGuard.shared.sceneLeft(toBackground: false)
             }
@@ -143,6 +146,20 @@ struct AppSurroundings: ViewModifier {
             // Settings → Appearance → Text Size.
             .modifier(TextSizeOverride())
             .modifier(PhoneWidth())
+            .modifier(AccentInBars())
+    }
+}
+
+/// Before iOS 26 a navigation stack with no tint of its own gives its bar
+/// the app's accent as one fixed colour, in the OS's look and not the
+/// window's: with Dark picked here and the phone in light, Back was dark
+/// grey on a dark bar, and white on white the other way round
+/// (postmortem/829). Told the accent by name, it follows the window. From
+/// iOS 26 on the bar's buttons are plain ink on glass, which a tint would
+/// colour.
+private struct AccentInBars: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) { content } else { content.tint(Theme.accent) }
     }
 }
 

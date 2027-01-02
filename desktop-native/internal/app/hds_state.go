@@ -104,6 +104,10 @@ type hdsState struct {
 	// convs is herdr.Conversations as last read, per store, snapshot and
 	// activity (hds_convmemo.go).
 	convs hdsConvMemo
+	// here and cores are, for each computer, its list without the others'
+	// chats and the core it runs (hds_here.go).
+	here  map[string]*hdsHereEnt
+	cores map[string]*hdsCoreEnt
 	// lists is the agents list's steps after it (hds_listmemo.go).
 	lists hdsListMemo
 	// kidsOpen: the leads whose finished children are unfolded (hds_nest.go).
@@ -170,6 +174,9 @@ type hdsState struct {
 	// newTabAsked is the computer and workspace the open New Tab menu last
 	// asked installed agents for.
 	newTabAsked string
+	// newTabHost is the computer that menu was turned to, in All computers;
+	// "" is the pen's own (hds_newtab_host.go).
+	newTabHost string
 	// nc is ⌘N's agent picker (hdnc_picker.go).
 	nc                             hdncState
 	hdm                            hdmState // Add / Manage computers (hdm_dialogs.go)
@@ -292,6 +299,8 @@ type hdsState struct {
 	renameText, renameErr  string
 	renameBusy             bool
 	renameSelected         bool // the name was selected on open (origin's input.select())
+	renameSeeded           bool // the field has the name the tab shows
+	renameWas              string
 	newWs                  bool
 	newWsPres              presence
 	newWsFolder, newWsName string
@@ -299,6 +308,7 @@ type hdsState struct {
 	newWsBusy              bool
 	newWsErr               string
 	newWsStore             *herdr.Store
+	newWsHost              string      // the computer newWsStore is of
 	newWsMachine           string      // the ssh computer it is made on; "" for the store's
 	ssh                    hdsMachines // hds_machines.go
 	newWsDirs              []string    // more folders (hds_folders.go)
@@ -435,6 +445,11 @@ func (a *App) hdsAlert(al herdr.Alert) {
 	if a.leadMutesHerdr(al.HostID, al.PaneID, al.NeedsYou) { // lead_mute.go: a Lead child's
 		return
 	}
+	for _, at := range a.hdsTwins(al.HostID, al.PaneID) { // open by way of another computer
+		if focused == herdr.PaneRoute(at.Host, at.Pane) {
+			focused = al.Path
+		}
+	}
 	if !a.hds.gate.Allow(al, focused) {
 		return
 	}
@@ -545,6 +560,9 @@ type hdsSel struct {
 	// Pane is the pane the main area shows (the route's, or the one held
 	// while the link is down), nil when none.
 	Pane *herdr.Pane
+	// here is what State.Snapshot leaves out, nil when it is the whole one
+	// (hdsHere).
+	here *hdsHereView
 }
 
 // hdsSelected is the selected host, its store and state, and the pane
@@ -599,8 +617,11 @@ func (a *App) hdsMarkSeen(hostID, paneID string) {
 	if a.hds.reg == nil {
 		return
 	}
-	a.hds.reg.Activity(hostID).MarkSeen(paneID)
-	a.rcRoot().ibxSawRow(ibxKeyOn(hostID, "herdr:"+paneID))
+	r := a.rcRoot()
+	for _, at := range append(r.hdsTwins(hostID, paneID), herdr.MeshPane{Host: hostID, Pane: paneID}) {
+		a.hds.reg.Activity(at.Host).MarkSeen(at.Pane)
+		r.ibxSawRow(ibxKeyOn(at.Host, "herdr:"+at.Pane))
+	}
 }
 
 // hdsFreshFor is how long a new tab shows without the snapshot listing it
@@ -734,7 +755,7 @@ func (a *App) hdsShortcuts(c *ui.Context) {
 		case !cmdShiftA:
 		case hdsOnScreen(route), route == ibxRoute:
 			r.navigate(r.hdsSidePath(true))
-		case r.hdsHasOtherComputer():
+		case r.hdsDesktopTab():
 			r.navigate(r.hdsScreenPath())
 		}
 		return

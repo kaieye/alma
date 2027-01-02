@@ -120,6 +120,7 @@ func (a *App) hdsFail(key, fallback string, err error) {
 func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	collapsed := !a.sidebarShown
 	sel := a.hdsSelected()
+	here := a.hdsHere(sel) // what the list shows of it
 	card := ui.Column(c.Key("hdsCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()). // concentric with the window on every macOS (was 26-sidebarMargin)
 		Clip()
@@ -139,12 +140,12 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsToggle(c, p, 0) // the sides, with the filter icon at their end
 		}
 		if sel.Reg != nil && !screenSide && a.hdsTabsOn() {
-			a.hdsHeader(c, p, sel) // the one workspace picked (hds_filter.go)
+			a.hdsHeader(c, p, here) // the one workspace picked (hds_filter.go)
 		}
 		if sel.Reg != nil && screenSide {
 			a.hdsScreenNav(c, p, sel) // Remote Desktop's own side: the computers
 		} else if sel.Reg != nil {
-			a.hdsNav(c, p, sel)
+			a.hdsNav(c, p, here)
 		}
 		if !collapsed {
 			if !screenSide {
@@ -467,13 +468,24 @@ func hdsPopSep(c *ui.Context, p *theme.Palette) {
 
 func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, sel hdsSel, end bool) {
 	s := &a.hds
+	w := float32(195)
+	if a.hdsAllHostsOn(sel) { // it names the computer too (hds_newtab_host.go)
+		w = 230
+		if on := a.hdsOnHost(sel, s.newTabHost); on.Store != nil && on.State.HerdrOnline {
+			sel = on
+		}
+	}
 	snap := sel.State.Snapshot
-	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, 195, end, func() {
+	hdsPopover(c, p, anchor, &s.newTabMenu, &s.newTabPres, w, end, func() {
 		if len(snap.Workspaces) == 0 {
+			if name := a.hdsNewIn(sel, nil); name != "" {
+				hdsNewTabHead(c, p, hdsWsLook{}, name, "")
+			}
 			if hdsPopItem(c, p, "newws", hdsIPlus, i18n.T("herdr.newWorkspace.menu", "New workspace…"), p.Foreground, false).Clicked() && s.newTabMenu {
 				s.newTabMenu = false
 				a.hdsOpenNewWorkspace(sel)
 			}
+			a.hdsNewTabHosts(c, p, sel)
 			return
 		}
 		ws := *a.hdsNewTabWs(sel)
@@ -488,7 +500,11 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			s.newTabAsked = key
 			sel.Store.RefreshAgentsIn(ws.ID)
 		}
-		hdsNewTabHead(c, p, a.hdsWsLookOf(sel, ws.ID), hdsWsTitle(snap, sel.Host, &ws))
+		on := ""
+		if a.hdsAllHostsOn(sel) {
+			on = hdsHostName(sel.Host)
+		}
+		hdsNewTabHead(c, p, a.hdsWsLookOf(sel, ws.ID), hdsWsTitle(snap, sel.Host, &ws), on)
 		// A plain shell first: a tab needn't start an agent.
 		defKind, hasDef := a.hdsDefaultAgent()
 		kinds := append([]herdr.AgentKindInfo{{Kind: "", Title: i18n.T("herdr.newTab.terminal", "Terminal")}}, herdr.InstalledKinds(sel.State.Installed)...)
@@ -566,6 +582,7 @@ func (a *App) hdsNewTabMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, 
 			s.newTabMenu = false
 			a.hdsOpenNewWorkspace(sel)
 		}
+		a.hdsNewTabHosts(c, p, sel)
 	})
 }
 
@@ -833,7 +850,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	act := sel.Activity.State()
 	list := a.hdsConversations(sel, &act, pid) // a swarm's workers Under its coordinator
 	// A chat moved into Herdr Core stays open (hds_migrate.go).
-	a.hdsFollowMove(sel)
+	a.hdsFollowMove(sel.whole())
 	activeTab := ""
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(snap, pane.ID)
@@ -1065,7 +1082,7 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 				a.hdsWsMenu(sel, head, &ws)
 			}
 			var tabIDs []string
-			for _, t := range snap.SpaceTabs(ws) {
+			for _, t := range sel.whole().State.Snapshot.SpaceTabs(ws) { // a drop counts them all
 				tabIDs = append(tabIDs, t.ID)
 			}
 			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, false, activeTab, now) // its heading names it
@@ -1095,13 +1112,10 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 	s := &a.hds
 	snap := sel.State.Snapshot
 	nowMs := c.Now().UnixMilli()
-	var laterMap map[string]int64
-	if sel.Host != nil {
-		laterMap = a.hdsLaterTabs(sel.Host.ID)
-	}
+	away := a.hdsPutAway(sel, nowMs)
 	waiting := map[string]bool{}
 	for _, pn := range snap.Panes {
-		if pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked && !pn.IsSnoozed(nowMs) && laterMap[pn.TabID] <= nowMs {
+		if pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked && !pn.IsSnoozed(nowMs) && !away(pn.TabID) {
 			if w := snap.SpaceOf(pn.WorkspaceID); w != nil {
 				waiting[w.ID] = true
 			}
@@ -1941,7 +1955,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		case status == herdr.StatusBlocked, status == herdr.StatusWorking, status == herdr.StatusDone:
 			acc = string(status)
 		}
-		if (acc == "later" || isDone && acc == "time") && hov && !inSplit && s.drag == nil && sel.Host != nil {
+		if (acc == "later" || isDone && (acc == "time" || acc == string(herdr.StatusBlocked))) && hov && !inSplit && s.drag == nil && sel.Host != nil {
 			dimEl(line(ui.Row(c.Key("lt-acts")).Shrink(0).AlignItems(ui.Center).Justify(ui.End).MinWidth(accW))).Children(func() {
 				lbl := i18n.T("herdr.later.backToList", "Back to list")
 				ub := ui.ButtonBase(c.Key("lt-back")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)

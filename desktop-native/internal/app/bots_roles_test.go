@@ -75,7 +75,7 @@ func TestBotFromRoleFileInTheRoom(t *testing.T) {
 			tail = "-dark"
 		}
 		r := newRoomCreateRig(t, dark)
-		r.a.botRoomCreateOpen("rm1")
+		r.a.bots.create.begin("rm1")
 		r.until(t, "the dialog", func() bool { return r.tt.HasText("Designer") })
 		if r.tt.HasText("Role file") {
 			t.Fatal("a role file button with no role files")
@@ -89,7 +89,7 @@ func TestBotFromRoleFileInTheRoom(t *testing.T) {
 		r.tt.Type("front")
 		r.until(t, "the search", func() bool { return !r.tt.HasText("Backend Architect") && r.tt.HasText("Frontend Developer") })
 		r.tt.Click("Frontend Developer")
-		r.until(t, "the name", func() bool { return r.a.bots.roomCreate.name == "Frontend Developer" })
+		r.until(t, "the name", func() bool { return r.a.bots.create.name == "Frontend Developer" })
 		r.frames(12)
 		artThumbShot(t, r.tt, "role-picked"+tail)
 		r.create()
@@ -130,7 +130,7 @@ func TestBotRoleImportFromALink(t *testing.T) {
 		}
 		r := newRoomCreateRig(t, dark)
 		r.a.bots.roles.Collections = []api.BotRoleCollection{}
-		r.a.botRoomCreateOpen("rm1")
+		r.a.bots.create.begin("rm1")
 		r.until(t, "the button with no role files yet", func() bool { return r.tt.HasText("Role file") })
 		r.tt.Click("Role file")
 		r.until(t, "the hint", func() bool { return r.tt.HasText("Paste a GitHub link to import role files") })
@@ -146,7 +146,7 @@ func TestBotRoleImportFromALink(t *testing.T) {
 		r.frames(10)
 		artThumbShot(t, r.tt, "role-import-failed"+tail)
 
-		p := &r.a.bots.roomCreate.role
+		p := &r.a.bots.create.role
 		p.pk.search = "https://github.com/me/team"
 		r.mu.Lock()
 		r.roles = `200 {"roles":[{"name":"Backend Architect","description":"Designs APIs"}],"collections":[{"from":"me/team","count":1}]}`

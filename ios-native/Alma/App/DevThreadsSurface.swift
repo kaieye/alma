@@ -9,13 +9,17 @@ import SwiftUI
 /// none, or an Alma too old for it), opened on that page.
 /// ALMA_DEV_THREADS_OPEN=<id>: that chat open, with a conversation;
 /// ALMA_DEV_CONTEXT=<percent>: with models and its context that full.
+/// ALMA_DEV_THREADS_PERSONAL=1: that chat drawn as Alma's own.
 struct DevThreadsSurface: View {
     @AppEnvironment private var app
     @State private var ready = false
 
     var body: some View {
         Group {
-            if ready { ThreadsView() } else { Color.clear }
+            if ready {
+                ThreadsView()
+                    .environment(\.personalChat, ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_PERSONAL"] == "1")
+            } else { Color.clear }
         }
         .onAppear {
             // ALMA_DEV_THREADS_MODELS=<n>: as many models as an account lists
@@ -57,6 +61,14 @@ struct DevThreadsSurface: View {
                     }
                 }
             }
+            // ALMA_DEV_THREADS_TOPICS=1: two topics open with Designer (with
+            // ALMA_DEV_THREADS_BOTS).
+            if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TOPICS"] == "1" {
+                for (i, title) in ["Icon for the spring release", "Colours of the charts"].enumerated() {
+                    threads.append(["id": .string("topic\(i)"), "title": .string(title), "metadata": ["botDm": ["botId": "designer", "slug": "designer"]],
+                                    "updatedAt": Self.iso(Double(3 + i * 20)), "createdAt": Self.iso(Double(60 + i))])
+                }
+            }
             app.devSeedThreads(threads.compactMap(ChatThread.init), workspaces: workspaces.compactMap(Workspace.init),
                                labels: Self.labels.compactMap(ThreadLabel.init))
             if longMeta {
@@ -76,7 +88,7 @@ struct DevThreadsSurface: View {
                 ]]])
             }
             // ALMA_DEV_THREADS_BOTS=1: Alma and two bots of the user's, in a
-            // room, over the chats; =4: two bots more.
+            // room, over the chats; =4: two bots more; =apply: two that apply.
             if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BOTS"] != nil {
                 var seed: [JSONValue] = [
                     ["id": "alma", "slug": "alma", "name": "Alma", "isDefault": true, "enabled": true],
@@ -92,7 +104,9 @@ struct DevThreadsSurface: View {
                     ["botId": "designer", "slug": "designer", "name": "Designer", "color": "#8b5cf6"],
                     ["botId": "pm", "slug": "pm", "name": "Product Manager", "color": "#f59e0b"],
                 ]]
-                app.bots.devSeed(seed.compactMap(BotProfile.init), rooms: [room].compactMap(BotRoom.init), arranged: false)
+                app.bots.devSeed(seed.compactMap(BotProfile.init), rooms: [room].compactMap(BotRoom.init), arranged: false,
+                                 proposals: ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BOTS"] == "apply" ? DevBotsSurface.applicants.compactMap(BotProposal.init) : [],
+                                 recruiting: BotRecruiting(DevBotsSurface.recruiting))
             }
             // ALMA_DEV_THREADS_HERDR=1: the Mac runs herdr (the bar's Agents button).
             if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_HERDR"] == "1" {
@@ -341,10 +355,13 @@ struct DevThreadsSurface: View {
                let g = ["c2": "Release 1.70", "c6": "Release 1.70", "c4": "Travel", "c9": "Travel"][id] {
                 meta["threadGroup"] = ["id": .string(g), "name": .string(g)]
             }
-            // ALMA_DEV_THREADS_LED="c2,c6": chats that c1 leads.
+            // ALMA_DEV_THREADS_LED="c2,c6:c2": chats that c1 leads, and one
+            // that c2 does.
             // ALMA_DEV_THREADS_WORKING="c4": more chats at work.
             let env = ProcessInfo.processInfo.environment
-            if (env["ALMA_DEV_THREADS_LED"] ?? "").split(separator: ",").contains(Substring(id)) { meta["leadParentId"] = "c1" }
+            for led in (env["ALMA_DEV_THREADS_LED"] ?? "").split(separator: ",").map({ $0.split(separator: ":") }) where led.first.map(String.init) == id {
+                meta["leadParentId"] = .string(led.count > 1 ? String(led[1]) : "c1")
+            }
             if (env["ALMA_DEV_THREADS_WORKING"] ?? "").split(separator: ",").contains(Substring(id)) { o["isGenerating"] = true }
             if !meta.isEmpty { o["metadata"] = .object(meta) }
             return .object(o)

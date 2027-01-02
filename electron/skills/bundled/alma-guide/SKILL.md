@@ -158,7 +158,11 @@ Sections, top to bottom, with what each holds:
 - **Agents** — the specialist roster subagents hand work to, and which
   backend `coder` subagents use (Coding agent).
 - **Bots & rooms** — bots with a name, face and model of their own, and rooms
-  where several of them talk together.
+  where several of them talk together. Once a day Alma looks at what the
+  user's projects need, and a bot applies for the position ("Applying as
+  designer for …"): it waits at the top of Bots in the sidebar, where
+  **Hire** makes it and **Not needed** means it won't ask again. **Look now**
+  looks at once; **Let bots apply** turns it off.
 - **Channels** — connect Alma to Telegram, Discord, Feishu, DingTalk, WeChat, email and
   others so people can talk to her there; bind a channel to a project.
 - **Projects** — folders Alma works in (chats in a project get the workspace
@@ -239,6 +243,7 @@ The search field at the top of Settings filters sections by name.
 | Open Settings | Cmd+, |
 | Toggle sidebar | Cmd+B |
 | Switch sidebar (Alma / Herdr) | Cmd+Shift+A |
+| Open Inbox (again to go back) | Cmd+Shift+I |
 | Toggle workspace panel | Cmd+Alt+B |
 | Fill with workspace panel | Cmd+Alt+F |
 | Toggle terminal | Cmd+J |
@@ -266,6 +271,7 @@ The search field at the top of Settings filters sections by name.
 | Focus input | Cmd+L |
 | Regenerate title | Cmd+Alt+R |
 | Previous turn / Next turn | Cmd+Alt+↑ / Cmd+Alt+↓ |
+| Retry interrupted turn | F5 |
 | Side chat | Cmd+Alt+S |
 | Run action | Cmd+Shift+R |
 | Mark done and next | Cmd+Shift+S |

@@ -200,8 +200,11 @@ struct BotProposal: Identifiable, Equatable, Sendable {
     var avatar: String?
     var color: String?
     var soul: String?
+    var model: String?
     var proposedByBotId: String?
     var status: String
+    /// The position it asks for; nil for a bot that another bot proposed.
+    var application: BotApplication?
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string else { return nil }
@@ -214,8 +217,10 @@ struct BotProposal: Identifiable, Equatable, Sendable {
         avatar = (inp["avatar"]?.string ?? j["avatar"]?.string).flatMap { $0.isEmpty ? nil : $0 }
         color = (inp["color"]?.string ?? j["color"]?.string).flatMap { $0.isEmpty ? nil : $0 }
         soul = inp["soul"]?.string ?? j["soul"]?.string
+        model = (inp["model"]?.string ?? j["model"]?.string).flatMap { $0.isEmpty ? nil : $0 }
         proposedByBotId = j["proposedByBotId"]?.string
         status = j["status"]?.string ?? "pending"
+        application = j["application"].flatMap(BotApplication.init)
     }
 }
 
@@ -443,7 +448,7 @@ func botGroupRoomTitle(_ names: [String]) -> String {
 extension AlmaAPI {
     /// nil when the Mac's Alma predates multi-bot support (404).
     /// `raw` is the bots as the Mac sent them, for the phone's copy.
-    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal], arranged: Bool?, raw: JSONValue)? {
+    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal], recruiting: BotRecruiting?, arranged: Bool?, raw: JSONValue)? {
         let r = try await backend.get("/api/bots?all=1")
         if r.status == 404 { return nil }
         let j = try check(r).json
@@ -457,7 +462,7 @@ extension AlmaAPI {
                 templates = (tr.json?["templates"]?.array ?? []).compactMap(BotTemplate.init)
             }
         }
-        return (bots, templates, proposals, j?["arranged"]?.bool, .array(list))
+        return (bots, templates, proposals, j?["recruiting"].flatMap(BotRecruiting.init), j?["arranged"]?.bool, .array(list))
     }
 
     /// An answer without the list it was asked for is no empty list.
@@ -467,13 +472,14 @@ extension AlmaAPI {
 
     /// `user` is the bot's own USER.md, "" when it reads the owner's; nil
     /// when it can't have one (the default bot, or an older server).
-    func botDetail(_ id: String) async throws -> (bot: BotProfile, soul: String, user: String?, groups: [BotGroupMembership]) {
+    /// `soul` is nil when the answer has none: unread, not empty.
+    func botDetail(_ id: String) async throws -> (bot: BotProfile, soul: String?, user: String?, groups: [BotGroupMembership]) {
         let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let j = try check(await backend.get("/api/bots/\(enc)")).json
         guard let bot = (j?["bot"] ?? j).flatMap(BotProfile.init) else {
             throw APIError(status: 500, message: "Bad bot payload")
         }
-        let soul = j?["soul"]?.string ?? ""
+        let soul = j?["soul"]?.string
         let groups = (j?["groups"]?.array ?? []).compactMap(BotGroupMembership.init)
         return (bot, soul, j?["user"]?.string, groups)
     }
@@ -501,9 +507,11 @@ extension AlmaAPI {
         return bot
     }
 
+    /// `own` is what the form says over the template's words.
     @discardableResult
-    func createBotFromTemplate(_ templateId: String) async throws -> BotProfile {
-        let j = try check(await backend.post("/api/bots/from-template", json: ["templateId": .string(templateId)])).json
+    func createBotFromTemplate(_ templateId: String, own: [String: JSONValue] = [:]) async throws -> BotProfile {
+        let body = own.merging(["templateId": .string(templateId)]) { _, id in id }
+        let j = try check(await backend.post("/api/bots/from-template", json: .object(body))).json
         guard let bot = j.flatMap(BotProfile.init) else { throw APIError(status: 500, message: "Bad bot payload") }
         return bot
     }
@@ -541,9 +549,6 @@ extension AlmaAPI {
         return tid
     }
 
-    func decideBotProposal(_ id: String, approve: Bool) async throws {
-        _ = try check(await backend.post("/api/bots/proposals/\(id)", json: ["decision": .string(approve ? "approve" : "deny")]))
-    }
 
     func groupTargets() async throws -> (targets: [GroupTarget], memberships: [BotGroupMembership], bindings: [BotChannelBinding]) {
         let r = try await backend.get("/api/groups/targets")

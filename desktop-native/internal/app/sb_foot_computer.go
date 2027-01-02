@@ -321,12 +321,11 @@ func (a *App) hdsFootHost(sel hdsSel) footHost {
 		open: &s.hostMenu, pres: &s.hostPres, reg: s.reg,
 		opened: func() { a.hdsLoadMachines(a.hdsLocal()) },
 		count: func(id string) int {
-			st := s.reg.Running(id)
-			if st == nil {
+			if s.reg.Running(id) == nil {
 				return 0
 			}
-			act := s.reg.Activity(id).State()
-			return herdr.AttentionCount(st.State().Snapshot, &act)
+			one := a.hdsAlone(a.hdsOnHost(sel, id)) // what picking it lists
+			return herdr.AttentionCount(&one.State)
 		},
 		pick:   a.hdsShowHost,
 		setAll: func() { a.hdsSetAllHosts(true) },

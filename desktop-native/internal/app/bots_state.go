@@ -18,9 +18,13 @@ import (
 type botsState struct {
 	bots             []api.BotProfile
 	proposals        []api.BotProposal
+	recruiting       *api.BotRecruiting // nil: bots don't apply on this server
+	looked           bool               // a look was asked for here (bots_apply.go)
+	apply            botApply           // the sidebar's applicant dialog
 	templates        []api.BotTemplate
 	roles            api.BotRoleFiles // role files a new bot can start from
 	rooms            []api.BotRoom
+	roomAsk          botRoomAsk // the sidebar's rename and delete (bots_room_menu.go)
 	groupTargets     []api.GroupTarget
 	groupMemberships []api.BotGroupMembership
 	channelBindings  []api.BotChannelBinding
@@ -58,11 +62,17 @@ type botsState struct {
 
 	// del is the sidebar rows' "Delete Bot…" confirmation (sbConfirms).
 	del botDeleteConfirm
+	// topics is which bot's each chat is (bots_topics.go).
+	topics botTopics
 	// newRoom is the sidebar's "New room" popover (bots_newroom.go).
 	newRoom botsNewRoom
-	// roomCreate is a room's "Create bot…" dialog (bots_room_create.go).
-	roomCreate botRoomCreate
-	order      botsOrder // bots_order.go
+	// create is the main window's "New bot" dialog (bots_create.go).
+	create botCreate
+	// What bots' pages have asked to be saved (bots_autosave.go): the
+	// requests by file, and the profiles on their way.
+	lanes botLanes
+	edits map[string]botEdit
+	order botsOrder // bots_order.go
 }
 
 func (a *App) botsEnsureMaps() {
@@ -117,7 +127,8 @@ func (a *App) botsRefresh() {
 					a.bots.order.arranged = botsRes.Arranged
 				}
 				a.botPicNeedAll(a.bots.bots)
-				a.bots.proposals = botsRes.Proposals
+				a.bots.proposals, a.bots.recruiting = botsRes.Proposals, botsRes.Recruiting
+				a.botLookTold()
 				a.sbTouch()
 			}
 			if roomsErr == nil {
@@ -148,17 +159,9 @@ func (a *App) botsRefresh() {
 	}()
 }
 
-// botsHasExtras reports whether the user has custom bots, rooms, or proposals.
-func (a *App) botsHasExtras() bool {
-	if len(a.bots.rooms) > 0 || len(a.bots.proposals) > 0 {
-		return true
-	}
-	for i := range a.bots.bots {
-		if !a.bots.bots[i].IsDefault {
-			return true
-		}
-	}
-	return false
+// botsOwn reports whether the user has a bot besides Alma.
+func (a *App) botsOwn() bool {
+	return slices.ContainsFunc(a.bots.bots, func(b api.BotProfile) bool { return !b.IsDefault })
 }
 
 // botDefault is Alma among the bots, nil before they are read.
@@ -226,7 +229,8 @@ func (a *App) botRoomFor(threadID string) *api.BotRoom {
 // sbBotCardThread reports whether threadID is already represented in the
 // sidebar's Bots or Rooms groups (every room's thread and each enabled
 // non-default bot's 1:1 DM), so the chat list below doesn't list it twice
-// (aligned with iOS BotsSidebar.cardThreadIds). Search still finds them.
+// (aligned with iOS BotsSidebar.cardThreadIds). A bot's topics are under
+// its row there. Search still finds them.
 func (a *App) sbBotCardThread(threadID string) bool {
 	if threadID == "" {
 		return false
@@ -242,7 +246,7 @@ func (a *App) sbBotCardThread(threadID string) bool {
 			return true
 		}
 	}
-	return false
+	return a.botTopicFor(threadID) != nil
 }
 
 // botsChanged reads the bots again after a change made here. A list already

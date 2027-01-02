@@ -197,20 +197,35 @@ func (a *App) botsNewRoomCreate() {
 	}()
 }
 
-// sbBotsAddButton is a header's + (New room), there while the pointer is
-// on the header (hov) or its popover is open, as Projects' Add Project is.
+// sbBotsAddButton is a header's +. On Rooms it makes a room, and is there
+// while the pointer is on the header (hov) or what it opened is open, as
+// Projects' Add Project is. On Bots, which holds both, it asks which, and
+// always shows: it is the way to make a bot.
 func (a *App) sbBotsAddButton(c *ui.Context, p *theme.Palette, key string, hov bool) {
-	label := i18n.T("bots.sidebar.newRoom", "New room")
-	b := sbHeadButton(c, p, "sb-bots-add-"+key, sbIPlus, label).Tooltip(label)
-	if key == "bots" { // Manage ends that header
-		b.MarginEnd(0)
+	T := i18n.T
+	label := T("bots.sidebar.newRoom", "New room")
+	if key == "bots" {
+		label = T("bots.sidebar.new", "New bot or room")
 	}
+	b := sbHeadButton(c, p, "sb-bots-add-"+key, sbIPlus, label).Tooltip(label)
 	nr := &a.bots.newRoom
 	o := float32(0)
-	if hov || (nr.open && nr.anchor == key) {
+	if hov || key == "bots" || (nr.open && nr.anchor == key) {
 		o = 1
 	}
 	b.Opacity(fadeValue(b, sbHoverKey{}, o, 200*time.Millisecond))
+	if key == "bots" {
+		b.MarginEnd(0) // Manage ends that header
+		b.Menu(func(m *ui.Menu) {
+			if m.Item(T("settings.bots.newBot", "New bot") + "…").Chosen() {
+				a.bots.create.begin("")
+			}
+			if m.Item(T("bots.sidebar.newRoom", "New room") + "…").Chosen() {
+				a.botsNewRoomOpen(key, "")
+			}
+		})
+		return
+	}
 	if b.Clicked() {
 		if nr.open && nr.anchor == key {
 			a.botsNewRoomClose()

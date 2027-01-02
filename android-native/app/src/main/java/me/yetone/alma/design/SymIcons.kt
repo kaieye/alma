@@ -100,6 +100,8 @@ internal object SymIcons {
     val CursorArrow: ImageVector by lazy { icon("cursorarrow") { s("M7 3.2L7 18.7L10.6 15.4L13.1 20.8L15.3 19.8L12.9 14.6L17.8 14.4Z") } }
     /** SF `hand.point.up.left`: a hand, its index finger raised (Lucide `pointer`). */
     val HandPointUp: ImageVector by lazy { icon("hand.point.up.left") { s("M22 14A8 8 0 0 1 14 22M18 11L18 10A2 2 0 0 0 14 10M14 10L14 9A2 2 0 0 0 10 9L10 10M10 9.5L10 4A2 2 0 0 0 6 4L6 14M18 11A2 2 0 1 1 22 11L22 14A8 8 0 0 1 14 22L12 22C9.2 22 7.5 21.14 6.01 19.66L2.41 16.06A2 2 0 0 1 5.24 13.24L7 15") } }
+    /** SF `hand.wave.fill`: an open hand, solid (small, on a mark). */
+    val HandWaveFill: ImageVector by lazy { icon("hand.wave.fill") { f("M6.4 14L6.4 6.5A1.5 1.5 0 0 1 9.4 6.5L9.4 12.2L10.3 12.2L10.3 4.1A1.5 1.5 0 0 1 13.3 4.1L13.3 12.2L14.2 12.2L14.2 5.5A1.5 1.5 0 0 1 17.2 5.5L17.2 12.2L18.1 12.2L18.1 8.5A1.5 1.5 0 0 1 21.1 8.5L21.1 14.5A7.5 7.5 0 0 1 13.6 22L12 22C9.2 22 7.5 21.1 6 19.6L2.6 16.2A1.6 1.6 0 0 1 4.9 13.9L6.4 15.3Z") } }
     /** SF `timer`: a dial with its crown and one hand. */
     val Timer: ImageVector by lazy { icon("timer") { s("M10 2L14 2M12 14L15 11M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z") } }
     /** SF `alarm`: a clock with its two bells and feet. */
@@ -135,6 +137,8 @@ internal object SymIcons {
     val RotateCw: ImageVector by lazy { icon("rotate-cw") { s("M21 12A9 9 0 1 1 12 3C14.52 3 16.93 4 18.74 5.74L21 8M21 3L21 8L16 8") } }
     val Trash: ImageVector by lazy { icon("trash") { s("M10 11L10 17M14 11L14 17M19 6L19 20A2 2 0 0 1 17 22L7 22A2 2 0 0 1 5 20L5 6M3 6L21 6M8 6L8 4A2 2 0 0 1 10 2L14 2A2 2 0 0 1 16 4L16 6") } }
     val Share: ImageVector by lazy { icon("share") { s("M12 2L12 15M16 6L12 2L8 6M4 12L4 20A2 2 0 0 0 6 22L18 22A2 2 0 0 0 20 20L20 12") } }
+    val Download: ImageVector by lazy { icon("download") { s("M12 15L12 3M7 10L12 15L17 10M21 15L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 15") } }
+    val ExternalLink: ImageVector by lazy { icon("external-link") { s("M15 3L21 3L21 9M10 14L21 3M18 13L18 19A2 2 0 0 1 16 21L5 21A2 2 0 0 1 3 19L3 8A2 2 0 0 1 5 6L11 6") } }
     /** SF `sparkle`: one solid four-point star, its sides drawn in. */
     val Sparkle: ImageVector by lazy { icon("sparkle") { f("M12 1.8Q13.3 10.7 22.2 12Q13.3 13.3 12 22.2Q10.7 13.3 1.8 12Q10.7 10.7 12 1.8Z") } }
     /** SF `square.stack`: a rounded square, two shorter edges stacked behind it. */

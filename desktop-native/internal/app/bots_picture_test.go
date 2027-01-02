@@ -133,8 +133,7 @@ func TestBotPicture(t *testing.T) {
 	}
 	sh.frames(20)
 	write("bot-picture-editor", sh.tt)
-	sh.click(t, "Save profile")
-	sh.until(t, "the save", func() bool { return !st.busy && st.msg != "" })
+	sh.until(t, "the save", func() bool { return !st.saves.sending && !st.savedAt.IsZero() })
 	if s.puts[0]["avatar"] != full {
 		t.Errorf("saved avatar %v", s.puts[0]["avatar"])
 	}

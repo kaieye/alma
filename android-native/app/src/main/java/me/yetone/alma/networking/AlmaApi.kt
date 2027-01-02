@@ -74,6 +74,12 @@ data class AppSettings(
     /** Settings → General → Features to show: the ids unchecked there
      *  (general.hiddenFeatures; settings/Features.kt). */
     val hiddenFeatures: List<String> = emptyList(),
+    /** Whether bots may apply for the positions the computer finds open
+     *  (general.botApplications, on unless set false; personal/BotApplicants.kt). */
+    val botApplications: Boolean = true,
+    /** Whether a new side chat starts with "Can run commands" on
+     *  (chat.sideChatCanRun, off unless set; GitHub: #1387). */
+    val sideChatCanRun: Boolean = false,
     /** A tapped notification opens its message in the inbox, not its chat
      *  (general.unreadOpens, "chat" | "inbox"). */
     val unreadOpensInbox: Boolean = false,
@@ -111,6 +117,8 @@ data class AppSettings(
             almaEnabled = (json?.get("general")?.get("almaEnabled")?.bool ?: true) ||
                 json?.get("general")?.get("herdrEnabled")?.bool == false,
             hiddenFeatures = json?.get("general")?.get("hiddenFeatures")?.array?.mapNotNull { it.string } ?: emptyList(),
+            botApplications = json?.get("general")?.get("botApplications")?.bool ?: true,
+            sideChatCanRun = json?.get("chat")?.get("sideChatCanRun")?.bool ?: false,
             unreadOpensInbox = json?.get("general")?.get("unreadOpens")?.string == "inbox",
             inboxReminder = json?.get("general")?.get("inboxReminder")?.string.orEmpty(),
             toolModel = json?.get("toolModel")?.get("model")?.string?.ifEmpty { null },
@@ -290,6 +298,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun setHiddenFeatures(ids: List<String>): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("hiddenFeatures" to ids)))).json)
+
+    suspend fun setBotApplications(on: Boolean): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("botApplications" to on)))).json)
 
     suspend fun setUnreadOpens(inbox: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("unreadOpens" to if (inbox) "inbox" else "chat")))).json)

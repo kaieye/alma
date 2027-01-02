@@ -117,10 +117,11 @@ func (a *App) outRecord(c *ui.Context, p *theme.Palette, st *outPanelSt, note st
 						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				})
 			}
-			for j := from; j < len(f.changes); j++ {
-				ch := f.changes[j]
-				a.w6DiffView(c, p, "out:"+f.id()+"#"+strconv.Itoa(j), ch.old, ch.new, f.path, 1, true)
+			changes := make([]hdcChange, 0, len(f.changes)-from)
+			for _, ch := range f.changes[from:] {
+				changes = append(changes, ch.hdcChange)
 			}
+			a.w6DiffChanges(c, p, "out:"+f.id(), changes, w6DiffOpts{path: f.path, bare: true, done: true, rows: diffListRows})
 		})
 	})
 }

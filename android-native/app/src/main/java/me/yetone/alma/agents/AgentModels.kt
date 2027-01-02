@@ -353,6 +353,10 @@ data class HerdrPane(
             return if (slash < 0) "$m|$t" to true else "$m|${t.substring(slash + 1)}" to false
         }
 
+    /** What the computer listing it calls the one it runs on; null for its own. */
+    val farMachine: String?
+        get() = terminalID?.let { t -> t.indexOf('/').takeIf { it >= 0 }?.let { t.substring(0, it) } }
+
     /** Its agent quit mid-turn and nothing runs there now: someone should look. */
     val exited: Boolean get() = agent == null && exitedAgent != null
 
@@ -541,9 +545,12 @@ data class HerdrSnapshot(
         panes.filter { !it.isSnoozed() && ((it.agent != null && it.agentStatus.needsYou) || it.exited) }.sortedBy { it.urgency }
     }
 
-    val anyBlocked: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        panes.any { it.agent != null && it.agentStatus == AgentStatus.Blocked }
-    }
+    val anyBlocked: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) { asking().isNotEmpty() }
+
+    /** The agents that ask something, less those of the chats put [away]
+     *  (marked Done or put off) and those waiting for a limit to end. */
+    fun asking(away: Set<String> = emptySet()): List<HerdrPane> =
+        panes.filter { it.agent != null && it.agentStatus == AgentStatus.Blocked && !it.isSnoozed() && it.tabID !in away }
 
     /** When the tab's chat last moved: its latest pane's. */
     fun lastActive(tab: HerdrTab): java.time.Instant? {

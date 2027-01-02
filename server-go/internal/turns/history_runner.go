@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -101,6 +102,7 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 		why = "images"
 	}
 	if why == "" {
+		msgs = openWithUser(msgs)
 		raw, err := jsjson.Marshal(msgs)
 		if err != nil {
 			return errors.New("historyInGo: " + err.Error())
@@ -129,6 +131,25 @@ func applyHistoryInGo(ctx context.Context, b Bridge, p *nodebridge.TurnPrepareRe
 	p.HistoryModelCount = &n
 	log.Printf("[turns] go turn %s: history converted by Node (%s)", p.TurnID, why)
 	return nil
+}
+
+// wroteFirst stands where the user's first words would be in a chat the
+// assistant opened.
+const wroteFirst = "(You wrote first in this chat.)"
+
+// openWithUser puts a user message before a history that begins with the
+// assistant's: a bot that was just hired, or a routine's report, writes first
+// in its chat, and the Messages API takes no conversation that opens so.
+func openWithUser(msgs []ai.ModelMessage) []ai.ModelMessage {
+	at := 0
+	for at < len(msgs) && msgs[at].Role == "system" {
+		at++
+	}
+	if at == len(msgs) || msgs[at].Role != "assistant" {
+		return msgs
+	}
+	first := ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: wroteFirst}}}
+	return slices.Insert(slices.Clone(msgs), at, first)
 }
 
 // HistoryNodeWhy is applyHistoryInGo's question asked before a Node-less

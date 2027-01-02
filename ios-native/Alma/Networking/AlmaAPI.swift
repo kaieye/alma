@@ -55,12 +55,18 @@ struct AppSettings: Sendable, Equatable {
     /// Settings → General → Features to show: the ids unchecked there
     /// (general.hiddenFeatures; Settings/Features.swift).
     var hiddenFeatures: [String]
+    /// Whether a new side chat starts with "Can run commands" on
+    /// (chat.sideChatCanRun, off unless set; GitHub: #1387).
+    var sideChatCanRun: Bool
     /// Where an unread message opens: its chat, or its card in the inbox
     /// (general.unreadOpens, "chat" | "inbox").
     var unreadOpensInbox: Bool
     /// When the computer says once a day what waits in the inbox, "HH:MM" by
     /// its clock; "" never (general.inboxReminder).
     var inboxReminder: String
+    /// Whether bots may apply for the positions the computer finds open
+    /// (general.botApplications, on unless set false; Personal/BotApplicants.swift).
+    var botApplications: Bool
     /// The model for titles, memory and the other background tasks, and the
     /// one agents' replies are translated with, as "providerId:modelId"; nil:
     /// none set (Settings/BackgroundModel.swift).
@@ -92,8 +98,10 @@ struct AppSettings: Sendable, Equatable {
         herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
         almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
         hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
+        sideChatCanRun = json?["chat"]?["sideChatCanRun"]?.bool ?? false
         unreadOpensInbox = json?["general"]?["unreadOpens"]?.string == "inbox"
         inboxReminder = json?["general"]?["inboxReminder"]?.string ?? ""
+        botApplications = json?["general"]?["botApplications"]?.bool ?? true
         toolModel = json?[BackgroundModel.tool.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         translationModel = json?[BackgroundModel.translation.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }

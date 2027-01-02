@@ -386,11 +386,7 @@ func (a *App) generalCodingAgent(c *ui.Context, p *theme.Palette) {
 		cur, _ := a.edFavorite()
 		if v, ok := s.rowSelect(c, p, "editor", cur, edOptions()); ok {
 			if v == edChoose {
-				win := s.win
-				if win == nil {
-					win = a.win
-				}
-				a.edPick(win, nil)
+				a.edPick(a.settingsParent(), nil)
 				return
 			}
 			artPrefSet(edPref, v)
@@ -509,6 +505,9 @@ type modelPick struct {
 	// popover's when its trigger is only a button.
 	pick  func(api.Model)
 	width float32
+	// none is the first row's words when pick may also take no model: it
+	// gets the zero one. Shown while there is a model to let go of.
+	none string
 }
 
 type pickRow struct {
@@ -747,8 +746,11 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 			path = st.path
 		}
 		if st.pick != nil {
-			if r.model != nil {
+			switch {
+			case r.model != nil:
 				st.pick(*r.model)
+			case st.none != "":
+				st.pick(api.Model{})
 			}
 		} else if r.useNone {
 			a.clearModel(path) // settings_reset.go
@@ -842,7 +844,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 					}
 					r.cut.row(c, fmt.Sprint("fold", i), func() {
 						hi := idx == st.hi
-						wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(36).Padding(sgRule, 0).Label(rowLabel(r))
+						wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(36).Padding(sgRule, 0).Label(st.rowLabel(r))
 						if r.useNone {
 							wrap.BorderWidth(0, 0, sgRule, 0).BorderColor(p.Border.Alpha(0.4))
 						}
@@ -864,6 +866,8 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 								if r.useNone {
 									icon, l := siKbRotateCcw, T("settings.toolModel.useDefault", "Use default tool model")
 									switch {
+									case st.none != "":
+										l = st.none
 									case vision:
 										icon, l = siX, T("settings.visionModel.disable", "None")
 									case st.path == "": // the tool model itself: Alma picks one
@@ -916,9 +920,12 @@ func (a *App) pickHeader(c *ui.Context, p *theme.Palette, st *modelPick, r pickR
 	return b
 }
 
-func rowLabel(r pickRow) string {
-	if r.model != nil {
+func (st *modelPick) rowLabel(r pickRow) string {
+	switch {
+	case r.model != nil:
 		return r.model.ID
+	case st.none != "":
+		return st.none
 	}
 	return "none"
 }

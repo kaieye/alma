@@ -152,7 +152,18 @@ class AppModel private constructor(
     /** Stand-in computers beside the one on screen (ALMA_DEV_HERDR_PEERS). */
     private var devPeers: List<Pairing> = emptyList()
     var pendingQuestions by mutableStateOf<List<PendingQuestion>>(emptyList()); private set
-    var status by mutableStateOf<ConnectionStatus>(ConnectionStatus.Unpaired); private set
+    private var statusNow by mutableStateOf<ConnectionStatus>(ConnectionStatus.Unpaired)
+    var status: ConnectionStatus
+        get() = statusNow
+        private set(value) {
+            val was = statusNow
+            statusNow = value
+            // Both edges: the computer was there now, or up to now.
+            if (was == ConnectionStatus.Online || value == ConnectionStatus.Online) pairing?.let { LastOnline.note(it.id) }
+            if (value == ConnectionStatus.Online) trouble = null
+        }
+    /** Why the link is down, once somebody could tell (GitHub: #1798). */
+    var trouble by mutableStateOf<LinkTrouble?>(null); private set
     /** The other paired computers: online or not, as the relay last said,
      *  for the device menus and Settings → Your Devices (Discord: jjb). */
     val presence = androidx.compose.runtime.mutableStateMapOf<String, me.yetone.alma.pairing.PairingPresence>()
@@ -202,7 +213,13 @@ class AppModel private constructor(
 
     var settings by mutableStateOf(AppSettings.from(null)); private set
     var models by mutableStateOf<List<ModelInfo>>(emptyList()); private set
-    var threads by mutableStateOf<List<ChatThread>>(emptyList()); private set
+    private var threadsState by mutableStateOf<List<ChatThread>>(emptyList())
+    var threads: List<ChatThread>
+        get() = threadsState
+        private set(list) {
+            threadsState = list
+            bots.noteChats(list) // which bot each is with
+        }
     var generatingIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs with an active background subagent run still streaming. */
     var subagentWorkingIds by mutableStateOf<Set<String>>(emptySet()); private set
@@ -619,6 +636,19 @@ class AppModel private constructor(
         connect()
     }
 
+    /**
+     * Names a paired computer on this phone, connected or not: several of
+     * one model all say "MacBook Pro" (GitHub: alma-releases#1165). An
+     * empty name, or its own, gives it its own name back.
+     */
+    fun rename(id: String, typed: String) {
+        val p = pairings.firstOrNull { it.id == id } ?: return
+        val alias = typed.trim().takeIf { it.isNotEmpty() && it != p.ownName }
+        PairingStore.setAlias(alias, id)
+        pairings = pairings.map { if (it.id == id) it.copy(alias = alias) else it }
+        if (pairing?.id == id) pairing = pairing?.copy(alias = alias)
+    }
+
     fun unpair() { pairing?.id?.let { forget(it) } }
 
     fun forget(id: String) {
@@ -632,6 +662,7 @@ class AppModel private constructor(
         }
         PairingStore.remove(id)
         PairingScoped.forget(id)
+        LastOnline.forget(id)
         me.yetone.alma.chat.CardShareStore.reset(id)
         me.yetone.alma.agents.AgentCache.forPairing(id)?.clear()
         me.yetone.alma.chat.ThreadCache.forPairing(id)?.clear()
@@ -690,6 +721,7 @@ class AppModel private constructor(
         desktopUpdate = null
         relaySignIn = null
         signInBlocks = false
+        trouble = null
         desktopRestarting = null
         desktopUpdatePoll?.cancel()
         desktopUpdatePoll = null
@@ -998,6 +1030,11 @@ class AppModel private constructor(
     fun hasScreen(on: String? = null): Boolean =
         !((if (on == null) pairing else pairings.firstOrNull { it.id == on })?.noDisplay ?: false)
 
+    /** Whether the lists offer that screen: a tab, or the button in their bar.
+     *  Hidden in Features to Show (GitHub: #1565), Control Computer in the
+     *  menus still opens it. */
+    fun offersScreen(on: String? = null): Boolean = hasScreen(on) && settings.shows(me.yetone.alma.settings.Feature.RemoteDesktop)
+
     /** The API client of the computer a page belongs to (null for the active computer). */
     fun api(on: String?): AlmaApi? {
         if (on == null) return api
@@ -1014,8 +1051,8 @@ class AppModel private constructor(
      *  without allocating an [AgentFleet] or merging snapshots. */
     val anyAgentBlocked: Boolean
         get() {
-            if (agents?.snapshot?.anyBlocked == true) return true
-            return peerAgents.values.any { it.available != false && it.snapshot.anyBlocked }
+            if (agents?.anyBlocked == true) return true
+            return peerAgents.values.any { it.available != false && it.anyBlocked }
         }
 
     /** The computers the agents page lists, the one on screen first: every
@@ -1035,7 +1072,10 @@ class AppModel private constructor(
         }
         // A filter naming a computer gone since lists them all.
         if (members.isEmpty()) return if (all) null else agentFleet(null, held)
-        return me.yetone.alma.agents.AgentFleet(members, held)
+        // The rest of them, which the filter leaves out.
+        val elsewhere = (listOf(agents) + peerPairings.mapNotNull { peerAgents[it.id] }.filter { it.available != false })
+            .filter { m -> members.none { it.model === m } }.mapNotNull { it.core }.toSet()
+        return me.yetone.alma.agents.AgentFleet(members, held, elsewhere)
     }
 
     /** Bumped on each change of [agentsComputer], so a read of it is observed. */
@@ -1443,15 +1483,31 @@ class AppModel private constructor(
     }
 
     /**
-     * While the link is down: asks the relay whether it is the computer's
-     * sign-in that keeps the phone out, not the network.
+     * While the link is down: whether the phone has a network, and, asked at
+     * the relay, whether the computer is there or its sign-in keeps the phone
+     * out.
      */
-    suspend fun checkRelaySignIn() {
+    suspend fun checkWhyDown() {
         val p = pairing ?: return
-        if (!p.link.e2e || status.isOnline) return
+        if (status.isOnline) return
+        val phoneOnline = LinkTrouble.phoneOnline()
+        // A pairing on the LAN alone has no relay to ask.
+        if (!p.link.e2e || phoneOnline == false) return takeTrouble(phoneOnline, null)
+        // A network again: dial now, before the relay's answer.
+        if (trouble == LinkTrouble.PhoneOffline) takeTrouble(phoneOnline, null)
         val r = me.yetone.alma.pairing.PairingPresenceProbe.probeWithIdentity(p.link)
         if (pairing?.id != p.id || status.isOnline) return
         takeRelayAnswer(r.presence, r.signInExpired)
+        takeTrouble(phoneOnline, r.presence)
+    }
+
+    internal fun takeTrouble(phoneOnline: Boolean?, presence: me.yetone.alma.pairing.PairingPresence?) {
+        val was = trouble
+        // A relay that didn't answer once takes nothing back.
+        if (presence == null && phoneOnline != false && was == LinkTrouble.ComputerAway) return
+        trouble = LinkTrouble.settle(phoneOnline, presence, signInBlocks)
+        // It is back: don't sit out what is left of the wait.
+        if (LinkTrouble.over(was, phoneOnline, presence)) retryConnection()
     }
 
     internal fun takeRelayAnswer(presence: me.yetone.alma.pairing.PairingPresence?, signInExpired: Boolean) {
@@ -1719,6 +1775,7 @@ class AppModel private constructor(
         for ((id, r) in answers) {
             val (state, identity) = r
             if (state == null) presence.remove(id) else presence[id] = state
+            if (state == me.yetone.alma.pairing.PairingPresence.Online) LastOnline.note(id)
             // A LAN pairing names its computer here: one reached over the
             // relay too folds into a single row.
             if (identity != null) learnIdentity(identity, id)
@@ -1732,14 +1789,17 @@ class AppModel private constructor(
         if (p.id == pairing?.id) return when (status) {
             ConnectionStatus.Online -> "Online"
             ConnectionStatus.Connecting -> "Connecting…"
-            else -> "Offline"
+            else -> offlineLine(p.id)
         }
         return when (presence[p.id]) {
             me.yetone.alma.pairing.PairingPresence.Online -> "Online"
-            me.yetone.alma.pairing.PairingPresence.Offline -> "Offline"
+            me.yetone.alma.pairing.PairingPresence.Offline -> offlineLine(p.id)
             null -> null
         }
     }
+
+    /** "Offline", and when it was last there if this phone knows. */
+    fun offlineLine(id: String): String = LastOnline.ago(id)?.let { "Offline · last online $it" } ?: "Offline"
 
     /**
      * Keep what /api/health said about a pairing's computer, then fold the
@@ -1796,11 +1856,13 @@ class AppModel private constructor(
 
     private fun retire(old: Pairing, into: String) {
         PairingScoped.adopt(old.id, into)
+        PairingStore.handAlias(old, into)
         PairingStore.remove(old.id)
         DeviceIdentity.forget(old.link)
         me.yetone.alma.agents.AgentCache.forPairing(old.id)?.clear()
         me.yetone.alma.chat.ThreadCache.forPairing(old.id)?.clear()
         pairings = PairingStore.loadAll()
+        pairings.firstOrNull { it.id == pairing?.id }?.let { pairing = pairing?.copy(alias = it.alias) }
     }
 
     suspend fun refreshThreads() {
@@ -2195,6 +2257,14 @@ class AppModel private constructor(
         settings = settings.copy(inboxReminder = at)
         settingsFresh = true
         saveInboxSetting { it.setInboxReminder(at) }
+    }
+
+    /** Whether bots may apply for open positions (personal/BotApplicants.kt). */
+    fun setBotApplications(on: Boolean) {
+        settings = settings.copy(botApplications = on)
+        settingsFresh = true
+        bots.noteRecruiting(enabled = on)
+        saveInboxSetting { it.setBotApplications(on) }
     }
 
     /** Sent one after another; only the last one's answer is taken, what was
@@ -3351,7 +3421,10 @@ class AppModel private constructor(
                 me.yetone.alma.chat.ToolGroupSummaryStore.applyJson(e.data["segmentKey"]?.string, e.data["summaries"])
             }
             // A run started, moved on, finished or is waiting: the chips refetch.
-            "personal_state_changed" -> personalRuns.changed(api)
+            "personal_state_changed" -> {
+                personalRuns.changed(api)
+                me.yetone.alma.personal.AlmaMain.changedElsewhere(this, e.data["mainThreadId"]?.string)
+            }
             // The topic changed: her conversation goes on in a new one.
             "personal_topic_started" -> {
                 val from = e.data["fromThreadId"]?.string
