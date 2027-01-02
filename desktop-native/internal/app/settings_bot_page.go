@@ -109,9 +109,12 @@ func (a *App) botsProfile(c *ui.Context, p *theme.Palette, st *botsSettingsState
 	st.base.model = botsQualifyModel(a.models, st.base.model)
 	sGroup(c, p, "", func() {
 		sBlock(c.Key("who"), p, func() {
-			name, role := a.botIdentity(c, p, botIdentityOpt{key: "ed-picker-" + bot.ID, open: &st.editPickerOpen, pick: &st.editPicker,
-				avatar: &st.editAvatar, color: &st.editColor, seed: bot.Slug, name: &st.editName, role: &st.editDesc})
-			st.typing = name.Focused() || role.Focused()
+			title := &st.editTitle
+			if bot.IsDefault {
+				title = nil
+			}
+			st.typing = a.botIdentity(c, p, botIdentityOpt{key: "ed-picker-" + bot.ID, open: &st.editPickerOpen, pick: &st.editPicker,
+				avatar: &st.editAvatar, color: &st.editColor, seed: bot.Slug, name: &st.editName, title: title, role: &st.editDesc}).focused
 		})
 		sRow(c.Key("model"), p, T("settings.bots.model", "Model"), "", func() {
 			a.botModelPick(c, p, &st.editModelPick, st.editModel, func(v string) { st.editModel = v })

@@ -461,13 +461,35 @@ func (a *App) sbBotsRow(c *ui.Context, p *theme.Palette, key, label string, acti
 	return row
 }
 
-// sbBotsRowText is a bot's or room's name at a chat title's size.
+// sbBotsRowText is a bot's or room's name at a chat title's size, over all
+// the room its row has.
 func sbBotsRowText(c *ui.Context, p *theme.Palette, s string, active bool) ui.Element {
+	return sbBotsName(c, p, s, active).Grow(1).MinWidth(0)
+}
+
+// sbBotsName is that name, as wide as it is. (Grow(1) starts an element from
+// no size, and a Grow(0) after it does not give the size back.)
+func sbBotsName(c *ui.Context, p *theme.Palette, s string, active bool) ui.Element {
 	fg := p.SidebarForeground
 	if active {
 		fg = p.SidebarAccFg
 	}
-	return ui.Text(c, s).FontSize(mgText).LineHeight(1.4).FontWeight(sbRowWeight(active)).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+	return ui.Text(c, s).FontSize(mgText).LineHeight(1.4).FontWeight(sbRowWeight(active)).TextColor(fg).MaxLines(1).Ellipsis("…")
+}
+
+// sbBotsRowNamed is that name with a position after it, in quieter ink: who
+// it is stays whole, and what it does takes the room that is left. (Shrunk by
+// as little as a hair, a name already ends in its ellipsis.)
+func sbBotsRowNamed(c *ui.Context, p *theme.Palette, name, title string, active bool) ui.Element {
+	if title == "" {
+		return sbBotsRowText(c, p, name, active)
+	}
+	row := ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center)
+	row.Children(func() {
+		sbBotsName(c, p, name, active).Shrink(1).MinWidth(0)
+		ui.Text(c, title).FontSize(textXs).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+	})
+	return row
 }
 
 // sbBotsUIKey is settings.ui's {bots, rooms} → open, this computer's.

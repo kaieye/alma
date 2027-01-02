@@ -354,6 +354,12 @@
 "New Tab" = "新标签页";
 "New Tab in %@" = "在 %@ 中新建标签页";
 "New Terminal" = "新建终端";
+"Split Right" = "向右拆分";
+"Split Down" = "向下拆分";
+"Close Terminal" = "关闭终端";
+"What runs in this terminal stops. Everything else in its tab stays open." = "这个终端里运行的程序会停止，同一标签页里的其他内容不受影响。";
+"Couldn't open a terminal" = "无法打开终端";
+"Couldn't close the terminal" = "无法关闭终端";
 "New Workspace" = "新建工作区";
 "Next" = "下次";
 "Next question" = "下一题";
@@ -2809,6 +2815,12 @@
 "This file can't be read" = "无法读取这个文件";
 "What it is good at" = "它擅长什么";
 "What it will do" = "上岗后负责";
+"By itself, on a schedule" = "会自己定时做的事";
+"Position" = "职位";
+"Let it plan its own" = "让它自己安排";
+"Planning…" = "正在安排…";
+"Nothing for it to look after yet" = "暂时没有需要它定时照看的事";
+"Couldn't plan its routines. Try again later." = "没能安排好例行任务，请稍后再试。";
 "Bot role" = "职责";
 
 /* What an error says in a line */

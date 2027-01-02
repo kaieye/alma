@@ -2347,6 +2347,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE bots ADD COLUMN sort_order INTEGER');
         } catch {} // column already exists
+        // Migration: a bot's position beside its name (null = never had one)
+        try {
+            this.sqlite.exec('ALTER TABLE bots ADD COLUMN title TEXT');
+        } catch {} // column already exists
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {

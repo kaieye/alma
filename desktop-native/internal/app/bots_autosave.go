@@ -118,6 +118,7 @@ func (e botEdit) over(was botEdit) botEdit {
 	trim(&e.slug, was.slug)
 	trim(&e.avatar, "")
 	trim(&e.color, "")
+	trim(&e.title, "")
 	trim(&e.desc, "")
 	trim(&e.model, "")
 	trim(&e.budget, "")
@@ -149,6 +150,7 @@ func (e botEdit) patch(was botEdit) map[string]any {
 	text("slug", e.slug, was.slug)
 	text("avatar", e.avatar, was.avatar)
 	text("color", e.color, was.color)
+	text("title", e.title, was.title)
 	text("description", e.desc, was.desc)
 	if e.model != was.model {
 		out["model"] = e.model

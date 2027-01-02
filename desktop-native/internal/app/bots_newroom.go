@@ -323,7 +323,12 @@ func (a *App) botsNewRoomList(c *ui.Context, p *theme.Palette) {
 				row.Transition(colorFade(hoverDuration))
 				row.Children(func() {
 					botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 18, false)
-					ui.Text(c, b.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
+					ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, b.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+						if t := botOwnTitle(b.Name, b.Title); t != "" {
+							ui.Text(c, t).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(100).MinWidth(0)
+						}
+					})
 					box := ui.Box(c.Key("ck")).Size(14, 14).Shrink(0).Radius(4).Justify(ui.Center).AlignItems(ui.Center)
 					if on {
 						box.Background(p.Primary)

@@ -1121,6 +1121,21 @@ func (s *Store) createTabSteps(ctx context.Context, ws Workspace, cwd string, wo
 	return FirstString("pane_id", res), nil
 }
 
+// SplitPane opens a plain terminal beside a pane, in the same tab:
+// direction is "right" or "down". It returns the new pane's id.
+func (s *Store) SplitPane(ctx context.Context, paneID, direction, cwd string) (string, error) {
+	params := map[string]any{"target_pane_id": paneID, "direction": direction, "focus": false}
+	if cwd != "" {
+		params["cwd"] = cwd
+	}
+	res, err := s.RPC(ctx, "pane.split", params)
+	if err != nil {
+		return "", err
+	}
+	s.Kick()
+	return FirstString("pane_id", res), nil
+}
+
 // NewAgentTabSteps is NewAgentTab, with onStep hearing each step of making
 // the worktree as the host's Alma takes it (an older one says nothing).
 func (s *Store) NewAgentTabSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, onStep func(WorktreeStep)) (string, error) {

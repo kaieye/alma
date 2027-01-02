@@ -288,6 +288,11 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 		desc = i18n.T("herdr.close.workspaceDescription", "Every tab in this workspace closes, and their agents quit.")
 		action = i18n.T("herdr.close.workspaceAction", "Close workspace")
 	}
+	if pd.kind == "closePane" {
+		name = herdr.ConversationTitle(sel.State.Snapshot, pd.pane)
+		desc = i18n.T("herdr.term.closeDescription", "What runs in this terminal stops. Everything else in its tab stays open.")
+		action = i18n.T("herdr.term.closeAction", "Close terminal")
+	}
 	title := i18n.T("herdr.close.title", "Close {{name}}?", "name", name)
 	if pd.kind == "closeWorktree" {
 		title = i18n.T("herdr.worktree.removeTitle", "Remove the worktree {{name}}?", "name", pd.ws.Title())
@@ -296,7 +301,7 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 	}
 	cancel := func() { s.pending = nil }
 	g3AlertDialog(c, p, "hds-close", &s.closePres, open, cancel, title, desc, func() {
-		if pd.kind == "closeTab" {
+		if pd.kind == "closeTab" || pd.kind == "closePane" {
 			ui.Row(c).Grow(1).AlignSelf(ui.Center).Children(func() {
 				if sCheckbox(c, p, i18n.T("sidebar.deleteConfirm.dontAskAgain", "Don't ask again"), s.closeSkip, false) {
 					s.closeSkip = !s.closeSkip
@@ -308,7 +313,7 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 		}
 		if g3AlertButton(c.Key("ok"), p, true, action).Clicked() && open {
 			s.pending = nil
-			if pd.kind == "closeTab" && s.closeSkip {
+			if (pd.kind == "closeTab" || pd.kind == "closePane") && s.closeSkip {
 				hdsCloseConfirmSet(false)
 			}
 			a.hdsClose(sel, pd)
@@ -349,6 +354,12 @@ func (a *App) hdsCloseShown() bool {
 	if tab == nil {
 		return false
 	}
+	if hdsIsTerm(*sel.Pane) {
+		if lead := herdr.PrimaryPane(sel.State.Snapshot, *tab); lead != nil && lead.ID != sel.Pane.ID {
+			a.hdsTermClose(sel, *tab, *sel.Pane) // it alone, not the agent beside it
+			return true
+		}
+	}
 	pd := hdsPending{kind: "closeTab", tab: *tab, host: sel.Host.ID}
 	if hdsCloseConfirmOn() {
 		a.hdsAsk(&pd)
@@ -376,6 +387,8 @@ func (a *App) hdsClose(sel hdsSel, pd hdsPending) {
 			}
 		case "closeWorkspace":
 			err = st.CloseWorkspace(a.ctx, pd.ws)
+		case "closePane":
+			err = st.DeletePane(a.ctx, pd.pane.ID, false)
 		default:
 			err = st.CloseTab(a.ctx, pd.tab)
 		}
@@ -384,6 +397,14 @@ func (a *App) hdsClose(sel hdsSel, pd hdsPending) {
 			return
 		}
 		a.update(func() {
+			if pd.kind == "closePane" {
+				// By the route: the page is empty by now when the
+				// computer's word of the closing came before its answer.
+				if _, on, _ := hdsRouteOf(a.cvRoute()); on != "" && on == pd.pane.ID {
+					a.hdsTermClosed(sel, pd.tab)
+				}
+				return
+			}
 			if shown == "" || shown != a.hds.shownPane {
 				return
 			}

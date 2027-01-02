@@ -947,6 +947,7 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 				s.rightToApp = !s.rightToApp
 				artPrefSet(hdtPrefRight, s.rightToApp)
 			}
+			a.hdsTermPageMenu(m, pane.HostID, pane.ID, true) // hds_term.go
 		})
 		look := a.n3bLookOf(st, face)
 		a.n3bDrop(g, st)

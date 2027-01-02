@@ -635,17 +635,17 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
             room = roomModel,
             fallback = app.settings.defaultModel,
         )
-        return BotRoomModels.caption(
+        return listOfNotNull(botOwnTitle(m.name, m.title), BotRoomModels.caption(
             slug = m.slug,
             role = if (room.mode == "group") null else botRoleLabel(m.role),
             model = BotRoomModels.runs(m.name, key, app.models),
-        )
+        )).joinToString(" · ")
     }
 
     // What a bot not in the room yet would run on here.
     fun caption(b: BotProfile): String {
         val key = BotRoomModels.key(b.model, roomModel, app.settings.defaultModel)
-        return BotRoomModels.caption(b.slug, null, BotRoomModels.runs(b.name, key, app.models))
+        return listOfNotNull(botOwnTitle(b.name, b.title), BotRoomModels.caption(b.slug, null, BotRoomModels.runs(b.name, key, app.models))).joinToString(" · ")
     }
 
     IosSheet(onDismiss, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
@@ -1365,9 +1365,10 @@ private fun BotDirectoryRowContent(
                 if (bot.isDefault) T("Default", IosFont.footnote, Theme.Text.secondary, maxLines = 1)
                 if (!bot.enabled) T("Off", IosFont.footnote, Theme.Text.secondary, maxLines = 1)
             }
-            // The harness and model come before the description, which wraps.
+            // Its position says more of it than its handle, which stands on its
+            // page. The harness and model come before the description, which wraps.
             T(
-                listOfNotNull("@${bot.slug}", runs, bot.description.ifEmpty { null }).joinToString(" · "),
+                listOfNotNull(botOwnTitle(bot.name, bot.title) ?: "@${bot.slug}", runs, bot.description.ifEmpty { null }).joinToString(" · "),
                 IosFont.footnote, Theme.Text.secondary, maxLines = 2, verbatim = true,
             )
         }
@@ -1801,7 +1802,7 @@ private fun CreateRoomPage(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             T(bot.name, IosFont.body, Theme.Text.primary, maxLines = 1, verbatim = true)
-                            T("@${bot.slug}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                            T(botOwnTitle(bot.name, bot.title) ?: "@${bot.slug}", IosFont.caption, Sys.secondaryLabel, maxLines = 1, verbatim = true)
                         }
                         Sym(if (selected) "checkmark.circle.fill" else "circle", 18.dp, if (selected) Theme.accent else Sys.tertiaryLabel)
                     }

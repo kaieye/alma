@@ -3747,6 +3747,7 @@
             "deleteConfirmTitle": "Delete {{bot}}?",
             "deleteConfirmDesc": "It leaves its rooms and group chats. Its 1:1 chat stays in your threads.",
             "name": "Name",
+            "position": "Position",
             "description": "Role",
             "model": "Model",
             "dailyBudget": "Daily budget",
@@ -3837,6 +3838,10 @@
                 "title": "Routines",
                 "new": "New routine",
                 "empty": "No routines yet",
+                "plan": "Let it plan its own",
+                "planning": "Planning…",
+                "planNone": "Nothing for it to look after yet",
+                "planFailed": "Couldn't plan its routines. Try again later.",
                 "newTitle": "New routine",
                 "editTitle": "Edit routine",
                 "deleteTitle": "Delete this routine?",
@@ -6370,6 +6375,16 @@
         }
     },
     "herdr": {
+        "term": {
+            "new": "New terminal",
+            "splitRight": "Split right",
+            "splitDown": "Split down",
+            "close": "Close terminal…",
+            "closeDescription": "What runs in this terminal stops. Everything else in its tab stays open.",
+            "closeAction": "Close terminal",
+            "splitFailed": "Couldn't open a terminal: {{error}}",
+            "update": "Update Alma on that computer to split terminals."
+        },
         "kids": {
             "finished": "{{count}} finished"
         },
@@ -8350,6 +8365,7 @@
             "as": "Applying as {{title}}",
             "row": "{{title}} for {{project}}",
             "duties": "What it will do",
+            "routines": "By itself, on a schedule",
             "hire": "Hire",
             "notNeeded": "Not needed",
             "see": "View",

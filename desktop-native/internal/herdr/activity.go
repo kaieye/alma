@@ -518,7 +518,7 @@ type Conversation struct {
 }
 
 // RowID is the conversation's row identity: the tab's id for its lead
-// pane, the tab's and the pane's for another agent in it.
+// pane, the tab's and the pane's for another pane in it.
 func (c Conversation) RowID() string {
 	if c.Key != "" {
 		return c.Key
@@ -527,18 +527,14 @@ func (c Conversation) RowID() string {
 }
 
 // ConversationRowID is the row a pane is listed under: its own when it is
-// one of a tab's further agents, the tab's otherwise.
+// one of a tab's further panes, the tab's otherwise.
 func ConversationRowID(s Snapshot, paneID string) string {
 	p := s.FindPane(paneID)
 	if p == nil {
 		return ""
 	}
-	if p.Agent != "" {
-		if t := s.FindTab(p.TabID); t != nil {
-			if lead := PrimaryPane(s, *t); lead != nil && lead.ID != p.ID {
-				return p.TabID + "/" + p.ID
-			}
-		}
+	if t := s.FindTab(p.TabID); t != nil && besideLead(s, *t, *p) {
+		return p.TabID + "/" + p.ID
 	}
 	return p.TabID
 }
@@ -546,9 +542,9 @@ func ConversationRowID(s Snapshot, paneID string) string {
 // Conversations is a host's conversations, in herdr's own order: its
 // workspaces as it lists them, each one's tabs as its tab bar has them.
 // A tab is one conversation for its lead pane, and one more for every
-// other agent in it (an agent that opened another in a split): herdr's
-// own sidebar lists each agent, and so does this. workspaceID ("" for
-// all) narrows to one project.
+// other pane in it: an agent that another opened in a split, and a plain
+// terminal beside an agent, which nothing else here leads to (GitHub
+// #1848). workspaceID ("" for all) narrows to one project.
 func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversation {
 	var list []Conversation
 	var space *Workspace
@@ -586,7 +582,7 @@ func Conversations(s Snapshot, a *ActivityState, workspaceID string) []Conversat
 		ft := firstTab[p.TabID] // ConversationTitle(s, *p)
 		add(t, *p, t.ID, conversationTitle(ft.Label, ft.Number, true, p.Label, p.Title, p.TurnTitle, PaneDisplayName(*p)))
 		for _, o := range panes {
-			if o.Agent != "" && o.ID != p.ID {
+			if o.ID != p.ID {
 				// Its own title, not the tab's label the lead row wears.
 				add(t, *o, t.ID+"/"+o.ID, conversationTitle("", 0, false, o.Label, o.Title, o.TurnTitle, PaneDisplayName(*o)))
 			}

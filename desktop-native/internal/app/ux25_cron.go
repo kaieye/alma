@@ -48,7 +48,8 @@ type cronState struct {
 	// bot is a bot's own routines (Settings → Bots → Routines,
 	// bots_routines.go): the list, the editor and the delete alert are
 	// this page's, over GET /api/bots/:id/routines. nil is every job.
-	bot *cronBotScope
+	bot      *cronBotScope
+	planning bool // the bot is thinking of its routines (botPlan)
 }
 
 // cronBotScope is the bot whose routines a cronState holds.

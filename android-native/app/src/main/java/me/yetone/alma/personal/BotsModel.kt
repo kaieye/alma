@@ -19,6 +19,7 @@ import me.yetone.alma.agents.UndoNote
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ThreadCache
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.ApiError
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -424,8 +425,8 @@ class BotsModel(private val scope: CoroutineScope) {
 
     /** Hired: the bot is made, and its chat is where it has said hello.
      *  Returns that chat. */
-    suspend fun hire(p: BotProposal, overrides: Map<String, JsonValue>, api: AlmaApi): String? {
-        val made = api.decideBotProposal(p.id, "approve", overrides)
+    suspend fun hire(p: BotProposal, overrides: Map<String, JsonValue>, api: AlmaApi, routines: Collection<Int> = emptyList()): String? {
+        val made = api.decideBotProposal(p.id, "approve", overrides, routines)
         dropProposal(p.id)
         if (made != null) put(made)
         scheduleRefresh(api)
@@ -540,6 +541,10 @@ class BotDetailModel(val botId: String) {
     var routinesLoaded by mutableStateOf(false); private set
     /** False when the computer's Alma has no per-bot routines (404). */
     var routinesSupported by mutableStateOf(true); private set
+    /** The bot is thinking of its routines. */
+    var planning by mutableStateOf(false); private set
+    /** How that ended, when no routine says it. */
+    var planned by mutableStateOf<String?>(null); private set
     var memory by mutableStateOf<BotMemory?>(null); private set
     var memoryLoaded by mutableStateOf(false); private set
     var memorySupported by mutableStateOf(true); private set
@@ -557,6 +562,26 @@ class BotDetailModel(val botId: String) {
             if (!routinesLoaded) error = ErrorText.of(e, "Couldn't load routines.")
         }
         routinesLoaded = true
+    }
+
+    /** Offered while it has none, and not to Alma, who has no one position. */
+    val canPlan: Boolean get() = planning || (routinesLoaded && routinesSupported && routines.isEmpty() && botId != "alma")
+
+    suspend fun plan(api: AlmaApi?) {
+        if (api == null || planning) return
+        planning = true
+        planned = null
+        try {
+            if (api.planBotRoutines(botId) == 0) planned = "Nothing for it to look after yet"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            planned = if ((e as? ApiError)?.status == 409) "Pick a model first, so Alma can look at your projects"
+            else "Couldn't plan its routines. Try again later."
+        } finally {
+            planning = false
+        }
+        loadRoutines(api)
     }
 
     suspend fun loadMemory(api: AlmaApi?) {

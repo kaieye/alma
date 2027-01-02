@@ -335,13 +335,16 @@ func (a *App) hdcSplitLeaf(c *ui.Context, p *theme.Palette, id, cur string) {
 	sp := a.hdcSplitPaneOf(id)
 	sel := a.hdcSplitSel(sp, id)
 	leaf := ui.Column(c).Fill().MinHeight(0)
+	if sel != nil {
+		leaf.ContextMenu(func(m *ui.Menu) { a.hdsTermPageMenu(m, sel.HostID, sel.Pane.ID, false) }) // hds_term.go
+	}
 	defer leaf.Children(func() { a.hdcSplitDropZone(c, p, leaf, id, cur) })
 	leaf.Children(func() {
 		ui.Row(c.Key("hdc-split-head")).Height(29.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 6.5, 0, 9.75).Children(func() {
 			title := ""
 			if sel != nil {
-				if agent := hdcPaneAgent(sel.Pane); hdsHasAgentMark(agent) {
-					hdsAgentMark(c.Key("hdc-split-agent-mark"), p, agent, true, false)
+				if agent := hdcPaneAgent(sel.Pane); agent == "" || hdsHasAgentMark(agent) {
+					hdsPaneMark(c.Key("hdc-split-agent-mark"), p, agent, true, false)
 				}
 				title = sel.Pane.ConversationTitle()
 			}

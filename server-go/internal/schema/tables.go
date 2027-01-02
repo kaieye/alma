@@ -1751,4 +1751,9 @@ func (m *migrator) createTables() {
 		m.must(`ALTER TABLE bots ADD COLUMN sort_order INTEGER`)
 	})
 	// column already exists
+	// Migration: a bot's position beside its name (null = never had one)
+	m.try(func() {
+		m.must(`ALTER TABLE bots ADD COLUMN title TEXT`)
+	})
+	// column already exists
 }

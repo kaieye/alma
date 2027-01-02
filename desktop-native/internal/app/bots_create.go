@@ -144,12 +144,12 @@ func (a *App) botCreateDialog(c *ui.Context, p *theme.Palette, key string, d *bo
 	msgDialog(c, p, key, &d.pres, d.open, d.cancel, botCreateW, func() {
 		g4DlgHeader(c, p, T("settings.bots.newBot", "New bot"), "")
 		ui.Column(c).Gap(sgDialogGap).Padding(sgStep6, sgDialogPad).Children(func() {
-			name, role := a.botIdentity(c.Key("who"), p, botIdentityOpt{key: key + "-look", open: &d.look, pick: &d.pick, chats: d == &a.bots.create,
+			who := a.botIdentity(c.Key("who"), p, botIdentityOpt{key: key + "-look", open: &d.look, pick: &d.pick, chats: d == &a.bots.create,
 				avatar: &d.avatar, color: &d.color, seed: "new", name: &d.name, role: &d.desc, off: d.busy})
 			if d.pres.entering {
-				name.Focus()
+				who.name.Focus()
 			}
-			if name.Submitted() || role.Submitted() {
+			if who.submitted {
 				a.botCreateRun(d, made)
 			}
 			a.botCreateStart(c.Key("start"), p, d)
@@ -233,9 +233,16 @@ type botIdentityOpt struct {
 	avatar, color *string
 	seed          string
 	name, role    *string
-	hint          string // in the name's place while it is empty
+	title         *string // its position, between them; nil leaves it out
+	hint          string  // in the name's place while it is empty
 	off           bool
 	chats         bool // drawn over the chats, not in Settings
+}
+
+// botIdentityGot is its name's field, and what happened in any of them.
+type botIdentityGot struct {
+	name               ui.Element
+	submitted, focused bool
 }
 
 // botIdentityFace is the face's tile: as tall as the two fields beside it.
@@ -244,7 +251,7 @@ const botIdentityFace = 2*swControlH + sgStep6
 // botIdentity draws the face with the name and the role beside it. A click
 // on the face opens its choices under them, and the face shows each one as
 // it is picked.
-func (a *App) botIdentity(c *ui.Context, p *theme.Palette, o botIdentityOpt) (name, role ui.Element) {
+func (a *App) botIdentity(c *ui.Context, p *theme.Palette, o botIdentityOpt) (got botIdentityGot) {
 	T := i18n.T
 	ui.Column(c).Gap(sgStep12).Children(func() {
 		ui.Row(c).Gap(sgStep12).AlignItems(ui.Center).Children(func() {
@@ -269,10 +276,19 @@ func (a *App) botIdentity(c *ui.Context, p *theme.Palette, o botIdentityOpt) (na
 				})
 			})
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgStep6).Children(func() {
-				title := T("settings.bots.name", "Name")
-				name = g3ShellInput(c.Key("name"), p, o.name, cmp.Or(o.hint, title)).Label(title)
-				role = g3ShellInput(c.Key("role"), p, o.role, T("settings.bots.rolePlaceholder", "What it is good at")).
-					Label(T("settings.bots.description", "Role"))
+				field := func(key string, v *string, hint, label string) ui.Element {
+					in := g3ShellInput(c.Key(key), p, v, hint).Label(label)
+					got.submitted = got.submitted || in.Submitted()
+					got.focused = got.focused || in.Focused()
+					return in
+				}
+				name := T("settings.bots.name", "Name")
+				got.name = field("name", o.name, cmp.Or(o.hint, name), name)
+				if o.title != nil {
+					position := T("settings.bots.position", "Position")
+					field("title", o.title, position, position)
+				}
+				field("role", o.role, T("settings.bots.rolePlaceholder", "What it is good at"), T("settings.bots.description", "Role"))
 			})
 		})
 		sFoldBody(c, "look", *o.open, foldOpts{over: sgStep12}, func() {
@@ -283,7 +299,7 @@ func (a *App) botIdentity(c *ui.Context, p *theme.Palette, o botIdentityOpt) (na
 			botAvatarChoices(c.Key(o.key), p, o.key, func(got func(id string)) { a.botPicPick(win, got) }, o.pick, o.avatar, o.color, o.seed)
 		})
 	})
-	return name, role
+	return got
 }
 
 // botModelPick is the model a bot answers with: the list the other model

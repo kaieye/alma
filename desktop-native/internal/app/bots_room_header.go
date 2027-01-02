@@ -438,7 +438,7 @@ func (a *App) botRoomMembersPopover(c *ui.Context, p *theme.Palette, room *api.B
 					}
 					for _, b := range others {
 						key, _ := a.botRoomModelKey(room, b.ID)
-						row, add := a.botRoomMemberRow(c.Key("rm-add-"+b.ID), p, b.Avatar, b.Color, b.Slug, b.Name, a.botRuns(b.Name, key),
+						row, add := a.botRoomMemberRow(c.Key("rm-add-"+b.ID), p, b.Avatar, b.Color, b.Slug, b.Name, botTitleAnd(b.Name, b.Title, a.botRuns(b.Name, key)),
 							sbIPlus, "", true)
 						if row || add {
 							id := b.ID

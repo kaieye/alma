@@ -2496,12 +2496,16 @@ func (o *Orchestrator) roomTriageInput(ctx context.Context, room *BotRoomSummary
 	var roster []string
 	for _, m := range room.Members {
 		if m.Enabled {
-			roster = append(roster, fmt.Sprintf("%s (@%s)", m.Name, m.Slug))
+			who := "@" + m.Slug
+			if t := OwnTitle(m.Name, m.Title); t != "" {
+				who += ", " + t
+			}
+			roster = append(roster, fmt.Sprintf("%s (%s)", m.Name, who))
 		}
 	}
 	out := []string{
 		fmt.Sprintf("Agent: %s (@%s)", bot.Name, bot.Slug),
-		"Role: " + bot.Description,
+		"Role: " + titled(bot.Name, bot.Title, bot.Description),
 		fmt.Sprintf("Group %q — members: %s", room.Title, strings.Join(roster, ", ")),
 		"", "Unread inbox:",
 	}

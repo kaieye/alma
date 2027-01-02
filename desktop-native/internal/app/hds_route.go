@@ -180,6 +180,29 @@ func hdsAgentMark(c *ui.Context, p *theme.Palette, agent string, small, muted bo
 	return hdsAgentMarkSized(c, p, agent, box, muted)
 }
 
+// hdsPaneMark is hdsAgentMark for a pane: a plain terminal, which runs no
+// agent, has a prompt for a mark instead of an empty box.
+func hdsPaneMark(c *ui.Context, p *theme.Palette, agent string, small, muted bool) ui.Element {
+	box := float32(14)
+	if small {
+		box = 11
+	}
+	return hdsPaneMarkSized(c, p, agent, box, muted)
+}
+
+func hdsPaneMarkSized(c *ui.Context, p *theme.Palette, agent string, box float32, muted bool) ui.Element {
+	if agent != "" {
+		return hdsAgentMarkSized(c, p, agent, box, muted)
+	}
+	ink := p.MutedForeground
+	if muted {
+		ink = hdsAgentMarkInk(p)
+	}
+	b := ui.Box(c).Size(box, box).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
+	b.Children(func() { ui.Icon(c, luTerminal).Size(box, box).TextColor(ink) })
+	return b
+}
+
 // hdsAgentMarkInk is the grey of a muted agent mark.
 func hdsAgentMarkInk(p *theme.Palette) ui.Color { return p.Foreground.Alpha(0.4) }
 

@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -69,6 +70,42 @@ func (s *Service) RemoveBotRoutines(botID string) int {
 		}
 	})
 	return n
+}
+
+// NewRoutine is a routine to be made for a bot, on a cron schedule.
+type NewRoutine struct {
+	Name, Schedule, Prompt string
+	Enabled                bool
+}
+
+// AddBotRoutines makes routines for a bot, in its own chat.
+func (s *Service) AddBotRoutines(botID string, rs []NewRoutine) error {
+	if botID == "" || botID == "alma" {
+		return errors.New("no bot to make routines for")
+	}
+	err := errors.New("the scheduler is not running")
+	s.run(func(t *task) {
+		if !s.started {
+			return
+		}
+		err = nil
+		for _, r := range rs {
+			payload := jsonx.NewObject()
+			payload.Set("botId", botID)
+			payload.Set("systemEvent", r.Prompt)
+			opts := jsonx.NewObject()
+			opts.Set("name", r.Name)
+			opts.Set("scheduleType", "cron")
+			opts.Set("schedule", r.Schedule)
+			opts.Set("executionMode", "main")
+			opts.Set("payload", payload)
+			opts.Set("enabled", r.Enabled)
+			if _, e := s.addJob(t, opts); e != nil {
+				err = e
+			}
+		}
+	})
+	return err
 }
 
 // isBotCheckIn: the job is a bot's proactive check-in (payload.botCheckIn).

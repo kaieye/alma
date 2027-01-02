@@ -72,14 +72,17 @@ The agent signs in by itself, so no API key is needed. This needs Herdr Core, an
 
 ## Workspaces and tabs
 
-Everything herdr has, Alma has too:
+Alma covers the everyday handling of workspaces and tabs:
 
 - **New tab** starts an agent in the current workspace.
 - **New workspace** picks a folder (recent ones are listed) and what to start in it.
+- **New terminal** opens a plain shell in the same folder, without an agent: right-click a chat in the sidebar or the text of a chat, then **New terminal › Split right** or **Split down**. A terminal beside an agent has its own row in the sidebar. Click it to use it. Its menu also shows it next to the chat, or closes it without touching the rest of its tab.
 - Rename, reorder, mute and close workspaces and tabs from their menus. Closing a tab quits its agent; the session stays on the computer.
 - Sort the sidebar as in herdr, by status, or by name.
 - The filter icon beside the tabs on the desktop shows one workspace at a time, or only what is unread. **Group and sort › Workspace style** puts the workspaces over the list instead, as chips, cards, a deck or a dropdown, or turns the list into a tree.
 - The computer at the bottom right of the sidebar is the one you see. Click it to switch to another or add one.
+
+Alma doesn't redraw how herdr TUI divides a tab. Each pane is a row of its own in Alma, opened one at a time or two side by side; the sizes and nesting of splits and zooming one pane stay in herdr. While the Herdr app is open, a new terminal gets a tab of its own.
 - **Worktree…** in a workspace's menu gives every new chat its own copy of the code, on a branch of its own. If the folder isn't a repository but holds a few side by side, such as `api` and `web`, a chat gets a worktree of each, all on the same new branch, with files like `AGENTS.md` copied along.
 
 ## Find what was said
@@ -119,6 +122,7 @@ To see the list computer by computer, click the filter icon beside the list's ta
 The iPhone app (in beta, through [TestFlight](https://testflight.apple.com/join/rSzrhtBH)) and the [Android app](https://alma.now/#download) pair with Alma on your computer and bring the same agents with them:
 
 - Read and answer every agent, and start new ones.
+- Long-press a chat in the list, or tap the title at the top of a chat, then **New Terminal** opens a plain shell beside it. That terminal's own title menu closes it.
 - Get a push notification when an agent needs you. For an approval it names the command and what it is for, with Allow and Deny under it.
 - **Remote Screen**: see and control the computer's screen from the phone, on macOS, Windows or Linux. Picture in Picture keeps the screen in view while you use other apps. A Mac needs Screen Recording and Accessibility allowed for Alma; GNOME and KDE on Wayland ask once, on the computer, to share the screen (turn on Allow Remote Interaction there).
 - **Simulator**: watch and drive an iOS Simulator or Android emulator running on that computer.

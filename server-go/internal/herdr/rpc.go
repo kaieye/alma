@@ -28,6 +28,7 @@ var allowedMethods = map[string]bool{
 	"pane.layout":      true,
 	"pane.send_keys":   true,
 	"pane.send_text":   true,
+	"pane.split":       true,
 	"tab.create":       true,
 	"tab.close":        true,
 	"tab.move":         true,

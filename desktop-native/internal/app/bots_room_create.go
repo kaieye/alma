@@ -56,8 +56,8 @@ func (a *App) botRoomModelLine(room *api.BotRoom, botID string) string {
 // botRoomMemberTip is what a member says under the pointer: its name when the
 // row has only its face, who it is, and what it speaks with.
 func (a *App) botRoomMemberTip(c *ui.Context, p *theme.Palette, chip ui.Element, room *api.BotRoom, m *api.BotRoomMember, name string) {
-	model, desc := a.botRoomModelLine(room, m.BotID), strings.TrimSpace(m.Description)
-	if name == "" && model == "" && desc == "" {
+	model, title, desc := a.botRoomModelLine(room, m.BotID), botOwnTitle(m.Name, m.Title), strings.TrimSpace(m.Description)
+	if name == "" && model == "" && title == "" && desc == "" {
 		return
 	}
 	ui.TooltipBase(c, chip, func(tip ui.Element) {
@@ -65,6 +65,9 @@ func (a *App) botRoomMemberTip(c *ui.Context, p *theme.Palette, chip ui.Element,
 		tip.Children(func() {
 			if name != "" {
 				ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(p.Foreground)
+			}
+			if title != "" {
+				ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground)
 			}
 			if desc != "" {
 				ui.Text(c, desc).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(3).Ellipsis("…")

@@ -629,7 +629,7 @@ private struct RoomMembersSheet: View {
                             BotAvatarCircle(avatar: m.avatar, fallback: m.slug, colorHex: m.color, size: 28)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.name).font(.body)
-                                Text(caption(m, roomModel: roomModel)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text([botOwnTitle(m.name, m.title), caption(m, roomModel: roomModel)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
                             if room.members.count > 1 {
@@ -658,7 +658,7 @@ private struct RoomMembersSheet: View {
                                 BotAvatarCircle(avatar: b.avatar, fallback: b.slug, colorHex: b.color, size: 28)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(b.name).foregroundStyle(Theme.Text.primary)
-                                    Text(caption(b, roomModel: roomModel)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text([botOwnTitle(b.name, b.title), caption(b, roomModel: roomModel)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer()
                                 Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
@@ -1025,9 +1025,10 @@ struct BotsDirectoryView: View {
                             if bot.isDefault { Text("Default").font(.footnote).foregroundStyle(Theme.Text.secondary) }
                             if !bot.enabled { Text("Off").font(.footnote).foregroundStyle(Theme.Text.secondary) }
                         }
-                        // The harness and model come before the
+                        // Its position says more of it than its handle, which
+                        // stands on its page. The harness and model come before the
                         // description, which wraps.
-                        Text(["@\(bot.slug)", app.botRuns(name: bot.name, model: bot.model, dmThreadId: bot.dmThreadId),
+                        Text([botOwnTitle(bot.name, bot.title) ?? "@\(bot.slug)", app.botRuns(name: bot.name, model: bot.model, dmThreadId: bot.dmThreadId),
                               bot.description.isEmpty ? nil : bot.description].compactMap { $0 }.joined(separator: " · "))
                             .font(.footnote)
                             .foregroundStyle(Theme.Text.secondary)

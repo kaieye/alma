@@ -768,9 +768,23 @@ func (s *CoreSource) openShellOn(spaceID, cwd, machine string) (string, error) {
 	return runAddress(r), nil
 }
 
-// openShellParams opens a local (or WSL) shell; more adds to terminal.run's
-// params.
+// openShellParams opens a local (or WSL) shell in a new tab; more adds to
+// terminal.run's params.
 func (s *CoreSource) openShellParams(spaceID, cwd string, more func(*jsonx.Object)) (string, error) {
+	address, err := s.runShell(spaceID, cwd, more)
+	if err != nil {
+		return "", err
+	}
+	if !s.appRunning() {
+		if err := s.placeShell(spaceID, address); err != nil {
+			return "", err
+		}
+	}
+	return address, nil
+}
+
+// runShell starts openShellParams' shell, in no tab yet.
+func (s *CoreSource) runShell(spaceID, cwd string, more func(*jsonx.Object)) (string, error) {
 	labels := obj(SpaceLabel, spaceID)
 	var run any
 	if s.opts.Windows {
@@ -808,31 +822,30 @@ func (s *CoreSource) openShellParams(spaceID, cwd string, more func(*jsonx.Objec
 		}
 		run = r
 	}
-	address := runAddress(run)
-	if !s.appRunning() {
-		_, err := s.editLayout(func(spaces []any) ([]any, any) {
-			// The tab id is drawn even when the workspace is gone, as in Node.
-			tabID := "tb" + s.newHex()
-			for _, v := range spaces {
-				sp := objOf(v)
-				if sp == nil || val(sp, "id") != spaceID {
-					continue
-				}
-				tabs, ok := val(sp, "tabs").([]any)
-				if !ok {
-					break
-				}
-				block := obj("id", "p"+s.newHex(), "type", "block", "content", obj("terminal", address))
-				sp.Set("tabs", append(tabs, obj("id", tabID, "name", "", "root", obj("id", tabID, "type", "row", "children", []any{block}))))
+	return runAddress(run), nil
+}
+
+// placeShell puts a terminal in the window, in a new tab of its space.
+func (s *CoreSource) placeShell(spaceID, address string) error {
+	_, err := s.editLayout(func(spaces []any) ([]any, any) {
+		// The tab id is drawn even when the workspace is gone, as in Node.
+		tabID := "tb" + s.newHex()
+		for _, v := range spaces {
+			sp := objOf(v)
+			if sp == nil || val(sp, "id") != spaceID {
+				continue
+			}
+			tabs, ok := val(sp, "tabs").([]any)
+			if !ok {
 				break
 			}
-			return spaces, nil
-		})
-		if err != nil {
-			return "", err
+			block := obj("id", "p"+s.newHex(), "type", "block", "content", obj("terminal", address))
+			sp.Set("tabs", append(tabs, obj("id", tabID, "name", "", "root", obj("id", tabID, "type", "row", "children", []any{block}))))
+			break
 		}
-	}
-	return address, nil
+		return spaces, nil
+	})
+	return err
 }
 
 // wslMachineEntry is a wslMachines entry: the name, once looked for.
@@ -942,9 +955,17 @@ func (s *CoreSource) Call(method string, params *jsonx.Object, timeout time.Dura
 	}
 	r, err := s.callCore(method, params, timeout)
 	if e, ok := asRPCError(err); ok && e.Code == "not_found" && (terminalWord.MatchString(e.Message) || paneMethod.MatchString(method)) {
-		return nil, &RPCError{Code: "pane_not_found", Message: "pane " + paramStr(params, "pane_id") + " is no longer open"}
+		return nil, &RPCError{Code: "pane_not_found", Message: "pane " + callPane(params) + " is no longer open"}
 	}
 	return r, err
+}
+
+// callPane is the pane a call is about, as it was asked for.
+func callPane(p *jsonx.Object) string {
+	if id := paramStr(p, "pane_id"); id != "" {
+		return id
+	}
+	return paramStr(p, SplitTargetParam)
 }
 
 // okResult is { ok: true }.
@@ -1018,6 +1039,12 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 
 	case "agent.prompt":
 		return s.agentPrompt(p, timeout)
+
+	case "pane.split":
+		return s.splitPane(p)
+
+	case "pane.close":
+		return s.closePane(pane, timeout)
 
 	case "tab.create":
 		space, err := s.findSpace(paramStr(p, "workspace_id"))

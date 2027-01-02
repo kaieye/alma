@@ -354,6 +354,12 @@
 "New Tab" = "新分頁";
 "New Tab in %@" = "在 %@ 中新增分頁";
 "New Terminal" = "新增終端";
+"Split Right" = "向右分割";
+"Split Down" = "向下分割";
+"Close Terminal" = "關閉終端";
+"What runs in this terminal stops. Everything else in its tab stays open." = "這個終端裡執行的程式會停止，同一分頁裡的其他內容不受影響。";
+"Couldn't open a terminal" = "無法開啟終端";
+"Couldn't close the terminal" = "無法關閉終端";
 "New Workspace" = "新增工作區";
 "Next" = "下次";
 "Next question" = "下一題";
@@ -2803,6 +2809,12 @@
 "This file can't be read" = "無法讀取這個檔案";
 "What it is good at" = "它擅長什麼";
 "What it will do" = "上任後負責";
+"By itself, on a schedule" = "會自己定時做的事";
+"Position" = "職位";
+"Let it plan its own" = "讓它自己安排";
+"Planning…" = "正在安排…";
+"Nothing for it to look after yet" = "暫時沒有需要它定時照看的事";
+"Couldn't plan its routines. Try again later." = "沒能安排好例行任務，請稍後再試。";
 "Bot role" = "職責";
 
 /* What an error says in a line */

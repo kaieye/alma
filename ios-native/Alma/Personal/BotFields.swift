@@ -9,6 +9,7 @@ struct BotDraft: Equatable, Sendable {
     var slug = ""
     var avatar = ""
     var color = ""
+    var title = ""
     var description = ""
     /// Empty: the default model.
     var model = ""
@@ -23,6 +24,7 @@ struct BotDraft: Equatable, Sendable {
         slug = bot.slug
         avatar = bot.avatar ?? ""
         color = bot.color ?? ""
+        title = bot.title
         description = bot.description
         model = bot.model ?? ""
         budget = bot.dailyBudgetUsd.map(Self.money) ?? ""
@@ -51,6 +53,7 @@ struct BotDraft: Equatable, Sendable {
         d.slug = trim(slug).isEmpty ? was.slug : trim(slug)
         d.avatar = trim(avatar)
         d.color = trim(color)
+        d.title = trim(title)
         d.description = trim(description)
         d.model = trim(model)
         d.budget = amount.valid ? amount.value.map(Self.money) ?? "" : was.budget
@@ -66,6 +69,7 @@ struct BotDraft: Equatable, Sendable {
         d.slug = pick(\.slug)
         d.avatar = pick(\.avatar)
         d.color = pick(\.color)
+        d.title = pick(\.title)
         d.description = pick(\.description)
         d.model = pick(\.model)
         d.budget = pick(\.budget)
@@ -81,6 +85,7 @@ struct BotDraft: Equatable, Sendable {
         if slug != was.slug { out["slug"] = .string(slug) }
         if avatar != was.avatar { out["avatar"] = orNull(avatar) }
         if color != was.color { out["color"] = orNull(color) }
+        if title != was.title { out["title"] = .string(title) }
         if description != was.description { out["description"] = .string(description) }
         if model != was.model { out["model"] = orNull(model) }
         if budget != was.budget { out["dailyBudgetUsd"] = amount.value.map { .number($0) } ?? .null }
@@ -146,7 +151,7 @@ struct BotField<Content: View>: View {
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(width: (wide ? 104 : 64) * min(unit, 1.6), alignment: .leading)
+                .frame(width: (wide ? 104 : 72) * min(unit, 1.6), alignment: .leading)
                 .accessibilityHidden(true)
             content
                 .foregroundStyle(Theme.Text.primary)

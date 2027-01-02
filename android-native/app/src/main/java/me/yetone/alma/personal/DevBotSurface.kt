@@ -137,21 +137,26 @@ internal class DevBotBackend(
 
     private val applicants = listOf(
         mapOf(
-            "id" to "p1", "slug" to "mira", "name" to "Mira", "status" to "pending", "avatar" to "f:cloud:happy", "color" to "#8b5cf6",
+            "id" to "p1", "slug" to "mira", "name" to "Mira Shen", "title" to "Magpie designer", "status" to "pending", "avatar" to "f:cloud:happy", "color" to "#8b5cf6",
             "description" to "Designs Magpie's screens, icons and motion",
             "reason" to "In the last two weeks eleven of your Magpie chats were about spacing, icons and how the settings window should feel. I would take those on, so you can hand me a screenshot and get a finished screen back.",
             "application" to mapOf(
                 "project" to "Magpie", "role" to "designer", "title" to "Designer",
                 "duties" to listOf("Draw new screens and fix the ones that feel off", "Keep colours, spacing and icons the same everywhere", "Check every release on a small and a large window"),
+                "routines" to listOf(
+                    mapOf("title" to "Look over new screens", "schedule" to "0 10 * * 1", "task" to "Go through what changed on Magpie's screens last week. Say what feels off, with a screenshot, and how you would fix it."),
+                    mapOf("title" to "Settings check", "schedule" to "30 17 * * 5", "task" to "Open every settings page on a small and a large window, and tell me about anything cut off or out of line."),
+                ),
             ),
         ),
         mapOf(
-            "id" to "p2", "slug" to "otto", "name" to "Otto", "status" to "pending", "avatar" to "f:hex:focus", "color" to "#0ea5e9",
+            "id" to "p2", "slug" to "otto", "name" to "Otto Lind", "title" to "Magpie DevOps engineer", "status" to "pending", "avatar" to "f:hex:focus", "color" to "#0ea5e9",
             "description" to "Ships releases and watches the servers",
             "reason" to "You ran Magpie's release steps by hand nine times this month.",
             "application" to mapOf(
                 "project" to "Magpie", "role" to "devops", "title" to "DevOps engineer",
                 "duties" to listOf("Run each release and check what went out", "Watch the servers and tell you when one is down"),
+                "routines" to listOf(mapOf("title" to "Release check", "schedule" to "0 9 * * *", "task" to "See whether last night's builds are all out, and say which one is missing.")),
             ),
         ),
     )
@@ -171,7 +176,7 @@ internal class DevBotBackend(
             "reopen" -> refused -= id
             "approve" -> {
                 refused += id
-                val made = who.filterKeys { it in setOf("slug", "avatar", "color", "description") } +
+                val made = who.filterKeys { it in setOf("slug", "avatar", "color", "title", "description") } +
                     mapOf("id" to who["slug"], "name" to (sent["overrides"]?.get("name")?.string ?: who["name"]), "enabled" to true, "dmThreadId" to "t-${who["slug"]}")
                 hired += made
                 return ok(mapOf("proposal" to who, "bot" to made))

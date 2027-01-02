@@ -4,6 +4,7 @@
 
 import Foundation
 import Observation
+import SwiftUI
 
 @MainActor
 @Observable
@@ -472,6 +473,10 @@ final class BotPageModel {
     private(set) var routines: [Routine] = []
     private(set) var routinesLoaded = false
     private(set) var routinesSupported = true
+    /// The bot is thinking of its routines.
+    private(set) var planning = false
+    /// How that ended, when no routine says it.
+    private(set) var planned: LocalizedStringKey?
     private(set) var memory: BotMemory?
     private(set) var memorySupported = true
     private(set) var hits: [BotMemoryHit] = []
@@ -555,6 +560,24 @@ final class BotPageModel {
             self.error = error.localizedDescription
         }
         routinesLoaded = true
+    }
+
+    /// Offered while it has none, and not to Alma, who has no one position.
+    var canPlan: Bool { planning || (routinesLoaded && routinesSupported && routines.isEmpty && !isDefault) }
+
+    func plan(_ api: AlmaAPI?) async {
+        guard let api, !planning else { return }
+        planning = true
+        planned = nil
+        defer { planning = false }
+        do {
+            if try await api.planBotRoutines(botId) == 0 { planned = "Nothing for it to look after yet" }
+        } catch let e as APIError where e.status == 409 {
+            planned = "Pick a model first, so Alma can look at your projects"
+        } catch {
+            planned = "Couldn't plan its routines. Try again later."
+        }
+        await loadRoutines(api)
     }
 
     func loadMemory(_ api: AlmaAPI?) async {

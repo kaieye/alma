@@ -5,6 +5,7 @@ import "testing"
 // A tab where one agent opened another in a split (Claude Code starting
 // Antigravity through herdr) lists both: herdr's own sidebar shows each
 // agent, and the second one went missing from Alma's (Discord: hanslin1666).
+// A shell beside them has a row too (GitHub #1848).
 func TestConversationsListEveryAgentInATab(t *testing.T) {
 	s := Snapshot{
 		Workspaces: []Workspace{{ID: "w1", Label: "alma"}},
@@ -20,11 +21,12 @@ func TestConversationsListEveryAgentInATab(t *testing.T) {
 		},
 	}
 	list := Conversations(s, nil, "")
-	if len(list) != 3 {
-		t.Fatalf("got %d conversations, want 3: %+v", len(list), list)
+	if len(list) != 4 {
+		t.Fatalf("got %d conversations, want 4: %+v", len(list), list)
 	}
 	want := []struct{ row, pane, title string }{
 		{"t1", "p1", "orchestrate"},
+		{"t1/p0", "p0", "zsh"},
 		{"t1/p2", "p2", "Port the parser"},
 		{"t2", "p3", "Tab 2"},
 	}
@@ -39,10 +41,10 @@ func TestConversationsListEveryAgentInATab(t *testing.T) {
 		}
 		seen[cv.RowID()] = true
 	}
-	if list[1].Tab.ID != "t1" {
-		t.Errorf("the second agent's tab = %q", list[1].Tab.ID)
+	if list[2].Tab.ID != "t1" {
+		t.Errorf("the second agent's tab = %q", list[2].Tab.ID)
 	}
-	for pane, row := range map[string]string{"p0": "t1", "p1": "t1", "p2": "t1/p2", "p3": "t2", "gone": ""} {
+	for pane, row := range map[string]string{"p0": "t1/p0", "p1": "t1", "p2": "t1/p2", "p3": "t2", "gone": ""} {
 		if got := ConversationRowID(s, pane); got != row {
 			t.Errorf("ConversationRowID(%s) = %q, want %q", pane, got, row)
 		}
@@ -53,5 +55,26 @@ func TestConversationsListEveryAgentInATab(t *testing.T) {
 	// A row built without a key (the tab's only one) is the tab.
 	if (Conversation{Tab: Tab{ID: "t9"}}).RowID() != "t9" {
 		t.Error("RowID without a key")
+	}
+}
+
+// The tab's name is its agent's: the page of a shell beside it, and the
+// question before that closes, go by the name its row has.
+func TestShellBesideAnAgentGoesByItsOwnName(t *testing.T) {
+	s := Snapshot{
+		Tabs: []Tab{{ID: "t1", WorkspaceID: "w1", Number: 1, Label: "Release"}},
+		Panes: []Pane{
+			{ID: "p1", TabID: "t1", WorkspaceID: "w1", Agent: "claude", Title: "Ship it"},
+			{ID: "p2", TabID: "t1", WorkspaceID: "w1", Title: "zsh", Cwd: "/Users/me/code/alma"},
+		},
+	}
+	for i, want := range []string{"Release", "zsh"} {
+		p := s.Panes[i]
+		if got := ConversationTitle(s, p); got != want {
+			t.Errorf("%s: %q, want %q", p.ID, got, want)
+		}
+		if got := ChatPaneOf(s, p).ConversationTitle(); got != want {
+			t.Errorf("%s's page: %q, want %q", p.ID, got, want)
+		}
 	}
 }

@@ -73,6 +73,11 @@ struct BotDetailView: View {
                 BotField("Name") {
                     TextField("Name", text: $draft.now.name).focused($typing).accessibilityIdentifier("bot-name")
                 }
+                if !bot.isDefault {
+                    BotField("Position") {
+                        TextField("Position", text: $draft.now.title).focused($typing).accessibilityIdentifier("bot-title")
+                    }
+                }
                 BotField("Bot role", tall: true) {
                     TextField("What it is good at", text: $draft.now.description, axis: .vertical).lineLimit(1...5).focused($typing)
                 }
@@ -147,7 +152,7 @@ struct BotDetailView: View {
         // A choice is saved at once, what is typed when it rests.
         .onChange(of: draft.now) { old, new in
             guard new != draft.saved else { return }
-            let typed = old.name != new.name || old.slug != new.slug || old.description != new.description || old.budget != new.budget
+            let typed = old.name != new.name || old.slug != new.slug || old.title != new.title || old.description != new.description || old.budget != new.budget
             draft.touch(after: typed ? .milliseconds(800) : .zero)
         }
         .onChange(of: draft.saved) { if !typing { draft.settle() } }

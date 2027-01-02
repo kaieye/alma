@@ -1589,7 +1589,7 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64, fold *hdsRowFold, dim bool) ui.Element {
 	s := &a.hds
 	picking, pickKey := s.pick.on, hdsPickKey{} // hds_select.go
-	if sel.Host != nil {
+	if sel.Host != nil && !hdsShellRow(cv) {
 		pickKey = hdsPickKey{sel.Host.ID, cv.Pane.ID}
 	}
 	active = active && !picking
@@ -1756,7 +1756,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			}
 		}
 		var m ui.Element
-		if picking {
+		if picking && pickKey.pane != "" {
 			m = hdsPickTick(c, p, s.pick.at[pickKey], twoLine)
 		} else if qq && (fold == nil || !fold.hideMark) {
 			m = qq2006Face(c, "face", a.qq2006BuddyOf(cv.Pane.ID, cv.Pane.Cwd, cv.Title), agent, qq2006FaceSize, qq2006StatusInk(status), dimOp)
@@ -1769,7 +1769,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				}
 				hdsRowSpaceMark(c, p, look, bright, dimOp, twoLine, on) // whose chat it is, when the list holds every space's
 			} else {
-				m = dimEl(hdsAgentMark(c, p, agent, true, !active))
+				m = dimEl(hdsPaneMark(c, p, agent, true, !active))
 				if twoLine {
 					m.Margin(4.5, 0, 0, 0)
 				}
@@ -2085,6 +2085,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 // (shared by regular rows and Snoozed shelf rows so neither drifts).
 func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold, x, y float32, now int64) *hdsCtxMenu {
 	t := cv.Tab
+	if hdsShellRow(cv) {
+		return a.hdsTermCtxMenu(sel, cv, x, y) // hds_term.go
+	}
 	m := &hdsCtxMenu{tab: &t, x: x, y: y, muted: sel.State.MutedTabs[t.ID], canMu: sel.State.MutedTabs != nil}
 	if fold != nil && fold.trailing {
 		m.parentFold = fold
@@ -2119,6 +2122,7 @@ func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold,
 		if herdr.CanMoveToTui(sel.State, cv.Pane.ID) {
 			m.moveTui = cv.Pane.ID
 		}
+		m.term = hdsTermTarget(sel, cv.Pane)
 		if cv.Pane.ID != "" && cv.Pane.IsSnoozed(now) {
 			pn := cv.Pane
 			m.snoozedPane = &pn
@@ -2271,6 +2275,14 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				a.hdsLaterItems(c, p, sel, m.laterTabID, open)
 				return
 			}
+			if m.termOnly {
+				a.hdsSplitMenuItems(c, p, sel, m, open)
+				if at, on := a.hdsTermMenuItem(c, p, hover, m, open); on {
+					subAt = at
+				}
+				a.hdsTermCloseItem(c, p, sel, m, open)
+				return
+			}
 			renameL, closeL := i18n.T("herdr.menu.renameTab", "Rename tab…"), i18n.T("herdr.menu.closeTab", "Close tab…")
 			muteL := i18n.T("herdr.menu.muteTab", "Mute notifications")
 			if m.muted {
@@ -2420,6 +2432,9 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					}
 				}
 			}
+			if at, on := a.hdsTermMenuItem(c, p, hover, m, open); on { // hds_term.go
+				subAt = at
+			}
 			if sbMenuItem(c, p, "rename", hdsIPencil, p.Foreground, renameL, p.Foreground, nil).Clicked() && open {
 				s.ctxMenu = nil
 				a.hdsAsk(pend("rename"))
@@ -2515,6 +2530,9 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		} else if open && s.ctxSubOpen == "later" && m.laterTabID != "" && subAt.W > 0 {
 			subPanel = a.hdsLaterSubmenu(c, p, sel, m.laterTabID, x+w-4, subAt.Y, open)
 			m1SubPlace(c, "hds-ctx", "later", subPanel, subAt, x+w-4, subAt.Y)
+		} else if open && s.ctxSubOpen == hdsTermSub && m.term != nil && subAt.W > 0 {
+			subPanel = a.hdsTermSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
+			m1SubPlace(c, "hds-ctx", hdsTermSub, subPanel, subAt, x+w-4, subAt.Y)
 		} else {
 			m1SubGone("hds-ctx")
 		}

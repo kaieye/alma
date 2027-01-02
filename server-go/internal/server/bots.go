@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/recruit"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -164,6 +166,8 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 			}
 			return s.Cron.BotRoutines(id), nil
 		},
+		AddRoutines:    s.addBotRoutines,
+		PlanRoutines:   s.planBotRoutines,
 		SearchMemories: s.searchBotMemories,
 		SearchChats:    s.searchBotChats,
 		OnBotEdited:    s.botModelToChat,
@@ -175,6 +179,31 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 			}
 		},
 	})
+}
+
+// addBotRoutines makes routines for a bot, as the clients do by hand: it does
+// them in its own chat, and says there what came of them.
+func (s *Server) addBotRoutines(_ context.Context, bot *bots.BotProfile, rs []bots.PositionRoutine, on func(i int) bool) error {
+	if s.Cron == nil || bot.IsDefault {
+		return errors.New("no routines here")
+	}
+	jobs := make([]cron.NewRoutine, len(rs))
+	for i, r := range rs {
+		jobs[i] = cron.NewRoutine{Name: r.Title, Schedule: r.Schedule, Prompt: r.Task, Enabled: on(i)}
+	}
+	return s.Cron.AddBotRoutines(bot.ID, jobs)
+}
+
+// planBotRoutines is what a bot could look after by itself, by its own word.
+func (s *Server) planBotRoutines(ctx context.Context, bot *bots.BotProfile) ([]bots.PositionRoutine, error) {
+	if s.recruits == nil || bot.IsDefault {
+		return nil, &bots.Error{Status: http.StatusBadRequest, Msg: "Not for this bot"}
+	}
+	rs, err := s.recruits.PlanRoutines(ctx, bot)
+	if errors.Is(err, recruit.ErrNoModel) {
+		err = &bots.Error{Status: http.StatusConflict, Msg: err.Error()}
+	}
+	return rs, err
 }
 
 // routineBot is cron.Service.Bot: the bot a routine's payload.botId names
@@ -789,6 +818,9 @@ func botIdentityPrompt(bot *bots.BotProfile, memDir string) string {
 		"- Chat history: when the answer depends on something said before and not in front of you — a past decision, who said what, a number or name agreed earlier, old context for a task — search it by keyword instead of guessing: `alma messages search \"<words>\" --bot " + bot.Slug + "` (your own chats; drop --bot to search every chat), `--sort time` for the newest first (default: best match), `--since 7d` / `--until 2026-12-01` for a time range, then `alma thread messages <threadId>` to read around a hit. Not for things already in this conversation.",
 		"- YOUR OWN ROUTINES: `alma bot routines " + bot.Slug + "` lists them. To schedule work for yourself, run `alma cron add <name> <at|every|cron> <schedule> --prompt \"...\" --bot " + bot.Slug + "`; each run wakes you and its result is posted in your DM (add `--deliver-to <chatId> --delivery-platform <platform>` to post it in one of your bound channels instead).",
 		"- CODING TASKS IN HERDR: When you hand coding work to herdr (`alma herdr new` / `alma herdr send`), Alma automatically follows that herdr chat for you and wakes you when it stops so you can drive it to completion. If the coding agent hits a long usage limit, gets logged out, or is banned, Alma automatically hands it off to an available backup account/agent (or you can trigger it with `alma herdr handoff --pane <pane>`). Whenever your reply mentions a herdr chat, make sure its card is printed in that same turn (`alma herdr card --pane <pane>` if `new`/`send`/`handoff` didn't already print it).",
+	}
+	if t := bots.OwnTitle(bot.Name, bot.Title); t != "" {
+		lines = append(lines, "- Your position: "+t+". "+bot.Name+" is your name; the position is your job, not what you are called.")
 	}
 	if bot.Description != "" {
 		lines = append(lines, "- Specialty: "+bot.Description)

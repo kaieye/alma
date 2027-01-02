@@ -62,16 +62,21 @@ struct DevBotsSurface: View {
 
     /// Two that apply, and what the computer's look found last.
     nonisolated static let applicants: [JSONValue] = [
-        ["id": "p1", "slug": "mira", "name": "Mira", "status": "pending", "avatar": "f:cloud:happy", "color": "#8b5cf6",
+        ["id": "p1", "slug": "mira", "name": "Mira Shen", "title": "Magpie designer", "status": "pending", "avatar": "f:cloud:happy", "color": "#8b5cf6",
          "description": "Designs Magpie's screens, icons and motion",
          "reason": "In the last two weeks eleven of your Magpie chats were about spacing, icons and how the settings window should feel. I would take those on, so you can hand me a screenshot and get a finished screen back.",
          "application": ["project": "Magpie", "role": "designer", "title": "Designer",
-                         "duties": ["Draw new screens and fix the ones that feel off", "Keep colours, spacing and icons the same everywhere", "Check every release on a small and a large window"]]],
-        ["id": "p2", "slug": "otto", "name": "Otto", "status": "pending", "avatar": "f:hex:focus", "color": "#0ea5e9",
+                         "duties": ["Draw new screens and fix the ones that feel off", "Keep colours, spacing and icons the same everywhere", "Check every release on a small and a large window"],
+                         "routines": [
+                             ["title": "Look over new screens", "schedule": "0 10 * * 1", "task": "Go through what changed on Magpie's screens last week. Say what feels off, with a screenshot, and how you would fix it."],
+                             ["title": "Settings check", "schedule": "30 17 * * 5", "task": "Open every settings page on a small and a large window, and tell me about anything cut off or out of line."],
+                         ]]],
+        ["id": "p2", "slug": "otto", "name": "Otto Lind", "title": "Magpie DevOps engineer", "status": "pending", "avatar": "f:hex:focus", "color": "#0ea5e9",
          "description": "Ships releases and watches the servers",
          "reason": "You ran Magpie's release steps by hand nine times this month.",
          "application": ["project": "Magpie", "role": "devops", "title": "DevOps engineer",
-                         "duties": ["Run each release and check what went out", "Watch the servers and tell you when one is down"]]],
+                         "duties": ["Run each release and check what went out", "Watch the servers and tell you when one is down"],
+                         "routines": [["title": "Release check", "schedule": "0 9 * * *", "task": "See whether last night's builds are all out, and say which one is missing."]]]],
     ]
     nonisolated static let recruiting: JSONValue = ["enabled": true, "looking": false, "outcome": "applied"]
 }
@@ -130,7 +135,7 @@ private final class DevRoomBackend: Backend, @unchecked Sendable {
                 proposals.removeAll { $0["id"]?.string == id }
                 guard sent?["decision"]?.string == "approve" else { return ["proposal": was] }
                 let bot: JSONValue = ["id": was["slug"] ?? .null, "slug": was["slug"] ?? .null, "name": sent?["overrides"]?["name"] ?? was["name"] ?? .null,
-                                      "avatar": was["avatar"] ?? .null, "color": was["color"] ?? .null, "description": was["description"] ?? .null,
+                                      "avatar": was["avatar"] ?? .null, "color": was["color"] ?? .null, "title": was["title"] ?? .null, "description": was["description"] ?? .null,
                                       "enabled": true, "dmThreadId": "dm-new"]
                 bots.append(bot)
                 return ["proposal": was, "bot": bot]

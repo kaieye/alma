@@ -49,6 +49,8 @@ struct BotProfile: Identifiable, Equatable, Sendable {
     var name: String
     var avatar: String?
     var color: String?
+    /// Its position; empty when it has none.
+    var title: String
     var description: String
     var model: String?
     var workspaceId: String?
@@ -70,6 +72,7 @@ struct BotProfile: Identifiable, Equatable, Sendable {
         name = j["name"]?.string ?? slug
         avatar = j["avatar"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         color = j["color"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        title = j["title"]?.string ?? ""
         description = j["description"]?.string ?? ""
         model = j["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         workspaceId = j["workspaceId"]?.string.flatMap { $0.isEmpty ? nil : $0 }
@@ -195,6 +198,9 @@ struct BotProposal: Identifiable, Equatable, Sendable {
     let id: String
     var name: String
     var slug: String
+    /// Its position with the project; empty from an older computer, whose
+    /// applicant is named after it.
+    var title: String
     var description: String
     var reason: String
     var avatar: String?
@@ -212,6 +218,7 @@ struct BotProposal: Identifiable, Equatable, Sendable {
         let inp = j["input"] ?? j
         name = inp["name"]?.string ?? j["name"]?.string ?? "New Bot"
         slug = inp["slug"]?.string ?? j["slug"]?.string ?? ""
+        title = inp["title"]?.string ?? j["title"]?.string ?? ""
         description = inp["description"]?.string ?? j["description"]?.string ?? ""
         reason = j["reason"]?.string ?? ""
         avatar = (inp["avatar"]?.string ?? j["avatar"]?.string).flatMap { $0.isEmpty ? nil : $0 }
@@ -298,6 +305,7 @@ struct BotRoomMember: Identifiable, Equatable, Sendable {
     var name: String
     var avatar: String?
     var color: String?
+    var title: String
     var role: String
     var muted: Bool
 
@@ -315,6 +323,7 @@ struct BotRoomMember: Identifiable, Equatable, Sendable {
         name = j["name"]?.string ?? slug
         avatar = j["avatar"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         color = j["color"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        title = j["title"]?.string ?? ""
         role = j["role"]?.string ?? "member"
         muted = j["muted"]?.bool ?? false
     }

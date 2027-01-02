@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 
@@ -122,6 +124,55 @@ func (a *App) botsRoutinesSection(c *ui.Context, p *theme.Palette, st *botsSetti
 			a.cronEditOpen(rt, nil)
 		}
 	}, func() {
+		if rt.loaded && rt.err == "" && len(rt.jobs) == 0 && !bot.IsDefault {
+			a.botPlanRow(c, p, rt)
+			return
+		}
 		a.cronTasks(c, p, rt, sItem{name: T("settings.bots.routines.empty", "No routines yet")})
 	})
+}
+
+// botPlanRow stands for the routines of a bot that has none: it can think of
+// what its position asks for and look after that by itself.
+func (a *App) botPlanRow(c *ui.Context, p *theme.Palette, rt *cronState) {
+	T := i18n.T
+	sBlock(c.Key("plan"), p, func() {
+		ui.Column(c).AlignItems(ui.Center).Gap(sgStep12).Children(func() {
+			ui.Text(c, T("settings.bots.routines.empty", "No routines yet")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			label := T("settings.bots.routines.plan", "Let it plan its own")
+			if rt.planning {
+				label = T("settings.bots.routines.planning", "Planning…")
+			}
+			if sButton(c.Key("go"), p, btnOutline, label, rt.planning).Clicked() {
+				a.botPlan(rt)
+			}
+		})
+	}).Padding(sgStep24, sgCardPadX)
+}
+
+func (a *App) botPlan(rt *cronState) {
+	client, id := a.client, rt.bot.id
+	if client == nil || rt.planning {
+		return
+	}
+	rt.planning = true
+	go func() {
+		rs, err := client.PlanBotRoutines(a.ctx, id)
+		a.update(func() {
+			rt.planning = false
+			T := i18n.T
+			switch {
+			case err != nil:
+				said := T("settings.bots.routines.planFailed", "Couldn't plan its routines. Try again later.")
+				var ae *api.Error
+				if errors.As(err, &ae) && ae.Status == http.StatusConflict {
+					said = T("bots.apply.noModel", "Pick a model first, so Alma can look at your projects")
+				}
+				a.dataSToast(toastError, said)
+			case len(rs) == 0:
+				a.dataSToast(toastPlain, T("settings.bots.routines.planNone", "Nothing for it to look after yet"))
+			}
+			a.cronLoad(rt)
+		})
+	}()
 }

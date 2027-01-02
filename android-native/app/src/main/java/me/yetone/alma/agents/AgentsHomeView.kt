@@ -332,6 +332,7 @@ fun AgentsHomeView(
      *  as that computer knows it (docs/lead.md). */
     var handOff by remember { mutableStateOf<Pair<AgentFleet.Member, String>?>(null) }
     var archiveError by remember { mutableStateOf<String?>(null) }
+    val terminals = remember(app, scope) { TerminalActions(app, scope) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val localLaterUntil = remember(laterRaw) { laterParse(laterRaw) }
     fun setLocalLaterUntil(map: Map<String, java.time.Instant>) {
@@ -1693,6 +1694,7 @@ fun AgentsHomeView(
                     val member = agents.member(tab.id)
                     if (lead == null || member == null) null else { { handOff = member to HerdrScope.local(lead.id) } }
                 },
+                newTerminal = if (agents == null || agents.isOffline(tab.id)) null else snapshot.leadPane(tab)?.let { terminals.newItem(it.id) },
                 // What you do with a chat that wants you: deal with it, or not yet.
                 leading = snoozedByTab[tab.id]?.let { sp ->
                     val sr = sp.scheduledResume
@@ -2291,6 +2293,7 @@ fun AgentsHomeView(
             me.yetone.alma.lead.leadOpen(app, target.open, member.scope)
         }
     }
+    TerminalDialogs(terminals)
     archiveError?.let { e ->
         IosAlert("Couldn't archive the chat", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { archiveError = null })
     }
@@ -2344,6 +2347,8 @@ internal fun TabListRow(
     archive: (() -> Unit)? = null,
     /** Hands the chat off to another agent; null where it can't. */
     handOff: (() -> Unit)? = null,
+    /** Opens a plain terminal beside the chat (AgentTerminals.kt). */
+    newTerminal: MenuItem? = null,
     leading: List<SwipeAction>,
     prItems: List<MenuItem>,
     /** When the chat last moved, on the title's line. */
@@ -2408,6 +2413,7 @@ internal fun TabListRow(
             ) + (if (prItems.isEmpty()) emptyList() else listOf(MenuItem.Divider) + prItems + MenuItem.Divider) +
                 listOfNotNull(
                     handOff?.let { MenuItem(me.yetone.alma.lead.LeadL.handOff, "arrow.uturn.forward", action = it) },
+                    newTerminal,
                     archive?.let { MenuItem("Archive", "archivebox", action = it) },
                     MenuItem("Close Tab", "xmark", destructive = true, action = close),
                 ),
@@ -3316,6 +3322,9 @@ fun AgentTabView(tabID: String) {
     val snapshot = agents?.snapshot ?: HerdrSnapshot.empty
     val tab = snapshot.tab(tabID)
     val panes = tab?.let { snapshot.panes(it) } ?: emptyList()
+    val run = rememberCoroutineScope()
+    val terminals = remember(app, run) { TerminalActions(app, run) }
+    TerminalDialogs(terminals)
     AgentListPage(
         title = tab?.displayName ?: "Tab",
         onRefresh = { agents?.kick() },
@@ -3328,30 +3337,48 @@ fun AgentTabView(tabID: String) {
                 IosSection {
                     panes.forEachIndexed { i, pane ->
                         key(pane.id) {
-                            val route = AgentRoute.pane(HerdrScope.scoped(pane.id, computer))
-                            IosRow(Modifier.beforeTap { app.ready(route) }, onClick = { nav?.push(route) }, separator = i < panes.lastIndex) {
-                                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Column(Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false), verbatim = true)
-                                            if (pane.sleeping) SleepLeaf()
-                                            pane.effectivePermissionMode?.let { PermissionMark(it) }
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            AgentGlyph(pane.agent, Theme.Text.secondary, 10.dp)
-                                            me.yetone.alma.design.PathLine(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary)
-                                        }
-                                    }
-                                    if (pane.agent != null) StatusAccessory(agents?.shownStatus(pane) ?: pane.agentStatus)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Disclosure()
-                            }
+                            val listed = HerdrScope.scoped(pane.id, computer)
+                            val route = AgentRoute.pane(listed)
+                            val items = listOfNotNull(terminals.newItem(listed), if (pane.agent == null) terminals.closeItem(listed, pane.displayName) else null)
+                            val status = if (pane.agent == null) null else agents?.shownStatus(pane) ?: pane.agentStatus
+                            TabPaneRow(pane, status, items, Modifier.beforeTap { app.ready(route) }, separator = i < panes.lastIndex) { nav?.push(route) }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** One of a tab's panes: a tap opens it, a long press its menu. */
+@Composable
+private fun TabPaneRow(pane: HerdrPane, status: AgentStatus?, items: List<MenuItem>, modifier: Modifier, separator: Boolean, open: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
+    val content: @Composable RowScope.() -> Unit = {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    T(pane.displayName, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f, fill = false), verbatim = true)
+                    if (pane.sleeping) SleepLeaf()
+                    pane.effectivePermissionMode?.let { PermissionMark(it) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AgentGlyph(pane.agent, Theme.Text.secondary, 10.dp)
+                    me.yetone.alma.design.PathLine(pane.shortCwd ?: "", IosFont.caption, Theme.Text.secondary)
+                }
+            }
+            if (status != null) StatusAccessory(status)
+        }
+        Spacer(Modifier.width(8.dp))
+        Disclosure()
+    }
+    Box(Modifier.contextMenuAnchor(anchor)) {
+        IosRow(
+            modifier, onClick = open, onLongClick = { Haptics.impact(Haptics.Impact.Light); menu = true },
+            separator = separator, content = content,
+        )
+        IosContextMenu(menu, { menu = false }, items, anchor) { IosRow(separator = false, content = content) }
     }
 }
 

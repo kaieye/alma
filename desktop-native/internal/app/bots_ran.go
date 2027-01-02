@@ -102,5 +102,13 @@ func (a *App) botRuns(bot, key string) string {
 // name.
 func (a *App) botRoomRuns(room *api.BotRoom, m *api.BotRoomMember) string {
 	key, _ := a.botRoomModelKey(room, m.BotID)
-	return a.botRuns(m.Name, key)
+	return botTitleAnd(m.Name, m.Title, a.botRuns(m.Name, key))
+}
+
+// botTitleAnd is a bot's position before what else is said of it.
+func botTitleAnd(name, title, rest string) string {
+	if title = botOwnTitle(name, title); title == "" || rest == "" {
+		return title + rest
+	}
+	return title + " · " + rest
 }

@@ -3731,6 +3731,7 @@
       "deleteConfirmTitle": "{{bot}}'ı Sil?",
       "deleteConfirmDesc": "Odalarından ve grup sohbetlerinden ayrılır. 1:1 sohbeti konularınızda kalır.",
       "name": "İsim",
+      "position": "Görev",
       "description": "Rol",
       "model": "Model",
       "dailyBudget": "Günlük bütçe",
@@ -3817,6 +3818,10 @@
         "title": "Rutinler",
         "new": "Yeni rutin",
         "empty": "Henüz rutin yok",
+        "plan": "Kendisi planlasın",
+        "planning": "Planlanıyor…",
+        "planNone": "Şimdilik takip edeceği bir şey yok",
+        "planFailed": "Rutinleri planlanamadı. Daha sonra tekrar deneyin.",
         "newTitle": "Yeni rutin",
         "editTitle": "Rutini düzenle",
         "deleteTitle": "Bu rutin silinsin mi?",
@@ -6328,6 +6333,16 @@
     }
   },
   "herdr": {
+    "term": {
+      "new": "Yeni terminal",
+      "splitRight": "Sağa böl",
+      "splitDown": "Aşağı böl",
+      "close": "Terminali kapat…",
+      "closeDescription": "Bu terminalde çalışan program durur. Sekmedeki diğer her şey açık kalır.",
+      "closeAction": "Terminali kapat",
+      "splitFailed": "Terminal açılamadı: {{error}}",
+      "update": "Terminalleri bölmek için o bilgisayardaki Alma'yı güncelleyin."
+    },
     "kids": {
       "finished": "{{count}} bitti"
     },
@@ -8296,6 +8311,7 @@
       "as": "{{title}} adayı",
       "row": "{{project}} için {{title}}",
       "duties": "Yapacakları",
+      "routines": "Kendiliğinden, belirli aralıklarla",
       "hire": "İşe al",
       "notNeeded": "Gerek yok",
       "see": "Görüntüle",

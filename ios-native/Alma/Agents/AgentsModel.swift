@@ -1226,7 +1226,7 @@ final class AgentsModel {
         return Self.first("pane_id", in: res)
     }
 
-    private func waitForPane(_ paneID: String) async throws {
+    func waitForPane(_ paneID: String) async throws {
         // A tab on another machine reaches the snapshot seconds later.
         for _ in 0..<120 where snapshot.pane(paneID) == nil {
             try await Task.sleep(for: .milliseconds(100))
@@ -2460,7 +2460,7 @@ final class AgentsModel {
 
     /// The Mac answers a refused archive call with `{error}`, with 200 when
     /// it's the chat, not the request, that can't be.
-    private static func archiveError(_ r: HTTPResponse) throws {
+    static func archiveError(_ r: HTTPResponse) throws {
         if let e = r.json?["error"] {
             throw AgentError(message: e["message"]?.string ?? e["code"]?.string ?? String(localized: "The computer answered with HTTP \(r.status)."))
         }
@@ -2596,7 +2596,7 @@ final class AgentsModel {
     }
 
     /// The first string found under `key` anywhere in a value.
-    private static func first(_ key: String, in value: JSONValue) -> String? {
+    static func first(_ key: String, in value: JSONValue) -> String? {
         switch value {
         case .object(let o):
             if let s = o[key]?.string { return s }

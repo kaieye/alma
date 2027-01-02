@@ -3732,6 +3732,7 @@
             "deleteConfirmTitle": "Xoá {{bot}}?",
             "deleteConfirmDesc": "Bot sẽ rời các phòng và trò chuyện nhóm. Cuộc trò chuyện 1:1 vẫn ở lại trong các cuộc trò chuyện của bạn.",
             "name": "Tên",
+            "position": "Vị trí",
             "description": "Vai trò",
             "model": "Mô hình",
             "dailyBudget": "Ngân sách mỗi ngày",
@@ -3822,6 +3823,10 @@
                 "title": "Lịch chạy",
                 "new": "Lịch chạy mới",
                 "empty": "Chưa có việc định kỳ",
+                "plan": "Để bot tự sắp xếp",
+                "planning": "Đang sắp xếp…",
+                "planNone": "Chưa có việc gì cần theo dõi định kỳ",
+                "planFailed": "Không sắp xếp được việc định kỳ. Hãy thử lại sau.",
                 "newTitle": "Lịch chạy mới",
                 "editTitle": "Sửa lịch chạy",
                 "deleteTitle": "Xoá lịch chạy này?",
@@ -6327,6 +6332,16 @@
         }
     },
     "herdr": {
+        "term": {
+            "new": "Terminal mới",
+            "splitRight": "Chia sang phải",
+            "splitDown": "Chia xuống dưới",
+            "close": "Đóng terminal…",
+            "closeDescription": "Chương trình đang chạy trong terminal này sẽ dừng. Mọi thứ khác trong thẻ vẫn mở.",
+            "closeAction": "Đóng terminal",
+            "splitFailed": "Không thể mở terminal: {{error}}",
+            "update": "Hãy cập nhật Alma trên máy đó để chia terminal."
+        },
         "kids": {
             "finished": "{{count}} đã xong"
         },
@@ -8250,6 +8265,7 @@
             "as": "Ứng tuyển {{title}}",
             "row": "{{title}} cho {{project}}",
             "duties": "Việc sẽ làm",
+            "routines": "Tự làm theo lịch",
             "hire": "Nhận",
             "notNeeded": "Không cần",
             "see": "Xem",

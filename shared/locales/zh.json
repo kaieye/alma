@@ -3745,6 +3745,7 @@
             "deleteConfirmTitle": "删除 {{bot}}？",
             "deleteConfirmDesc": "它会退出所在的房间和群聊。与它的私聊仍保留在你的对话中。",
             "name": "名称",
+            "position": "职位",
             "description": "职责",
             "model": "模型",
             "dailyBudget": "每日预算",
@@ -3835,6 +3836,10 @@
                 "title": "例行任务",
                 "new": "新建例行任务",
                 "empty": "还没有例行任务",
+                "plan": "让它自己安排",
+                "planning": "正在安排…",
+                "planNone": "暂时没有需要它定时照看的事",
+                "planFailed": "没能安排好例行任务，请稍后再试。",
                 "newTitle": "新建例行任务",
                 "editTitle": "编辑例行任务",
                 "deleteTitle": "删除这个例行任务？",
@@ -6356,6 +6361,16 @@
         }
     },
     "herdr": {
+        "term": {
+            "new": "新终端",
+            "splitRight": "向右拆分",
+            "splitDown": "向下拆分",
+            "close": "关闭终端…",
+            "closeDescription": "这个终端里运行的程序会停止，同一标签页里的其他内容不受影响。",
+            "closeAction": "关闭终端",
+            "splitFailed": "无法打开终端：{{error}}",
+            "update": "那台电脑上的 Alma 需要更新后才能拆分终端。"
+        },
         "kids": {
             "finished": "{{count}} 个已完成"
         },
@@ -8326,6 +8341,7 @@
             "as": "想应聘{{title}}",
             "row": "应聘 {{project}} {{title}}",
             "duties": "上岗后负责",
+            "routines": "会自己定时做的事",
             "hire": "录用",
             "notNeeded": "不需要",
             "see": "查看",

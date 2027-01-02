@@ -153,6 +153,15 @@ func (s *Service) farCall(ctx context.Context, method string, params any) (statu
 		}
 		machine = MachineOf(address)
 		q.Set("pane_id", coreID(strings.TrimPrefix(address, machine+"/")))
+	case "pane.split":
+		pane, _ := strAt(p, SplitTargetParam)
+		address := rt.Router.elsewhere(pane)
+		if address == "" {
+			return 0, nil, false
+		}
+		machine = MachineOf(address)
+		q.Set(SplitTargetParam, coreID(strings.TrimPrefix(address, machine+"/")))
+		q.Set("focus", false)
 	case "workspace.close":
 		m, there := rt.farSpace(space)
 		if there == "" || !rt.farAllIn(m, there, space) {
@@ -178,7 +187,7 @@ func (s *Service) farCall(ctx context.Context, method string, params any) (statu
 		return e.Status, e.Object(), true
 	}
 	status, answer = a.Status, a.JSON()
-	if farUnknown(status, answer) {
+	if farUnknown(status, answer) || method == "pane.split" && status == http.StatusForbidden { // an Alma from before pane.split
 		return 0, nil, false
 	}
 	if answer == nil {
@@ -189,7 +198,7 @@ func (s *Service) farCall(ctx context.Context, method string, params any) (statu
 	}
 	result := objOf(answer.Val("result"))
 	switch method {
-	case "tab.create", "workspace.create":
+	case "tab.create", "workspace.create", "pane.split":
 		s.farOpened(ctx, machine, result)
 	case "agent.start":
 		pane, _ := strAt(p, "pane_id")
@@ -208,11 +217,14 @@ func (s *Service) farCall(ctx context.Context, method string, params any) (statu
 	return status, answer, true
 }
 
-// farOpened gives what tab.create and workspace.create answered this
+// farOpened gives what tab.create, workspace.create and pane.split answered this
 // computer's ids, once its own list has the new terminal.
 func (s *Service) farOpened(ctx context.Context, machine string, result *jsonx.Object) {
 	root := objOf(result.Val("root_pane"))
-	own, _ := root.Val("pane_id").(string)
+	if root == nil {
+		root = objOf(result.Val("pane"))
+	}
+	own, _ := strAt(root, "pane_id")
 	if !isCoreID(own) {
 		return
 	}
@@ -223,7 +235,7 @@ func (s *Service) farOpened(ctx context.Context, machine string, result *jsonx.O
 		s.pause(100)
 	}
 	p := s.Runtime.PaneSession(pane)
-	for _, k := range []string{"root_pane", "tab", "workspace"} {
+	for _, k := range []string{"root_pane", "pane", "tab", "workspace"} {
 		o := objOf(result.Val(k))
 		if o == nil {
 			continue

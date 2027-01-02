@@ -298,7 +298,7 @@ func (s *CoreSource) HasAgent(name string) bool {
 // panes, tabs or workspaces (or an agent agent.start named).
 func IsCoreCall(params any, started func(name string) bool) bool {
 	p := objOf(params)
-	for _, k := range []string{"pane_id", "tab_id", "workspace_id"} {
+	for _, k := range []string{"pane_id", "tab_id", "workspace_id", SplitTargetParam} {
 		if id, ok := strAt(p, k); ok && strings.HasPrefix(id, CorePrefix) {
 			return true
 		}

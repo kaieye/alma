@@ -46,8 +46,9 @@ func (a *App) hdsRowActions(c *ui.Context, p *theme.Palette, sel hdsSel, cv herd
 	if hdsRowSettles(sel, cv) {
 		return a.hdsRowSettle(c, p, sel, cv)
 	}
+	shell := hdsShellRow(cv) // it closes; there is no chat to archive or delete
 	ui.Row(c.Key("row-acts")).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-		if pane := a.hdsArchivable(sel, cv.Tab.ID); pane != "" {
+		if pane := a.hdsArchivable(sel, cv.Tab.ID); pane != "" && !shell {
 			lbl := i18n.T("herdr.menu.archive", "Archive")
 			b := ui.ButtonBase(c.Key("hdsArchive")).Size(22, 22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(lbl).Tooltip(lbl)
 			mpFadePresence(b, rowDuration)
@@ -63,6 +64,9 @@ func (a *App) hdsRowActions(c *ui.Context, p *theme.Palette, sel hdsSel, cv herd
 			}
 		}
 		lbl := i18n.T("common.delete", "Delete")
+		if shell {
+			lbl = hdsTermCloseLabel()
+		}
 		b := ui.ButtonBase(c.Key("hdsDel")).Height(22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).PaddingX(3.25).Label(lbl).Tooltip(lbl)
 		mpFadePresence(b, rowDuration)
 		col := p.MutedForeground.Alpha(0.4)
@@ -73,6 +77,10 @@ func (a *App) hdsRowActions(c *ui.Context, p *theme.Palette, sel hdsSel, cv herd
 		b.Children(func() { ui.Icon(c, luCircleX).Size(14, 14).TextColor(col) })
 		if b.Clicked() {
 			clicked = true
+			if shell {
+				a.hdsTermClose(sel, cv.Tab, cv.Pane)
+				return
+			}
 			a.hdsAsk(&hdsPending{kind: "deleteChat", tab: cv.Tab, pane: cv.Pane, host: sel.Host.ID})
 		}
 	})

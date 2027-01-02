@@ -42,6 +42,7 @@ internal data class BotDraft(
     val slug: String = "",
     val avatar: String = "",
     val color: String = "",
+    val title: String = "",
     val description: String = "",
     /** Empty: the default model. */
     val model: String = "",
@@ -50,7 +51,7 @@ internal data class BotDraft(
     val enabled: Boolean = true,
 ) {
     constructor(bot: BotProfile) : this(
-        bot.name, bot.slug, bot.avatar.orEmpty(), bot.color.orEmpty(), bot.description,
+        bot.name, bot.slug, bot.avatar.orEmpty(), bot.color.orEmpty(), bot.title, bot.description,
         bot.model.orEmpty(), bot.dailyBudgetUsd?.let(::money).orEmpty(), bot.enabled,
     )
 
@@ -75,6 +76,7 @@ internal data class BotDraft(
         slug = slug.trim().ifEmpty { was.slug },
         avatar = avatar.trim(),
         color = color.trim(),
+        title = title.trim(),
         description = description.trim(),
         model = model.trim(),
         budget = amount.let { (v, valid) -> if (valid) v?.let(::money).orEmpty() else was.budget },
@@ -86,7 +88,7 @@ internal data class BotDraft(
         fun <T> pick(f: (BotDraft) -> T): T = if (f(this) == f(was)) f(new) else f(this)
         return BotDraft(
             pick { it.name }, pick { it.slug }, pick { it.avatar }, pick { it.color },
-            pick { it.description }, pick { it.model }, pick { it.budget }, pick { it.enabled },
+            pick { it.title }, pick { it.description }, pick { it.model }, pick { it.budget }, pick { it.enabled },
         )
     }
 
@@ -98,6 +100,7 @@ internal data class BotDraft(
             if (slug != was.slug) put("slug", JsonValue.Str(slug))
             if (avatar != was.avatar) put("avatar", orNull(avatar))
             if (color != was.color) put("color", orNull(color))
+            if (title != was.title) put("title", JsonValue.Str(title))
             if (description != was.description) put("description", JsonValue.Str(description))
             if (model != was.model) put("model", orNull(model))
             if (budget != was.budget) put("dailyBudgetUsd", amount.first?.let { JsonValue.Num(it) } ?: JsonValue.Null)
@@ -107,7 +110,7 @@ internal data class BotDraft(
 
     /** Whether what differs from [was] is typed, not picked. */
     fun typedOver(was: BotDraft): Boolean =
-        name != was.name || slug != was.slug || description != was.description || budget != was.budget
+        name != was.name || slug != was.slug || title != was.title || description != was.description || budget != was.budget
 
     companion object {
         /** 5 as "5", not "5.0". */
@@ -172,7 +175,7 @@ internal fun BotField(
 ) {
     IosRow(onClick = onClick, separator = separator) {
         Row(Modifier.weight(1f)) {
-            T(title, IosFont.body, Theme.Text.primary, Modifier.width(if (wide) 104.dp else 64.dp).alignByBaseline(), maxLines = 1)
+            T(title, IosFont.body, Theme.Text.primary, Modifier.width(if (wide) 104.dp else 72.dp).alignByBaseline(), maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.rowGapX))
             Box(Modifier.weight(1f).alignByBaseline()) { content() }
         }

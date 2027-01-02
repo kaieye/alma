@@ -19,7 +19,7 @@ func botsUXServe(w http.ResponseWriter, r *http.Request) bool {
 	out := func(v any) bool { _ = json.NewEncoder(w).Encode(v); return true }
 	bots := []any{
 		map[string]any{"id": "alma", "slug": "alma", "name": "Alma", "avatar": "f:orb:calm", "color": "#1f1f23", "isDefault": true, "enabled": true},
-		map[string]any{"id": "writer", "slug": "writer", "name": "Writer", "avatar": "f:cloud:happy", "color": "#9a6374", "enabled": true, "dmThreadId": "t1",
+		map[string]any{"id": "writer", "slug": "writer", "name": "Clara Wen", "title": "Magpie technical writer", "avatar": "f:cloud:happy", "color": "#9a6374", "enabled": true, "dmThreadId": "t1",
 			"description": "Drafts release notes and keeps the tone even.", "model": "openai:gpt-5.6", "dailyBudgetUsd": 2, "spentTodayUsd": 0.42,
 			"channels": []any{map[string]any{"platform": "telegram", "chatId": "7", "chatName": "Release notes"}},
 			"groups":   []any{map[string]any{"id": "g1", "targetKind": "external", "platform": "discord", "targetId": "9", "targetName": "alma-dev", "mode": "mention", "enabled": true}}},
@@ -33,9 +33,13 @@ func botsUXServe(w http.ResponseWriter, r *http.Request) bool {
 		return out(map[string]any{"bots": bots, "recruiting": map[string]any{"enabled": true, "outcome": "applied"}, "proposals": []any{
 			map[string]any{"id": "p1", "status": "pending",
 				"reason": "You shipped four Magpie releases by hand this week, and two of them went out without their Linux build. I can watch every release through to the last platform.",
-				"input":  map[string]any{"name": "Juno", "avatar": "f:hex:calm", "color": "#a8844c", "description": "Ships Magpie and keeps it running"},
+				"input":  map[string]any{"name": "Juno Park", "title": "Magpie DevOps engineer", "avatar": "f:hex:calm", "color": "#a8844c", "description": "Ships Magpie and keeps it running"},
 				"application": map[string]any{"project": "Magpie", "role": "devops", "title": "DevOps engineer", "duties": []string{
-					"Run each release and check every platform's build", "Watch CI and say what broke", "Keep the servers and certificates current"}}},
+					"Run each release and check every platform's build", "Watch CI and say what broke", "Keep the servers and certificates current"},
+					"routines": []any{
+						map[string]any{"title": "Release check", "schedule": "0 9 * * *", "task": "Look at last night's Magpie releases on every platform. Say which one is missing or broken, and why."},
+						map[string]any{"title": "Certificates and servers", "schedule": "0 10 * * 1", "task": "Check the servers' health and when each certificate runs out. Speak up about anything due within 30 days."},
+					}}},
 			map[string]any{"id": "p2", "status": "pending",
 				"reason":      "Seven chats about the settings pages ended in a question of spacing or colour.",
 				"input":       map[string]any{"name": "Iris", "avatar": "f:cloud:happy", "color": "#9a6374", "description": "Designs Alma's screens"},

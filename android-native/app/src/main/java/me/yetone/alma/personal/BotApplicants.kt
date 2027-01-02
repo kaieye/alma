@@ -44,6 +44,8 @@ data class BotApplication(
     /** The position, in the user's language. */
     val title: String = "",
     val duties: List<String> = emptyList(),
+    /** What it would look after by itself, on a schedule. */
+    val routines: List<BotPositionRoutine> = emptyList(),
 ) {
     companion object {
         fun from(j: JsonValue?): BotApplication? {
@@ -53,10 +55,29 @@ data class BotApplication(
                 j["role"]?.string.orEmpty(),
                 j["title"]?.string.orEmpty().trim(),
                 j["duties"]?.array.orEmpty().mapNotNull { it.string?.trim()?.ifEmpty { null } },
+                j["routines"]?.array.orEmpty().map { BotPositionRoutine(it["title"]?.string.orEmpty(), it["schedule"]?.string.orEmpty(), it["task"]?.string.orEmpty()) },
             )
         }
     }
 }
+
+/** A routine that comes with a position: when it runs, and what the bot is
+ *  told to do then. */
+data class BotPositionRoutine(
+    val title: String,
+    /** Five cron fields. */
+    val schedule: String,
+    val task: String,
+) {
+    /** The same words as in the lists of routines. */
+    val `when`: String
+        get() = RoutineSchedule.describe(Routine("r", title, Routine.Kind.Cron, schedule, true, task, null, null, null, 0))
+}
+
+/** A bot's position where its name doesn't say it already: a bot hired before
+ *  it had a name of its own is called what it does. */
+fun botOwnTitle(name: String, title: String): String? =
+    title.trim().takeIf { it.isNotEmpty() && !it.equals(name.trim(), ignoreCase = true) }
 
 /** Where the computer's look for open positions stands. */
 data class BotRecruiting(
@@ -104,6 +125,10 @@ val BotProposal.forWhat: String
         return L10n.tr("{position} for {project}").replace("{position}", position).replace("{project}", project)
     }
 
+/** Its name is a person's, not what it does: an older computer's applicant has
+ *  none of its own. */
+val BotProposal.named: Boolean get() = botOwnTitle(name, title) != null
+
 /** What was changed on the sheet before hiring; nothing when nothing was. */
 internal fun BotProposal.overrides(own: BotDraft): Map<String, JsonValue> = BotDraft(this).let { own.over(it).patch(it) }
 
@@ -125,6 +150,9 @@ internal fun BotApplicantSheet(
     val sheet = rememberSheetState()
     val scope = rememberCoroutineScope()
     var draft by remember(proposal.id) { mutableStateOf(BotDraft(proposal)) }
+    val routines = proposal.application?.routines.orEmpty()
+    // Of its routines, those not wanted.
+    var off by remember(proposal.id) { mutableStateOf(emptySet<Int>()) }
     var lookOpen by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -147,7 +175,7 @@ internal fun BotApplicantSheet(
         error = null
         scope.launch {
             try {
-                val chat = app.bots.hire(proposal, proposal.overrides(draft), api)
+                val chat = app.bots.hire(proposal, proposal.overrides(draft), api, routines.indices - off)
                 close { chat?.let(onHired) }
             } catch (e: CancellationException) {
                 throw e
@@ -181,10 +209,15 @@ internal fun BotApplicantSheet(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             BotFaceButton(draft.avatar, draft.color, proposal.slug, lookOpen) { lookOpen = !lookOpen }
-                            T(
-                                proposal.applyingAs, IosFont.title3.semibold, Theme.Text.primary,
-                                Modifier.semantics { heading() }, align = TextAlign.Center, verbatim = true,
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                T(
+                                    if (proposal.named) proposal.name else proposal.applyingAs, IosFont.title3.semibold, Theme.Text.primary,
+                                    Modifier.semantics { heading() }, align = TextAlign.Center, verbatim = true,
+                                )
+                                if (proposal.named) {
+                                    T(proposal.applyingAs, IosFont.subheadline, Theme.Text.secondary, align = TextAlign.Center, verbatim = true)
+                                }
+                            }
                         }
                         if (lookOpen) BotLookSection(draft, proposal.slug) { draft = it(draft) }
                         if (proposal.reason.isNotEmpty()) {
@@ -209,6 +242,13 @@ internal fun BotApplicantSheet(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                        if (routines.isNotEmpty()) {
+                            IosSection(header = "By itself, on a schedule") {
+                                routines.forEachIndexed { i, r ->
+                                    ApplicantRoutineRow(r, i !in off, !busy, separator = i < routines.lastIndex) { on -> off = if (on) off - i else off + i }
                                 }
                             }
                         }
@@ -244,6 +284,23 @@ internal fun BotApplicantSheet(
                 )
             }
         }
+    }
+}
+
+/** When, and all it is told to do then, since that runs without anyone asking. */
+@Composable
+private fun ApplicantRoutineRow(r: BotPositionRoutine, on: Boolean, enabled: Boolean, separator: Boolean, set: (Boolean) -> Unit) {
+    IosRow(separator = separator) {
+        Column(Modifier.weight(1f).alpha(if (on) 1f else 0.5f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
+            T(r.title, IosFont.body, Theme.Text.primary, verbatim = true)
+            T(r.`when`, IosFont.footnote, Theme.Text.secondary, verbatim = true)
+            T(r.task, IosFont.footnote, Theme.Text.secondary, Modifier.padding(top = 4.dp), verbatim = true)
+        }
+        Spacer(Modifier.width(SettingsGrid.trailingGapX))
+        IosToggle(on, { v ->
+            Haptics.selection()
+            set(v)
+        }, enabled = enabled)
     }
 }
 

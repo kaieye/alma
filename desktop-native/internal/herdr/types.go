@@ -844,14 +844,24 @@ var (
 // ConversationTitle is the tab's name when someone gave it one, else the
 // pane's, else the topic in the terminal title, else what the latest turn was about, else
 // the tab's number. A tab nobody named has a number for a label ("3"):
-// shown alone, it reads as nothing to do with the conversation.
+// shown alone, it reads as nothing to do with the conversation. A plain
+// terminal beside an agent goes by its own name: the tab's is the agent's.
 func ConversationTitle(s Snapshot, p Pane) string {
 	t := s.FindTab(p.TabID)
-	if t == nil {
+	if t == nil || shellBeside(s, *t, p) {
 		return conversationTitle("", 0, false, p.Label, p.Title, p.TurnTitle, PaneDisplayName(p))
 	}
 	return conversationTitle(t.Label, t.Number, true, p.Label, p.Title, p.TurnTitle, PaneDisplayName(p))
 }
+
+// besideLead is whether p is one of the tab's further panes, which
+// Conversations lists on a row of its own.
+func besideLead(s Snapshot, t Tab, p Pane) bool {
+	lead := PrimaryPane(s, t)
+	return lead != nil && lead.ID != p.ID
+}
+
+func shellBeside(s Snapshot, t Tab, p Pane) bool { return p.Agent == "" && besideLead(s, t, p) }
 
 // stripTitleLead removes leading whitespace and Claude Code's spinner/status
 // glyphs (Braille frames, dingbat stars, bullets) while keeping emojis and

@@ -47,7 +47,8 @@ func TestHiringABotOverHTTP(t *testing.T) {
 	}
 
 	p, err := s.Bots.Registry.Apply(bots.CreateBotInput{Name: "Magpie 设计师", Soul: "# Magpie 设计师\n"}, "这周六次都在改间距",
-		bots.BotApplication{Project: "Magpie", Role: "designer", Title: "设计师", Duties: []string{"统一间距"}, Hello: "我先看看设置页？"})
+		bots.BotApplication{Project: "Magpie", Role: "designer", Title: "设计师", Duties: []string{"统一间距"}, Hello: "我先看看设置页？",
+			Routines: []bots.PositionRoutine{{Title: "每周走查", Schedule: "30 10 * * 1", Task: "看看上周改了哪些界面。"}, {Title: "看反馈", Schedule: "0 9 * * *", Task: "看看有没有新反馈。"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

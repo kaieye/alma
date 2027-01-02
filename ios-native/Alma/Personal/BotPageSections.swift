@@ -38,7 +38,28 @@ struct BotRoutinesSection: View {
             } label: {
                 Label("New Routine", systemImage: "plus")
             }
+            if model.canPlan { plan }
+        } footer: {
+            if let planned = model.planned { Text(planned) }
         }
+    }
+
+    /// For a bot that has none: it can think of what its position asks for,
+    /// and look after that by itself.
+    private var plan: some View {
+        Button {
+            Haptics.selection()
+            Task { await model.plan(app.api) }
+        } label: {
+            HStack(spacing: SettingsGrid.inlineGapX) {
+                Label(model.planning ? "Planning…" : "Let it plan its own", systemImage: "calendar.badge.clock")
+                Spacer(minLength: SettingsGrid.trailingMinX)
+                if model.planning { ProgressView() }
+            }
+            .contentShape(Rectangle())
+        }
+        .disabled(model.planning)
+        .accessibilityIdentifier("bot-plan")
     }
 
     /// "Text you first", as on the personal agent's page: the Mac keeps a

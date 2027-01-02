@@ -93,6 +93,10 @@ func TestFarCallsAreMadeThere(t *testing.T) {
 		{"a workspace closed", `{"method":"workspace.close","params":{"workspace_id":"hc:sp1"}}`,
 			`{"result":{"type":"ok"}}`, `{"method":"workspace.close","params":{"workspace_id":"hc:sp1"}}`, `{"result":{"type":"ok"}}`,
 			`workspace.close {"workspace_id":"hc:sp1"}`}, // what is left of it in this window
+		{"a terminal beside one of its", `{"method":"pane.split","params":{"target_pane_id":"hc:box/t9","direction":"down","focus":true}}`,
+			`{"result":{"pane":{"pane_id":"hc:t10","workspace_id":"hc:sp1"}}}`,
+			`{"method":"pane.split","params":{"target_pane_id":"hc:t9","direction":"down","focus":false}}`,
+			`{"result":{"pane":{"pane_id":"hc:box/t10","workspace_id":"hc:sp1"}}}`, ""},
 		{"what it refuses", `{"method":"tab.create","params":{"workspace_id":"hc:sp1","worktree":true}}`,
 			`{"error":{"code":"git_failed","message":"no such branch"}}`, `{"method":"tab.create","params":{"workspace_id":"hc:sp1","worktree":true,"focus":false}}`,
 			`{"error":{"code":"git_failed","message":"no such branch"}}`, ""},

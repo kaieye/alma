@@ -533,9 +533,11 @@ data class HerdrSnapshot(
 
     /** What to call a pane: the tab's name when someone named it, else the
      *  pane's (renamed in herdr, X: @Orz_C), else the terminal title's topic,
-     *  else the latest turn's, else "Tab N" — as on the Mac. */
+     *  else the latest turn's, else "Tab N" — as on the Mac. A plain terminal
+     *  beside an agent goes by its own name: the tab's is the agent's. */
     fun name(pane: HerdrPane): String {
         val tab = tab(pane.tabID)
+        if (pane.agent == null && tab != null && panes(tab).any { it.agent != null }) return pane.label ?: pane.displayName
         if (tab != null && tab.isNamed) return tab.label.trim()
         pane.label?.let { return it }
         pane.topicTitle?.let { return it }

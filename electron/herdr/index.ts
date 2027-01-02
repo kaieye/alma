@@ -177,6 +177,7 @@ const ALLOWED_METHODS = new Set([
     'pane.layout',
     'pane.send_keys',
     'pane.send_text',
+    'pane.split',
     'tab.create',
     'tab.close',
     'tab.move',

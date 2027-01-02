@@ -791,9 +791,13 @@ struct HerdrSnapshot: Equatable, Sendable {
     /// What to call a pane's conversation, as on the Mac: the tab's name when
     /// someone gave it one, else the pane's (renamed in herdr, X: @Orz_C),
     /// else the topic in the terminal title, else what the latest turn was
-    /// about, else the tab's number.
+    /// about, else the tab's number. A plain terminal beside an agent goes
+    /// by its own name: the tab's is the agent's.
     func name(of pane: HerdrPane) -> String {
         let tab = tab(pane.tabID)
+        if pane.agent == nil, let tab, panes(in: tab).contains(where: { $0.agent != nil }) {
+            return pane.label ?? pane.displayName
+        }
         if let tab, tab.isNamed { return tab.label }
         if let label = pane.label { return label }
         if let title = pane.topicTitle { return title }

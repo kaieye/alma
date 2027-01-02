@@ -26,6 +26,7 @@ type botApply struct {
 	name, desc    string
 	avatar, color string
 	model         string
+	off           [8]bool // of its routines, those not wanted
 
 	look bool
 	pick botAvatarPickerState
@@ -39,6 +40,15 @@ func (d *botApply) begin(p api.BotProposal) {
 	in := p.Input
 	*d = botApply{pres: d.pres, id: p.ID, p: p, name: in.Name, desc: in.Description,
 		avatar: in.Avatar, color: in.Color, model: in.Model}
+}
+
+// routines are what the applicant would do by itself.
+func (d *botApply) routines() []api.BotRoutine {
+	if d.p.Application == nil {
+		return nil
+	}
+	rs := d.p.Application.Routines
+	return rs[:min(len(rs), len(d.off))]
 }
 
 // close leaves the applicant waiting.
@@ -66,6 +76,24 @@ func botApplyShort(p *api.BotProposal) string {
 		return i18n.T("bots.apply.row", "{{title}} for {{project}}", "title", app.Title, "project", app.Project)
 	}
 	return botApplyText(p)
+}
+
+// botOwnTitle is a bot's position where its name doesn't say it already: a
+// bot hired before it had a name of its own is called what it does.
+func botOwnTitle(name, title string) string {
+	if title = strings.TrimSpace(title); strings.EqualFold(title, strings.TrimSpace(name)) {
+		return ""
+	}
+	return title
+}
+
+// botApplyWho is who the applicant is beside what it applies for, "" for one
+// that has no name of its own.
+func botApplyWho(p *api.BotProposal) string {
+	if botOwnTitle(p.Input.Name, p.Input.Title) == "" {
+		return ""
+	}
+	return p.Input.Name
 }
 
 func (a *App) botProposal(id string) *api.BotProposal {
@@ -102,10 +130,15 @@ func (a *App) botHire(d *botApply) {
 	if d.model != "" {
 		own["model"] = d.model
 	}
-	id := d.id
+	id, on := d.id, []int{}
+	for i := range d.routines() {
+		if !d.off[i] {
+			on = append(on, i)
+		}
+	}
 	d.busy, d.err = true, ""
 	go func() {
-		b, err := client.DecideBotProposal(a.ctx, id, "approve", own)
+		b, err := client.DecideBotProposal(a.ctx, id, "approve", own, on)
 		a.update(func() {
 			d.busy = false
 			if err != nil {
@@ -134,7 +167,7 @@ func (a *App) botRefuse(id string) {
 	a.botProposalDrop(id)
 	decide := func(decision string, then func()) {
 		go func() {
-			_, err := client.DecideBotProposal(a.ctx, id, decision, nil)
+			_, err := client.DecideBotProposal(a.ctx, id, decision, nil, nil)
 			a.update(func() {
 				if err != nil {
 					a.showError(d6ErrText(err))
@@ -204,9 +237,9 @@ func (a *App) botApplyDialog(c *ui.Context, p *theme.Palette, key string, d *bot
 	msgDialog(c, p, key, &d.pres, d.id != "", d.close, botApplyW, func() {
 		g4DlgHeader(c, p, botApplyText(&d.p), "")
 		ui.Column(c).Gap(sgStep16).Padding(sgStep6, sgDialogPad).Children(func() {
-			name, role := a.botIdentity(c.Key("who"), p, botIdentityOpt{key: key + "-look", open: &d.look, pick: &d.pick, chats: d == &a.bots.apply,
+			id := a.botIdentity(c.Key("who"), p, botIdentityOpt{key: key + "-look", open: &d.look, pick: &d.pick, chats: d == &a.bots.apply,
 				avatar: &d.avatar, color: &d.color, seed: d.p.ID, name: &d.name, role: &d.desc, off: d.busy})
-			if name.Submitted() || role.Submitted() {
+			if id.submitted {
 				a.botHire(d)
 			}
 			if d.p.Reason != "" {
@@ -222,6 +255,14 @@ func (a *App) botApplyDialog(c *ui.Context, p *theme.Palette, key string, d *bot
 							ui.Box(c).Size(4, 4).Radius(2).Margin(7.5, 0, 0, 2).Shrink(0).Background(p.MutedForeground.Alpha(0.6))
 							ui.Text(c, s).FontSize(textSm).LineHeight(1.5).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).Selectable()
 						})
+					}
+				})
+			}
+			if rs := d.routines(); len(rs) > 0 {
+				ui.Column(c.Key("routines")).Gap(sgStep6).Children(func() {
+					g4Xs(c, T("bots.apply.routines", "By itself, on a schedule"), p.MutedForeground).TextAlign(ui.Start)
+					for i, r := range rs {
+						botApplyRoutine(c.Key(i), p, r, &d.off[i], d.busy)
 					}
 				})
 			}
@@ -246,17 +287,50 @@ func (a *App) botApplyDialog(c *ui.Context, p *theme.Palette, key string, d *bot
 	})
 }
 
+// botApplyRoutine is something the applicant would do by itself: when, and
+// all it is told to do then, since that runs without anyone asking.
+func botApplyRoutine(c *ui.Context, p *theme.Palette, r api.BotRoutine, off *bool, busy bool) {
+	ui.Row(c).Gap(sgStep12).Padding(sgStep10, sgStep12).Radius(sgRadius).Border(1, p.Border).AlignItems(ui.Start).Children(func() {
+		text := ui.Column(c.Key("text")).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)
+		if *off {
+			text.Opacity(.5)
+		}
+		text.Children(func() {
+			ui.Row(c).Gap(sgStep6).AlignItems(ui.Baseline).Children(func() {
+				ui.Text(c, r.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Shrink(1).MinWidth(0)
+				ui.Text(c, botScheduleWords(r.Schedule)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
+			})
+			ui.Text(c, r.Task).FontSize(textXs).LineHeight(1.5).TextColor(p.MutedForeground).Selectable()
+		})
+		if sSwitch(c.Key("on"), p, r.Title, !*off) && !busy {
+			*off = !*off
+		}
+	})
+}
+
+// botScheduleWords is a cron expression as the Routines list says it.
+func botScheduleWords(expr string) string {
+	return botRoutineSchedule(api.CronJob{ScheduleType: "cron", Schedule: expr})
+}
+
 // sbBotsApplicants are the applicants at the head of the Bots group.
 func (a *App) sbBotsApplicants(c *ui.Context, p *theme.Palette) {
 	for i := range a.bots.proposals {
 		prop := a.bots.proposals[i]
-		says := botApplyText(&prop)
+		says, who := botApplyText(&prop), botApplyWho(&prop)
+		if who != "" {
+			says = who + "\n" + says
+		}
 		row := a.sbBotsRow(c, p, "sb-apply-"+prop.ID, says, false)
 		row.Tooltip(strings.TrimSpace(says + "\n" + prop.Reason))
 		no := false
 		row.Children(func() {
 			botAvatar(c.Key("av"), p, &prop.Input.Avatar, prop.Input.Color, prop.ID, 16, false)
-			sbBotsRowText(c, p, botApplyShort(&prop), false)
+			if who != "" {
+				sbBotsRowNamed(c, p, who, botApplyShort(&prop), false)
+			} else {
+				sbBotsRowText(c, p, botApplyShort(&prop), false)
+			}
 			if row.Hovered() {
 				b := sbHeadButton(c, p, "no", luX, i18n.T("bots.apply.notNeeded", "Not needed"))
 				b.Tooltip(i18n.T("bots.apply.notNeeded", "Not needed"))
@@ -298,8 +372,12 @@ func (a *App) botsApplicants(c *ui.Context, p *theme.Palette, st *botsSettingsSt
 	sGroup(c, p, T("bots.apply.title", "Applicants"), func() {
 		for i := range a.bots.proposals {
 			prop := a.bots.proposals[i]
+			name := botApplyText(&prop)
+			if who := botApplyWho(&prop); who != "" {
+				name = who + " · " + botApplyShort(&prop)
+			}
 			sItemRow(c, p, "prop-"+prop.ID, sItem{
-				name: botApplyText(&prop), sub: prop.Reason, subLines: 2,
+				name: name, sub: prop.Reason, subLines: 2,
 				lead: func() { botAvatar(c.Key("av"), p, &prop.Input.Avatar, prop.Input.Color, prop.ID, 30, false) },
 				tail: func() {
 					if sButton(c.Key("no"), p, btnGhost, T("bots.apply.notNeeded", "Not needed"), false).Clicked() {

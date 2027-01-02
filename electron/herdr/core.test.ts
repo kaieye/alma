@@ -464,6 +464,7 @@ describe('isCoreCall', () => {
     it('goes by the hc: prefix, or an agent started on herdr-core', () => {
         expect(isCoreCall({ pane_id: 'hc:t1' })).toBe(true);
         expect(isCoreCall({ workspace_id: 'w1' })).toBe(false);
+        expect(isCoreCall({ target_pane_id: 'hc:t1', direction: 'right' })).toBe(true);
         expect(isCoreCall({ target: 'claude-1' }, n => n === 'claude-1')).toBe(true);
         expect(isCoreCall({ target: 'w1:p1' })).toBe(false);
     });

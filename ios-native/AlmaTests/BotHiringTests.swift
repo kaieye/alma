@@ -34,7 +34,51 @@ final class BotHiringTests: XCTestCase {
         let plain = try XCTUnwrap(BotProposal(["id": "p2", "status": "pending", "input": ["name": "SecBot", "slug": "sec"]]))
         XCTAssertNil(plain.application)
         XCTAssertEqual(plain.forWhat, "SecBot")
+        XCTAssertEqual(p.application?.routines, [])
+        XCTAssertFalse(p.named, "an older computer's has no name of its own")
         XCTAssertFalse(plain.applyingAs.contains("%"))
+    }
+
+    /// An applicant with a person's name, and what it would do by itself.
+    func testItsNamePositionAndRoutines() async throws {
+        guard case .object(var j) = mira else { return XCTFail() }
+        j["title"] = "Magpie designer"
+        j["application"] = ["project": "Magpie", "title": "Designer", "routines": [
+            ["title": "New screens", "schedule": "0 10 * * 1", "task": "Look them over."], ["title": "Settings", "schedule": "30 17 * * *", "task": "Open every page."]]]
+        let p = try XCTUnwrap(BotProposal(.object(j)))
+        XCTAssertTrue(p.named)
+        XCTAssertEqual(p.application?.routines.map(\.title), ["New screens", "Settings"])
+        XCTAssertTrue(p.application?.routines.last?.when.contains("17:30") == true, p.application?.routines.last?.when ?? "")
+        let mac = HiringMac(.object(j)), m = BotsModel()
+        _ = try await m.hire(p, routines: [1], api: AlmaAPI(backend: mac))
+        XCTAssertEqual(mac.routines, [1], "the one left on")
+        XCTAssertEqual(m.bots.last?.title, "Magpie designer")
+    }
+
+    func testATitleIsSaidOnceAndSaved() throws {
+        XCTAssertEqual(botOwnTitle("Mira", " Designer "), "Designer")
+        XCTAssertNil(botOwnTitle("Magpie QA", "magpie QA"))
+        XCTAssertNil(botOwnTitle("Mira", " "))
+        var was = BotDraft()
+        was.name = "Mira"
+        was.title = "Designer"
+        var d = was
+        d.title = " Design lead "
+        XCTAssertEqual(d.over(was).patch(from: was), ["title": "Design lead"])
+    }
+
+    /// A bot without routines plans its own: "still at it" is asked again.
+    func testItPlansItsOwnRoutines() async throws {
+        let mac = HiringMac(mira), api = AlmaAPI(backend: mac)
+        let page = BotPageModel(botId: "mira")
+        XCTAssertFalse(page.canPlan, "not before its routines were read")
+        await page.loadRoutines(api)
+        XCTAssertTrue(page.canPlan)
+        await page.plan(api)
+        XCTAssertEqual(page.routines.map(\.name), ["New screens"])
+        XCTAssertFalse(page.canPlan)
+        XCTAssertNil(page.planned)
+        XCTAssertFalse(BotPageModel(botId: "alma", isDefault: true).canPlan)
     }
 
     func testHiringSendsOnlyWhatWasChanged() throws {
@@ -253,6 +297,10 @@ private final class HiringMac: Backend, @unchecked Sendable {
     private var hired: JSONValue?
     private var log: [String] = []
     private var broken = false
+    private var kept: [Int]?
+    private var plans = 0
+    /// Of its routines, those that came switched on.
+    var routines: [Int]? { lock.withLock { kept } }
     var decided: [String] { lock.withLock { log } }
     var down: Bool {
         get { lock.withLock { broken } }
@@ -278,11 +326,17 @@ private final class HiringMac: Backend, @unchecked Sendable {
                 let decision = sent?["decision"]?.string ?? ""
                 let name = sent?["overrides"]?["name"]?.string
                 log.append([decision, name].compactMap { $0 }.joined(separator: " "))
+                kept = sent?["routines"]?.array?.compactMap { $0.double.map(Int.init) }
                 waiting = decision == "reopen"
                 guard decision == "approve" else { return ["proposal": applicant] }
-                let bot: JSONValue = ["id": "mira", "slug": "mira", "name": .string(name ?? "Mira"), "enabled": true, "dmThreadId": "dm-mira"]
+                let bot: JSONValue = ["id": "mira", "slug": "mira", "name": .string(name ?? "Mira"), "title": applicant["title"] ?? .null, "enabled": true, "dmThreadId": "dm-mira"]
                 hired = bot
                 return ["proposal": applicant, "bot": bot]
+            case ("GET", "/api/bots/mira/routines"):
+                return ["routines": plans < 2 ? [] : [["id": "c1", "name": "New screens", "scheduleType": "cron", "schedule": "0 10 * * 1", "enabled": true]]]
+            case ("POST", "/api/bots/mira/plan-routines"):
+                plans += 1
+                return plans == 1 ? ["planning": true] : ["routines": [["title": "New screens"]]]
             default: return nil
             }
         }

@@ -61,7 +61,52 @@ class BotHiringTest {
         val plain = BotProposal.from(json("""{"id":"p2","status":"pending","input":{"name":"SecBot","slug":"sec"}}"""))!!
         assertNull(plain.application)
         assertEquals("SecBot", plain.forWhat)
+        assertEquals(emptyList<BotPositionRoutine>(), p.application?.routines)
+        assertFalse("an older computer's has no name of its own", p.named)
         assertFalse("%" in plain.applyingAs)
+    }
+
+    /** An applicant with a person's name, and what it would do by itself. */
+    @Test fun itsNamePositionAndRoutines() = runBlocking {
+        val j = json(
+            """{"id":"p1","slug":"mira","name":"Mira","title":"Magpie designer","status":"pending",
+            "application":{"project":"Magpie","title":"Designer","routines":[
+            {"title":"New screens","schedule":"0 10 * * 1","task":"Look them over."},{"title":"Settings","schedule":"30 17 * * *","task":"Open every page."}]}}""",
+        )
+        val p = BotProposal.from(j)!!
+        assertTrue(p.named)
+        val routines = p.application!!.routines
+        assertEquals(listOf("New screens", "Settings"), routines.map { it.title })
+        assertTrue(routines[1].`when`, "17:30" in routines[1].`when`)
+        val mac = HiringMac(j)
+        val m = model()
+        m.hire(p, emptyMap(), AlmaApi(mac), listOf(1))
+        assertEquals("the one left on", listOf(1), mac.routines)
+        assertEquals("Magpie designer", m.bots.last().title)
+    }
+
+    @Test fun aTitleIsSaidOnceAndSaved() {
+        assertEquals("Designer", botOwnTitle("Mira", " Designer "))
+        assertNull(botOwnTitle("Magpie QA", "magpie QA"))
+        assertNull(botOwnTitle("Mira", " "))
+        val was = BotDraft(name = "Mira", title = "Designer")
+        assertEquals(mapOf("title" to JsonValue.Str("Design lead")), was.copy(title = " Design lead ").over(was).patch(was))
+    }
+
+    /** A bot without routines plans its own: "still at it" is asked again. */
+    @Test fun itPlansItsOwnRoutines() = runBlocking {
+        val api = AlmaApi(HiringMac(mira))
+        val page = BotDetailModel("mira")
+        assertFalse("not before its routines were read", page.canPlan)
+        page.loadRoutines(api)
+        assertTrue(page.canPlan)
+        page.plan(api)
+        assertEquals(listOf("New screens"), page.routines.map { it.name })
+        assertFalse(page.canPlan)
+        assertNull(page.planned)
+        val alma = BotDetailModel("alma")
+        alma.loadRoutines(api)
+        assertFalse(alma.canPlan)
     }
 
     @Test fun hiringSendsOnlyWhatWasChanged() {
@@ -277,6 +322,9 @@ private class HiringMac(private val applicant: JsonValue) : Backend {
     @Volatile private var waiting = true
     @Volatile private var hired: Map<String, Any?>? = null
     val decided = CopyOnWriteArrayList<String>()
+    /** Of its routines, those that came switched on. */
+    @Volatile var routines: List<Int>? = null; private set
+    @Volatile private var plans = 0
     override val displayName = "Test"
     override val isEncrypted = false
 
@@ -298,12 +346,21 @@ private class HiringMac(private val applicant: JsonValue) : Backend {
             "POST /api/bots/proposals/p1" -> {
                 val decision = sent?.get("decision")?.string.orEmpty()
                 val name = sent?.get("overrides")?.get("name")?.string
+                routines = sent?.get("routines")?.array?.mapNotNull { it.double?.toInt() }
                 waiting = decision == "reopen"
                 decided += listOfNotNull(decision, name).joinToString(" ")
                 if (decision != "approve") return ok(mapOf("proposal" to applicant))
-                val made = mapOf("id" to "mira", "slug" to "mira", "name" to (name ?: "Mira"), "enabled" to true, "dmThreadId" to "dm-mira")
+                val made = mapOf("id" to "mira", "slug" to "mira", "name" to (name ?: "Mira"), "title" to applicant["title"]?.string, "enabled" to true, "dmThreadId" to "dm-mira")
                 hired = made
                 ok(mapOf("proposal" to applicant, "bot" to made))
+            }
+            "GET /api/bots/mira/routines" -> ok(mapOf("routines" to if (plans < 2) emptyList() else listOf(
+                mapOf("id" to "c1", "name" to "New screens", "scheduleType" to "cron", "schedule" to "0 10 * * 1", "enabled" to true),
+            )))
+            "GET /api/bots/alma/routines" -> ok(mapOf("routines" to emptyList<Any>()))
+            "POST /api/bots/mira/plan-routines" -> {
+                plans++
+                ok(if (plans == 1) mapOf("planning" to true) else mapOf("routines" to listOf(mapOf("title" to "New screens"))))
             }
             else -> broken
         }

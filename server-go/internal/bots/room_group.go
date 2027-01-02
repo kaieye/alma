@@ -248,7 +248,7 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 		if m.BotID == bot.ID {
 			me = " — you"
 		}
-		members = append(members, fmt.Sprintf("- %s (@%s)%s: %s", m.Name, m.Slug, me, m.Description))
+		members = append(members, fmt.Sprintf("- %s (@%s)%s: %s", m.Name, m.Slug, me, titled(m.Name, m.Title, m.Description)))
 	}
 	goalBlock := o.Goals.FormatPromptBlock(ctx, room.ThreadID, byID)
 	lines := []string{

@@ -1662,6 +1662,8 @@ export const bots = sqliteTable('bots', {
     updatedAt: text('updated_at').notNull(),
     /** Place in the user's own order of bots; null = never arranged. */
     sortOrder: integer('sort_order'),
+    /** Its position beside its name; null = never had one. */
+    title: text('title'),
 });
 
 export type BotRow = InferSelectModel<typeof bots>;

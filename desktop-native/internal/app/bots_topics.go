@@ -154,7 +154,7 @@ func (a *App) sbBotTopicsOpen(botID string) bool {
 // click that was the mark's or the button's.
 func (a *App) sbBotRowBody(c *ui.Context, p *theme.Palette, row ui.Element, b *api.BotProfile, topics int, active bool) (took bool) {
 	if !botHasTopics(b) {
-		sbBotsRowText(c, p, b.Name, active)
+		sbBotsRowNamed(c, p, b.Name, botOwnTitle(b.Name, b.Title), active)
 		return false
 	}
 	var fold func()
@@ -171,7 +171,7 @@ func (a *App) sbBotRowBody(c *ui.Context, p *theme.Palette, row ui.Element, b *a
 			}
 		}
 	}
-	box := sbFoldAfter(c, func() ui.Element { return sbBotsRowText(c, p, b.Name, active) }, fold)
+	box := sbFoldAfter(c, func() ui.Element { return sbBotsRowNamed(c, p, b.Name, botOwnTitle(b.Name, b.Title), active) }, fold)
 	if !row.Hovered() {
 		sbFoldRoom(box, fold, sbBotsRowGap+sbHeadBtn-sbHeadBtnOut, 0) // lead_nest.go
 	} else {

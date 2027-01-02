@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -56,6 +59,10 @@ type RoutesDeps struct {
 
 	// SayInDM puts a message of the bot's own in its chat.
 	SayInDM func(ctx context.Context, bot *BotProfile, text string)
+	// AddRoutines makes routines for a bot; on says which of them run.
+	AddRoutines func(ctx context.Context, bot *BotProfile, rs []PositionRoutine, on func(i int) bool) error
+	// PlanRoutines asks the model what the bot could look after by itself.
+	PlanRoutines func(ctx context.Context, bot *BotProfile) ([]PositionRoutine, error)
 	// Recruiting is how the look for open positions stands.
 	Recruiting func() any
 
@@ -322,6 +329,10 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		}
 		var req struct {
 			Overrides CreateBotInput `json:"overrides"`
+			// Routines are those of the application the person left on. A
+			// client that says nothing of them never showed them: then they
+			// are made switched off, and nothing runs that nobody saw.
+			Routines []int `json:"routines"`
 		}
 		_ = json.Unmarshal(body, &req)
 		prop, created, err := bots.DecideProposal(r.Context(), id, dec == "approve", req.Overrides)
@@ -336,6 +347,12 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 					if app := prop.Application; app != nil && app.Hello != "" && deps.SayInDM != nil {
 						deps.SayInDM(r.Context(), created, app.Hello)
 					}
+				}
+			}
+			if app := prop.Application; app != nil && len(app.Routines) > 0 && deps.AddRoutines != nil {
+				on := func(i int) bool { return slices.Contains(req.Routines, i) }
+				if err := deps.AddRoutines(r.Context(), created, app.Routines, on); err != nil {
+					log.Printf("[Bots] the routines of %s: %v", created.ID, err)
 				}
 			}
 			out["bot"] = created
@@ -403,6 +420,36 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			return writeErr(w, r, berr(404, "Bot not found"))
 		}
 		httpx.JSON(w, r, http.StatusOK, botDetailPayload(bots, r.Context(), bot))
+		return nil
+	})
+
+	// A bot that looks after nothing by itself yet plans its own routines. One
+	// asked again while it still thinks is the same plan (position.go).
+	plans := routinePlans{}
+	reg.Handle("POST", "/api/bots/:id/plan-routines", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		if err := deps.requireUserAction(r, parseMap(body)); err != nil {
+			return writeErr(w, r, err)
+		}
+		bot, err := bots.GetBot(r.Context(), router.Param(r, "id"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if bot == nil || deps.PlanRoutines == nil || deps.AddRoutines == nil {
+			return writeErr(w, r, berr(404, "Bot not found"))
+		}
+		p := plans.run(r.Context(), bot, deps)
+		select {
+		case <-p.done:
+		case <-r.Context().Done():
+			return nil
+		case <-time.After(planWait):
+			httpx.JSON(w, r, http.StatusAccepted, map[string]any{"planning": true}) // ask again
+			return nil
+		}
+		if p.err != nil {
+			return writeErr(w, r, p.err)
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"routines": p.routines})
 		return nil
 	})
 
@@ -1150,6 +1197,9 @@ func parseUpdateBot(m map[string]any) UpdateBotInput {
 	}
 	if v, ok := m["color"].(string); ok {
 		in.Color = &v
+	}
+	if v, ok := m["title"].(string); ok {
+		in.Title = &v
 	}
 	if v, ok := m["description"].(string); ok {
 		in.Description = &v

@@ -93,7 +93,7 @@ internal fun BotRoutinesSection(app: AppModel, bot: BotProfile, channels: List<B
     val scope = rememberCoroutineScope()
     LaunchedEffect(bot.id, app.api) { model.loadRoutines(app.api) }
 
-    IosSection(footer = if (!model.routinesSupported) "Update Alma on your computer to give this bot routines." else null) {
+    IosSection(footer = if (!model.routinesSupported) "Update Alma on your computer to give this bot routines." else model.planned) {
         if (!model.routinesLoaded) {
             Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { Spinner() }
             return@IosSection
@@ -117,11 +117,26 @@ internal fun BotRoutinesSection(app: AppModel, bot: BotProfile, channels: List<B
                 }
             }
         }
-        IosRow(onClick = { if (model.routinesSupported) onOpen(BotLifePage.routine(bot.id, BotLifePage.NEW)) }, separator = false) {
+        IosRow(onClick = { if (model.routinesSupported) onOpen(BotLifePage.routine(bot.id, BotLifePage.NEW)) }, separator = model.canPlan) {
             val tint = if (model.routinesSupported) Theme.accent else Sys.tertiaryLabel
             Sym("plus", 16.dp, tint)
             Spacer(Modifier.width(10.dp))
             T("New Routine", IosFont.body, tint)
+        }
+        // For a bot that has none: it can think of what its position asks for,
+        // and look after that by itself.
+        if (model.canPlan) {
+            IosRow(onClick = if (model.planning) null else ({
+                Haptics.selection()
+                // Goes on when the page is left meanwhile.
+                app.scope.launch { model.plan(app.api) }
+            }), separator = false) {
+                val tint = if (model.planning) Theme.Text.secondary else Theme.accent
+                Sym("clock", 16.dp, tint)
+                Spacer(Modifier.width(10.dp))
+                T(if (model.planning) "Planning…" else "Let it plan its own", IosFont.body, tint, Modifier.weight(1f))
+                if (model.planning) Spinner()
+            }
         }
     }
 }

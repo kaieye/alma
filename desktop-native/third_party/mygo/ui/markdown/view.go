@@ -182,6 +182,10 @@ type Options struct {
 	// as fast as a short one (alma patch, lazy.go).
 	Visible func() ui.Rect
 
+	// MenuItems, when set, adds items after the view's own in the context
+	// menu of its text (alma patch).
+	MenuItems func(m *ui.Menu)
+
 	// Reveal is how Stream shows text as it comes: DefaultReveal when nil.
 	Reveal *Reveal
 	// Appear, when set, takes over how blocks come in while text streams
@@ -429,10 +433,14 @@ func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestIn
 	} else if !o.ShareSelection {
 		root.Selectable()
 		root.CopyData(st.copyData)
+		more := o.MenuItems
 		root.ContextMenu(func(m *ui.Menu) {
 			m.EditItems()
 			if m.Item(l10n.In(c.Locale()).CopyAsMarkdown()).Chosen() {
 				c.Services().WriteClipboardData(markdownData(st.copyMarkdown(root.SelectedTexts())))
+			}
+			if more != nil {
+				more(m)
 			}
 		})
 		if root.FocusWithin() && root.Shortcut(ui.Cmd|ui.Shift, ui.KeyC) {

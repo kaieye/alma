@@ -395,8 +395,11 @@ func localizedStarterSoul(code, name, role string) string {
 
 // PositionSoul is the SOUL.md of a bot hired for a position: who it is, what
 // it does and where the project is, in the person's language.
-func (r *Registry) PositionSoul(ctx context.Context, name, who string, app BotApplication) string {
+func (r *Registry) PositionSoul(ctx context.Context, name, title, who string, app BotApplication) string {
 	code := r.language(ctx)
+	if t := OwnTitle(name, title); t != "" {
+		who = t + "\n\n" + who
+	}
 	soul := localizedStarterSoul(code, name, who)
 	head := map[string][2]string{
 		"zh": {"## 我的职责", "项目文件夹："}, "ja": {"## 担当", "プロジェクトのフォルダ："}, "ru": {"## Мои обязанности", "Папка проекта: "},

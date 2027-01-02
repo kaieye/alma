@@ -70,6 +70,8 @@ data class BotProfile(
     val channels: List<BotChannelBinding> = emptyList(),
     /** "Text you first": a check-in routine wakes it a few times a day. */
     val proactive: Boolean = false,
+    /** Its position; empty when it has none. */
+    val title: String = "",
 ) {
     val badgeText: String
         get() = avatar?.takeIf { it.isNotEmpty() } ?: name.take(1).uppercase().ifEmpty { "B" }
@@ -100,6 +102,7 @@ data class BotProfile(
                 permissions = perms,
                 channels = j["channels"]?.array.orEmpty().mapNotNull { BotChannelBinding.from(it) },
                 proactive = j["proactive"]?.bool ?: false,
+                title = j["title"]?.string.orEmpty(),
             )
         }
     }
@@ -232,6 +235,9 @@ data class BotProposal(
     val model: String? = null,
     /** What it applies for; null for a bot another bot proposed. */
     val application: BotApplication? = null,
+    /** Its position with the project; empty from an older computer, whose
+     *  applicant is named after it. */
+    val title: String = "",
 ) {
     companion object {
         fun from(j: JsonValue): BotProposal? {
@@ -250,6 +256,7 @@ data class BotProposal(
                 status = j["status"]?.string ?: "pending",
                 model = (inp["model"]?.string ?: j["model"]?.string)?.takeIf { it.isNotEmpty() },
                 application = j["application"]?.let { BotApplication.from(it) },
+                title = inp["title"]?.string ?: j["title"]?.string.orEmpty(),
             )
         }
     }
@@ -318,6 +325,7 @@ data class BotRoomMember(
     val avatar: String?,
     val color: String?,
     val role: String,
+    val title: String = "",
 ) {
     val badgeText: String
         get() = avatar?.takeIf { it.isNotEmpty() } ?: name.take(1).uppercase().ifEmpty { "B" }
@@ -333,6 +341,7 @@ data class BotRoomMember(
                 avatar = j["avatar"]?.string?.takeIf { it.isNotEmpty() },
                 color = j["color"]?.string?.takeIf { it.isNotEmpty() },
                 role = j["role"]?.string ?: "member",
+                title = j["title"]?.string.orEmpty(),
             )
         }
     }
@@ -604,13 +613,28 @@ suspend fun AlmaApi.openBotChat(id: String, replacing: String?): String {
 }
 
 /** approve, deny, or reopen (a "not needed" taken back). Answers with the
- *  bot that was hired. */
-suspend fun AlmaApi.decideBotProposal(id: String, decision: String, overrides: Map<String, JsonValue> = emptyMap()): BotProfile? {
+ *  bot that was hired. [routines] are which of its routines run; the others
+ *  are made too, switched off. */
+suspend fun AlmaApi.decideBotProposal(
+    id: String, decision: String, overrides: Map<String, JsonValue> = emptyMap(), routines: Collection<Int>? = null,
+): BotProfile? {
     val body = buildMap<String, JsonValue> {
         put("decision", JsonValue.Str(decision))
         if (overrides.isNotEmpty()) put("overrides", JsonValue.Obj(overrides))
+        if (routines != null) put("routines", JsonValue.Arr(routines.sorted().map { JsonValue.Num(it.toDouble()) }))
     }
     return check(backend.post("/api/bots/proposals/${encodeSeg(id)}", JsonValue.Obj(body))).json?.get("bot")?.let { BotProfile.from(it) }
+}
+
+/** Has a bot think of what it could look after by itself, and makes those its
+ *  routines. A slow one is answered "still at it", and asked again it is the
+ *  same plan. */
+suspend fun AlmaApi.planBotRoutines(id: String): Int {
+    repeat(6) {
+        val j = check(backend.post("/api/bots/${encodeSeg(id)}/plan-routines", JsonValue.Obj(emptyMap()))).json
+        if (j?.get("planning")?.bool != true) return j?.get("routines")?.array.orEmpty().size
+    }
+    throw ApiError(504, "")
 }
 
 suspend fun AlmaApi.lookForPositions(): BotRecruiting? =

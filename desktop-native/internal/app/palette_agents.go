@@ -309,7 +309,7 @@ func (a *App) palOpenAgent(t *palAgentHit, query string) {
 }
 
 func (a *App) palAgentRowView(c *ui.Context, p *theme.Palette, t *palAgentHit, selected bool) {
-	hdsAgentMarkSized(c, p, t.agent, iconSize, !selected)
+	hdsPaneMarkSized(c, p, t.agent, iconSize, !selected)
 	ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 		ui.Text(c, t.title).TextAlign(ui.Start).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 		if t.sub != "" {

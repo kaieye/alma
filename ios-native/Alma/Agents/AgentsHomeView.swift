@@ -457,6 +457,8 @@ struct AgentsHomeView: View {
     private var starting: String? { newTabs.starting }
     @State private var archiveError: String?
     @State private var ownNewTabs = HerdrNewTabState()
+    /// New terminals beside a chat (AgentTerminals.swift).
+    @State private var terminals = TerminalActions()
     /// The page's, while New Tab is down its rail (`raised`).
     @Environment(\.herdrRailNewTab) private var railNewTabs
     private var newTabs: HerdrNewTabState { railNewTabs ?? ownNewTabs }
@@ -1078,6 +1080,7 @@ struct AgentsHomeView: View {
         }
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, renamingSpace: $renamingSpace, closingSpace: $closingSpace))
         .modifier(HerdrNewTabAlerts(state: ownNewTabs))
+        .modifier(TerminalDialogs(actions: terminals))
         .modifier(PRMergeDialog(agents: agents?.primary?.model, merging: $merging))
         .modifier(MoveAllDialog(ask: $movingAll, move: moveAll))
         .leadHandOff(context: handOff, isPresented: $handOffShown)
@@ -2737,6 +2740,9 @@ struct AgentsHomeView: View {
                 }
                 if let pr, let model = found?.agents { PRMenuItems(target: pr, agents: model, merging: $merging) }
                 handOffButton(tab, snapshot: snapshot)
+                if let lead = snapshot.leadPane(in: tab), fleet?.isOffline(tab.id) == false {
+                    NewTerminalMenu { terminals.split(lead.id, $0, app: app) }
+                }
                 archiveButton(tab, snapshot: snapshot)
                 Button("Close Tab", systemImage: "xmark", role: .destructive) { closing = tab }
             } } else if case .folder(let folder, _) = line.kind, let ws = snapshot.workspace(folder.space) {
@@ -4631,6 +4637,7 @@ struct AgentTabView: View {
     @Environment(\.herdrComputer) private var computer
     /// Over Alma's home on a phone: the header is the page's own.
     @Environment(\.chatHeaderInPage) private var headerInPage
+    @State private var terminals = TerminalActions()
     let tabID: String
 
     var body: some View {
@@ -4653,7 +4660,17 @@ struct AgentTabView: View {
                     if pane.agent != nil { StatusAccessory(status: agents?.shownStatus(pane) ?? pane.agentStatus) }
                 }
             }
+            .contextMenu {
+                let id = HerdrScope.scoped(pane.id, computer)
+                NewTerminalMenu { terminals.split(id, $0, app: app) }
+                if pane.agent == nil {
+                    Button("Close Terminal", systemImage: "xmark", role: .destructive) {
+                        terminals.closing = .init(id: id, name: pane.displayName)
+                    }
+                }
+            }
         }
+        .modifier(TerminalDialogs(actions: terminals))
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.background.ignoresSafeArea())
         .navigationTitle(tab?.displayName ?? String(localized: "Tab"))

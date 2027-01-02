@@ -249,6 +249,7 @@ fun AgentPaneView(paneID: String) {
     /** The pull request asked about before a merge. */
     var merging by remember { mutableStateOf<PRTarget?>(null) }
     val prScope = rememberCoroutineScope()
+    val terminals = remember(app, prScope) { TerminalActions(app, prScope) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     /** Bumped to open the chat's find bar. */
     var findRequest by remember { mutableIntStateOf(0) }
@@ -470,6 +471,11 @@ fun AgentPaneView(paneID: String) {
                                     agents.setPermissionMode(pane, mode)
                                 })
                             }
+                            // Every pane, a plain terminal too, opens a new one beside it.
+                            if (isNotEmpty()) add(MenuItem.Divider)
+                            val listed = HerdrScope.scoped(pane.id, computer)
+                            add(terminals.newItem(listed))
+                            if (pane.agent == null) add(terminals.closeItem(listed, shown(pane)?.name ?: pane.displayName))
                         }
                         // With the tools folded into More only back and More
                         // stand either side (the screen's width menu too on
@@ -482,10 +488,10 @@ fun AgentPaneView(paneID: String) {
                             else (screenW - 2 * (8 + 44 + 8) - (if (current == AgentPaneMode.Screen) 2 * 44 else 0)).coerceAtLeast(200).dp
                         TitleCapsule(
                             shown(pane)?.name ?: pane.displayName, titleMax,
-                            if (titleItems.isNotEmpty()) Modifier.pressable { titleMenu = true } else Modifier,
+                            Modifier.pressable { titleMenu = true },
                             // Restarting is here too, for an agent that is
                             // idle but stuck (an MCP server gone, a stale config).
-                            chevron = titleItems.isNotEmpty(),
+                            chevron = true,
                         ) {
                             if (!agents.connected) {
                                 TitleToken("Reconnecting…") { Spinner(SpinnerSize.mini, Sys.secondaryLabel) }
@@ -669,6 +675,7 @@ fun AgentPaneView(paneID: String) {
                     onDismiss = { linkError = null },
                 )
             }
+            TerminalDialogs(terminals) { if (nav != null && nav.canPop) nav.pop() }
             leadError?.let { message ->
                 me.yetone.alma.design.IosAlert(
                     me.yetone.alma.lead.LeadL.failed, message,

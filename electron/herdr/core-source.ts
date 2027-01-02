@@ -3202,7 +3202,7 @@ export class HerdrCoreSource {
 /** Whether a call is for one of herdr-core's panes, tabs or workspaces. */
 export function isCoreCall(params: unknown, started: (name: string) => boolean = () => false): boolean {
     const p = (params ?? {}) as Record<string, unknown>;
-    if ([p.pane_id, p.tab_id, p.workspace_id].some(isCoreId)) return true;
+    if ([p.pane_id, p.tab_id, p.workspace_id, p.target_pane_id].some(isCoreId)) return true;
     return isCoreId(p.target) || (typeof p.target === 'string' && started(p.target));
 }
 

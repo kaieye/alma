@@ -87,16 +87,26 @@ func (a *App) hdsPickClick(row ui.Element, k hdsPickKey) bool {
 }
 
 // hdsPickRows is the list's chats from top to bottom, those out of sight
-// included (ux3_jump.go), each once.
+// included (ux3_jump.go), each once. A plain terminal beside an agent is
+// not one: archived or deleted it would take the agent's tab along.
 func (a *App) hdsPickRows() []hdsPickKey {
 	var out []hdsPickKey
 	seen := map[hdsPickKey]bool{}
+	base, sels := a.hdsSelected(), map[string]hdsSel{}
 	for _, t := range a.ux3Side().ux3.steps {
 		k := hdsPickKey{t.Host, t.Pane}
 		if t.Pane == "" || seen[k] {
 			continue
 		}
 		seen[k] = true
+		sel, ok := sels[k.host]
+		if !ok {
+			sel = a.hdsOnHost(base, k.host)
+			sels[k.host] = sel
+		}
+		if sel.Host != nil && sel.Host.ID == k.host && hdsShellPane(sel.State.Snapshot, k.pane) {
+			continue
+		}
 		out = append(out, k)
 	}
 	return out

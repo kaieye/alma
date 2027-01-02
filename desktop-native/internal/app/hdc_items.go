@@ -877,6 +877,7 @@ func (a *App) hdcUserBubble(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *
 				ps.citeRects[it.ID] = bubble.Bounds()
 			}
 			w3Bubble(bubble, p) // w3_retro.go: the retro bubble, as Alma's user messages
+			a.hdsTermTextMenu(bubble, ps.sel)
 			bubble.Children(func() {
 				for i, quote := range quotes {
 					card := a.hdcCiteCard(c, p, ps, it, quote, i)
@@ -961,6 +962,7 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 				shown = hdcReplyLinkedIn(text, a.hdcLinkDirs(ps.sel), hdcHome()) // hdc_filelinks.go; a lead's threads' folders too (lead_filelinks.go)
 			}
 		}
+		md.reply.MenuItems = a.hdsTermTextItems(ps.sel) // hds_term.go
 		if id != "" {
 			end := a.findMD(&md.reply, id, "a") // hdc_find.go
 			// hdc_cite.go: a cite's jump marks its passage.
@@ -971,6 +973,7 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 		} else {
 			hdcReplyMD(c, shown, &md.reply, live)
 		}
+		md.reply.MenuItems = nil // the inbox draws with it too
 		for _, src := range hdcImagePathsCached(text) {
 			a.hdcImageCol(c, p, ps, src, 260)
 		}
@@ -980,12 +983,11 @@ func (a *App) hdcAssistant(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id, t
 }
 
 // hdcReplyMD builds a reply, flowing in when live.
-func hdcReplyMD(c *ui.Context, src string, o *markdown.Options, live bool) {
+func hdcReplyMD(c *ui.Context, src string, o *markdown.Options, live bool) ui.Element {
 	if live {
-		markdown.Stream(c, src, o)
-		return
+		return markdown.Stream(c, src, o)
 	}
-	markdown.View(c, src, o)
+	return markdown.View(c, src, o)
 }
 
 // hdcChevron is ChevronRight turning 90° when open (fold.go).

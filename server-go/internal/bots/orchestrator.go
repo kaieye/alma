@@ -24,6 +24,7 @@ type BotRoomMemberView struct {
 	Name        string  `json:"name"`
 	Avatar      *string `json:"avatar,omitempty"`
 	Color       string  `json:"color"`
+	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description"`
 	Role        string  `json:"role"` // lead | member | reviewer
 	Enabled     bool    `json:"enabled"`
@@ -406,7 +407,7 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 		}
 		r.Members = append(r.Members, BotRoomMemberView{
 			BotID: bot.ID, Slug: bot.Slug, Name: bot.Name, Avatar: bot.Avatar,
-			Color: bot.Color, Description: bot.Description, Role: role,
+			Color: bot.Color, Title: bot.Title, Description: bot.Description, Role: role,
 			Enabled: bot.Enabled, JoinedAt: m.joinedAt,
 		})
 	}

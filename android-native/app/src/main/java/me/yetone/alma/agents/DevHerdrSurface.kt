@@ -235,6 +235,11 @@ internal object DevHerdrFixture {
                 val tabs = JsonValue.Obj(LinkedHashMap(doneTabs.orEmpty().mapValues { JsonValue.Num(it.value.toEpochMilli().toDouble()) }))
                 return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("tabs" to tabs).encoded())
             }
+            // New Terminal opens the one the fixture has.
+            if (path == "/api/herdr/rpc" && DevFlags.env("ALMA_DEV_HERDR_SHELL") == "1" && body?.let { JsonValue.parse(it) }?.get("method")?.string == "pane.split") {
+                val made = JsonValue.of("result" to JsonValue.of("type" to "pane_info", "pane" to JsonValue.of("pane_id" to "p2s")))
+                return HttpResponse(200, mapOf("content-type" to "application/json"), made.encoded())
+            }
             if (path.contains("-paper.png")) return HttpResponse(200, mapOf("content-type" to "image/png"), paper)
             if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
                 // A Claude session the computer reads as Opus 5.5 at high.
@@ -435,6 +440,13 @@ internal object DevHerdrFixture {
                 pane += "scheduled_send" to JsonValue.of("text" to "Continue where you left off and run the tests", "at" to at.toDouble(), "created_at" to now.toDouble())
             }
             panes += JsonValue.of(*pane.toTypedArray())
+        }
+        // ALMA_DEV_HERDR_SHELL=1: a plain terminal beside the second chat.
+        if (session == "here" && DevFlags.env("ALMA_DEV_HERDR_SHELL") == "1") {
+            panes += JsonValue.of(
+                "pane_id" to "p2s", "tab_id" to "t2", "workspace_id" to "w1", "agent_status" to "unknown", "cwd" to "/Users/me/alma",
+                "terminal_title_stripped" to "npm run dev", "last_active" to (now - 60_000L).toDouble(),
+            )
         }
         return HerdrSnapshot.from(
             JsonValue.of(

@@ -33,6 +33,7 @@ type botsSettingsState struct {
 	editAvatar     string
 	editColor      string
 	editDesc       string
+	editTitle      string
 	editModel      string
 	editBudget     string
 	editSlug       string
@@ -134,12 +135,12 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 
 // botEdit is what the profile's fields hold.
 type botEdit struct {
-	name, slug, avatar, color, desc, model, budget string
-	enabled, proactive                             bool
+	name, slug, avatar, color, title, desc, model, budget string
+	enabled, proactive                                    bool
 }
 
 func botEditOf(b *api.BotProfile) botEdit {
-	e := botEdit{name: b.Name, slug: b.Slug, color: b.Color, desc: b.Description, enabled: b.Enabled, proactive: b.Proactive}
+	e := botEdit{name: b.Name, slug: b.Slug, color: b.Color, title: b.Title, desc: b.Description, enabled: b.Enabled, proactive: b.Proactive}
 	if b.Avatar != nil {
 		e.avatar = *b.Avatar
 	}
@@ -153,13 +154,13 @@ func botEditOf(b *api.BotProfile) botEdit {
 }
 
 func (st *botsSettingsState) edit() botEdit {
-	return botEdit{name: st.editName, slug: st.editSlug, avatar: st.editAvatar, color: st.editColor, desc: st.editDesc,
+	return botEdit{name: st.editName, slug: st.editSlug, avatar: st.editAvatar, color: st.editColor, title: st.editTitle, desc: st.editDesc,
 		model: st.editModel, budget: st.editBudget, enabled: st.editEnabled, proactive: st.editProactive}
 }
 
 func (st *botsSettingsState) fill(e botEdit) {
 	st.editName, st.editAvatar, st.editColor, st.editDesc = e.name, e.avatar, e.color, e.desc
-	st.editSlug, st.editModel, st.editBudget = e.slug, e.model, e.budget
+	st.editTitle, st.editSlug, st.editModel, st.editBudget = e.title, e.slug, e.model, e.budget
 	st.editEnabled, st.editProactive = e.enabled, e.proactive
 	st.editPicker.syncedFor = ""
 }
@@ -829,11 +830,14 @@ func (a *App) botsRosterItem(c *ui.Context, p *theme.Palette, st *botsSettingsSt
 	})
 }
 
-// botRosterSub is what the bot runs on, what it is for, what it spent today
-// of its budget, and how many group chats it is in.
+// botRosterSub is the bot's position, what it runs on, what it is for, what it
+// spent today of its budget, and how many group chats it is in.
 func botRosterSub(runs string, b api.BotProfile) string {
 	T := i18n.T
 	var parts []string
+	if t := botOwnTitle(b.Name, b.Title); t != "" {
+		parts = append(parts, t)
+	}
 	if runs != "" {
 		parts = append(parts, runs)
 	}

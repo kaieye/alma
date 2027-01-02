@@ -81,12 +81,15 @@ type GroupTargetView struct {
 // BotProfile is a persistent personal bot with its own SOUL, isolated memory,
 // model/workspace overrides, daily budget, and group memberships.
 type BotProfile struct {
-	ID              string               `json:"id"`
-	Slug            string               `json:"slug"`
-	Name            string               `json:"name"`
-	Avatar          *string              `json:"avatar,omitempty"`
-	Color           string               `json:"color"`
-	Description     string               `json:"description"`
+	ID          string  `json:"id"`
+	Slug        string  `json:"slug"`
+	Name        string  `json:"name"`
+	Avatar      *string `json:"avatar,omitempty"`
+	Color       string  `json:"color"`
+	Description string  `json:"description"`
+	// Title is the bot's position beside its name ("Magpie DevOps Engineer"),
+	// "" for one that has none.
+	Title           string               `json:"title,omitempty"`
 	IsDefault       bool                 `json:"isDefault"`
 	SoulPath        string               `json:"soulPath"`
 	DmThreadID      *string              `json:"dmThreadId,omitempty"`
@@ -130,6 +133,7 @@ type CreateBotInput struct {
 	Name        string  `json:"name"`
 	Avatar      *string `json:"avatar,omitempty"`
 	Color       string  `json:"color,omitempty"`
+	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description,omitempty"`
 	Soul        string  `json:"soul,omitempty"`
 	// Role is the name of a role file the bot starts from (roles.go).
@@ -153,6 +157,7 @@ type UpdateBotInput struct {
 	Avatar           *string
 	ClearAvatar      bool
 	Color            *string
+	Title            *string
 	Description      *string
 	Soul             *string
 	DmThreadID       *string
@@ -205,6 +210,8 @@ type BotApplication struct {
 	Title       string   `json:"title"` // the position in the person's language
 	Duties      []string `json:"duties,omitempty"`
 	Hello       string   `json:"hello,omitempty"` // its first message once hired
+	// Routines are what it would do by itself on a schedule.
+	Routines []PositionRoutine `json:"routines,omitempty"`
 }
 
 type runtimeState struct {
@@ -503,6 +510,7 @@ func (r *Registry) db(ctx context.Context) (*sql.DB, error) {
 			return nil, err
 		}
 		namesFromChats(ctx, db, "") // renamed before observeRename was there
+		r.titlesFromApplications(ctx, db)
 		didMigrate := false
 		if !migrated {
 			didMigrate = migrateLegacyDefaultAvatars(ctx, db)
@@ -589,7 +597,7 @@ func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotPro
 	if _, err := r.EnsureDefaultBot(ctx, ""); err != nil {
 		return nil, err
 	}
-	q := `SELECT id, slug, name, avatar, color, description, is_default, soul_path, dm_thread_id, model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd, proactive, routing, channel_config, enabled, created_at, updated_at FROM bots`
+	q := `SELECT id, slug, name, avatar, color, title, description, is_default, soul_path, dm_thread_id, model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd, proactive, routing, channel_config, enabled, created_at, updated_at FROM bots`
 	if !includeDisabled {
 		q += ` WHERE enabled = 1`
 	}
@@ -719,7 +727,7 @@ func (r *Registry) GetBot(ctx context.Context, idOrSlug string) (*BotProfile, er
 
 func (r *Registry) getBotRaw(ctx context.Context, db *sql.DB, idOrSlug string) (*BotProfile, error) {
 	row := db.QueryRowContext(ctx, `
-		SELECT id, slug, name, avatar, color, description, is_default, soul_path, dm_thread_id,
+		SELECT id, slug, name, avatar, color, title, description, is_default, soul_path, dm_thread_id,
 		       model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd,
 		       proactive, routing, channel_config, enabled, created_at, updated_at
 		FROM bots
@@ -742,7 +750,7 @@ func (r *Registry) GetBotByDMThread(ctx context.Context, threadID string) (*BotP
 		return nil, err
 	}
 	row := db.QueryRowContext(ctx, `
-		SELECT id, slug, name, avatar, color, description, is_default, soul_path, dm_thread_id,
+		SELECT id, slug, name, avatar, color, title, description, is_default, soul_path, dm_thread_id,
 		       model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd,
 		       proactive, routing, channel_config, enabled, created_at, updated_at
 		FROM bots
@@ -761,16 +769,17 @@ type scanner interface {
 
 func (r *Registry) scanBot(s scanner) (*BotProfile, error) {
 	var b BotProfile
-	var avatar, dm, model, effort, ws, skillRaw, permRaw, routingRaw, chanRaw sql.NullString
+	var avatar, title, dm, model, effort, ws, skillRaw, permRaw, routingRaw, chanRaw sql.NullString
 	var budget sql.NullFloat64
 	var isDef, proact, enabled int
 	if err := s.Scan(
-		&b.ID, &b.Slug, &b.Name, &avatar, &b.Color, &b.Description, &isDef, &b.SoulPath,
+		&b.ID, &b.Slug, &b.Name, &avatar, &b.Color, &title, &b.Description, &isDef, &b.SoulPath,
 		&dm, &model, &effort, &ws, &skillRaw, &permRaw, &budget,
 		&proact, &routingRaw, &chanRaw, &enabled, &b.CreatedAt, &b.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	b.Title = title.String
 	b.IsDefault = isDef != 0
 	b.Proactive = proact != 0
 	b.Enabled = enabled != 0
@@ -897,6 +906,7 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	if in.Avatar != nil && strings.TrimSpace(*in.Avatar) != "" {
 		avatar = avatarToken(*in.Avatar)
 	}
+	title := cleanTitle(in.Title)
 	desc := clipBytes(strings.TrimSpace(in.Description), 500)
 
 	soulPath := filepath.Join(r.configDir, "bots", id, "SOUL.md")
@@ -944,12 +954,12 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	now := nowISO()
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO bots (
-			id, slug, name, avatar, color, description, is_default, soul_path,
+			id, slug, name, avatar, color, title, description, is_default, soul_path,
 			dm_thread_id, model, reasoning_effort, workspace_id, skill_ids,
 			permissions, daily_budget_usd, proactive, routing, channel_config,
 			enabled, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, slug, name, avatar, color, desc, soulPath,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, slug, name, avatar, color, title, desc, soulPath,
 		nullStrPtr(in.Model), nullStrPtr(in.ReasoningEffort), nullStrPtr(in.WorkspaceID),
 		skillJSON, permJSON, budget, proactive, routingJSON, chanJSON,
 		enabled, now, now,
@@ -1021,6 +1031,10 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	color := existing.Color
 	if in.Color != nil && hexColorRE.MatchString(strings.TrimSpace(*in.Color)) {
 		color = strings.TrimSpace(*in.Color)
+	}
+	title := existing.Title
+	if in.Title != nil {
+		title = cleanTitle(*in.Title)
 	}
 	desc := existing.Description
 	if in.Description != nil {
@@ -1110,11 +1124,11 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	now := nowISO()
 	_, err = db.ExecContext(ctx, `
 		UPDATE bots SET
-			slug = ?, name = ?, avatar = ?, color = ?, description = ?,
+			slug = ?, name = ?, avatar = ?, color = ?, title = ?, description = ?,
 			dm_thread_id = ?, model = ?, reasoning_effort = ?, workspace_id = ?,
 			permissions = ?, daily_budget_usd = ?, proactive = ?, enabled = ?, updated_at = ?
 		WHERE id = ?`,
-		slug, name, nullStrPtr(avatar), color, desc,
+		slug, name, nullStrPtr(avatar), color, title, desc,
 		nullStrPtr(dm), nullStrPtr(model), nullStrPtr(effort), nullStrPtr(ws),
 		permJSON, budgetVal, boolInt(proactive), boolInt(enabled), now, existing.ID,
 	)
@@ -1804,6 +1818,25 @@ func (r *Registry) propose(p BotProposal) (*BotProposal, error) {
 	return &p, nil
 }
 
+// cleanTitle is a position as it is kept: one line, no longer than a name.
+func cleanTitle(s string) string {
+	return clipBytes(strings.Join(strings.Fields(s), " "), 96)
+}
+
+// titlesFromApplications gives the bots that were hired before a bot had a
+// title theirs: the position they applied for was their name then. One whose
+// title was ever set, or cleared, is left alone.
+func (r *Registry) titlesFromApplications(ctx context.Context, db *sql.DB) {
+	for _, p := range r.ListProposals(false) {
+		if p.Application == nil || p.CreatedBotID == "" || p.Input.Title != "" {
+			continue
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE bots SET title = ? WHERE id = ? AND title IS NULL`, cleanTitle(p.Input.Name), p.CreatedBotID); err != nil {
+			log.Printf("[Bots] the title of %s: %v", p.CreatedBotID, err)
+		}
+	}
+}
+
 // ListProposals returns pending (or all) bot creation proposals.
 func (r *Registry) ListProposals(onlyPending bool) []BotProposal {
 	r.mu.Lock()
@@ -1910,6 +1943,10 @@ func (in CreateBotInput) with(own CreateBotInput) CreateBotInput {
 	}
 	if strings.TrimSpace(own.Color) != "" {
 		in.Color = own.Color
+	}
+	if t := cleanTitle(own.Title); t != "" && t != in.Title {
+		in.Soul = strings.Replace(in.Soul, "\n"+in.Title+"\n", "\n"+t+"\n", 1)
+		in.Title = t
 	}
 	if strings.TrimSpace(own.Description) != "" {
 		in.Description = own.Description

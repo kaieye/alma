@@ -232,6 +232,12 @@ struct DevHerdrSurface: View {
 
 /// The fixed Mac the mockups show: three spaces, agents in every state.
 enum DevHerdrFixture {
+    /// A plain shell beside p4's agent.
+    static func shell(_ id: String, title: String) -> JSONValue {
+        ["pane_id": .string(id), "tab_id": "t4", "workspace_id": "w1", "agent_status": "unknown", "cwd": "/Users/me/alma",
+         "terminal_title_stripped": .string(title)]
+    }
+
     static let snapshot: JSONValue = {
         func tab(_ id: String, _ ws: String, _ n: Int, _ label: String, _ status: String) -> JSONValue {
             ["tab_id": .string(id), "workspace_id": .string(ws), "number": .number(Double(n)), "label": .string(label), "agent_status": .string(status)]
@@ -275,6 +281,8 @@ enum DevHerdrFixture {
             pane("p5", "t5", "w2", FakeHerdrBackend.openCode.isEmpty ? "codex" : "opencode", "working", "/Users/me/magpie", "Index the docs for search"),
             pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero", asleep: !DevFlags.siteShots),
         ]
+        // ALMA_DEV_HERDR_SHELL=1: a plain shell beside p4's agent.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SHELL"] == "1" { panes.append(shell("p4s", title: "npm run dev")) }
         // The shots on alma.now: no quit agent.
         if DevFlags.siteShots {
             tabs.removeAll { $0["tab_id"]?.string == "t7" }
@@ -1240,7 +1248,7 @@ enum DevHerdrFixture {
 final class FakeHerdrBackend: Backend, @unchecked Sendable {
     let reachable: Bool
     /// What herdr holds on this Mac.
-    let snapshot: JSONValue
+    private(set) var snapshot: JSONValue
     let displayName: String
     init(reachable: Bool, snapshot: JSONValue = DevHerdrFixture.snapshot, name: String = "Mac mini") {
         self.reachable = reachable
@@ -1745,6 +1753,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             }
             guard let kept else { return HTTPResponse(status: 404, headers: [:], body: Data()) }
             json = ["tabs": .object(kept)]
+        } else if path.hasPrefix("/api/herdr/delete") {
+            dropPane(body.flatMap { JSONValue.parse($0) }?["pane"]?.string ?? "")
+            json = ["ok": true]
         } else if path.hasPrefix("/api/herdr/archive") {
             json = archiveRoute(method, path, body: body.flatMap { JSONValue.parse($0) })
         } else if path.hasPrefix("/api/fs/mkdir") {
@@ -2047,6 +2058,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // (ALMA_DEV_HERDR_WT_MS, 4000 by default), telling its steps
             // over that time to a progress id, and fails with
             // ALMA_DEV_HERDR_WT_FAIL's message, once; it opens as p1.
+            if method == "pane.split", let beside = params?["target_pane_id"]?.string {
+                let id = splitShell(beside: beside)
+                let made: JSONValue = ["result": ["type": "pane_info", "pane": ["pane_id": .string(id)]]]
+                return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: made.encoded())
+            }
             if method == "tab.create" {
                 let env = ProcessInfo.processInfo.environment
                 let wt = params?["worktree"]
@@ -2328,6 +2344,32 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             }
             return ["success": true]
         }
+    }
+
+    /// A new shell in `beside`'s tab, and the snapshot that shows it.
+    private func splitShell(beside: String) -> String {
+        let id = "\(beside)-sh"
+        changePanes { panes in
+            guard let at = panes.first(where: { $0["pane_id"]?.string == beside }), case .object(var q) = DevHerdrFixture.shell(id, title: "zsh") else { return }
+            for k in ["tab_id", "workspace_id", "cwd"] { q[k] = at[k] }
+            panes.append(.object(q))
+        }
+        return id
+    }
+
+    private func dropPane(_ id: String) { changePanes { $0.removeAll { $0["pane_id"]?.string == id } } }
+
+    private func changePanes(_ change: (inout [JSONValue]) -> Void) {
+        let (events, seq) = lock.withLock { () -> (FakeSocket?, Double) in
+            guard case .object(var o) = snapshot else { return (nil, 0) }
+            var panes = o["panes"]?.array ?? []
+            change(&panes)
+            o["panes"] = .array(panes)
+            snapshot = .object(o)
+            snapshotSeq += 1
+            return (self.events, snapshotSeq)
+        }
+        events?.push(String(decoding: (["type": "snapshot", "seq": .number(seq), "snapshot": liveSnapshot] as JSONValue).encoded(), as: UTF8.self))
     }
 
     private func archivedEvent() -> String {

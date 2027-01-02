@@ -73,8 +73,13 @@ func say(as ...answer) string {
 	return "```json\n" + string(b) + "\n```"
 }
 
-var designer = answer{Project: 1, Position: "designer", Title: "设计师", Reason: "这周有六次会话都在改间距和配色。",
-	About: "负责 Magpie 的界面和交互。", Duties: []string{"- 先出布局再动代码", "统一间距和配色"}, Hello: "要不要我先看看设置页？"}
+var designer = answer{Project: 1, Position: "designer", Name: "沈知远", Title: "设计师",
+	Routines: []bots.PositionRoutine{
+		{Title: "盯着界面", Schedule: "*/5 * * * *", Task: "看一眼。"}, // far too often
+		{Title: "每周走查", Schedule: "30 10 * * 1", Task: "看看上周改了哪些界面，只说不改。"},
+	},
+	Reason: "这周有六次会话都在改间距和配色。",
+	About:  "负责 Magpie 的界面和交互。", Duties: []string{"- 先出布局再动代码", "统一间距和配色"}, Hello: "要不要我先看看设置页？"}
 
 func TestABotAppliesAndIsHired(t *testing.T) {
 	r, ctx := newRig(t), context.Background()
@@ -86,10 +91,13 @@ func TestABotAppliesAndIsHired(t *testing.T) {
 		t.Fatalf("applications = %+v, outcome %q", ps, r.state().Outcome)
 	}
 	p := ps[0]
-	if p.Input.Name != "Magpie 设计师" || p.Application == nil || p.Application.Role != "designer" || p.Application.Project != "Magpie" || p.Reason != designer.Reason {
+	if p.Input.Name != "沈知远" || p.Input.Title != "Magpie 设计师" || p.Application == nil || p.Application.Role != "designer" || p.Application.Project != "Magpie" || p.Reason != designer.Reason {
 		t.Fatalf("application = %+v %+v", p, p.Application)
 	}
-	for _, want := range []string{"# Magpie 设计师\n", "## 我的职责\n- 先出布局再动代码\n- 统一间距和配色\n- 项目文件夹：/w/magpie\n", "## Evolved Traits"} {
+	if rs := p.Application.Routines; len(rs) != 1 || rs[0].Schedule != "30 10 * * 1" {
+		t.Errorf("routines = %+v", rs)
+	}
+	for _, want := range []string{"# 沈知远\n", "## 我是谁\nMagpie 设计师\n\n负责 Magpie", "## 我的职责\n- 先出布局再动代码\n- 统一间距和配色\n- 项目文件夹：/w/magpie\n", "## Evolved Traits"} {
 		if !strings.Contains(p.Input.Soul, want) {
 			t.Errorf("SOUL.md has no %q:\n%s", want, p.Input.Soul)
 		}
@@ -101,7 +109,7 @@ func TestABotAppliesAndIsHired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bot.Name != "小麦" || bot.Slug != "magpie-designer" || !strings.HasPrefix(r.reg.ReadSoul(bot), "# 小麦\n") {
+	if bot.Name != "小麦" || bot.Title != "Magpie 设计师" || bot.Slug != "magpie-designer" || !strings.HasPrefix(r.reg.ReadSoul(bot), "# 小麦\n") {
 		t.Errorf("hired = %+v", bot)
 	}
 	if _, _, err := r.reg.DecideProposal(ctx, p.ID, true, bots.CreateBotInput{}); err == nil {
@@ -230,6 +238,63 @@ func TestBadAnswersApplyForNothing(t *testing.T) {
 	}
 }
 
+// A colleague has a person's name; the position is what it is called where the
+// model gave none that will do.
+func TestAnApplicantsOwnName(t *testing.T) {
+	taken := []string{"Alma", "沈知远"}
+	for in, want := range map[string]string{
+		" 周  明 ": "周 明", "Mary-Anne O’Neil Jr.": "Mary-Anne O’Neil Jr.", "김서연": "김서연",
+		"": "", "沈知远": "", "alma": "", "设计师小王": "", "Bot 9000": "", "@mia": "", "...": "", strings.Repeat("长", 41): "",
+	} {
+		if got := ownName(in, "设计师", taken); got != want {
+			t.Errorf("ownName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	r, ctx := newRig(t), context.Background()
+	r.sessions(6, "Magpie", "/w/magpie", "x")
+	qa := designer
+	qa.Position, qa.Title = "qa", "测试"
+	r.reply = say(designer, qa) // both are called the same
+	r.tick(ctx)
+	ps := r.reg.ListProposals(true)
+	if len(ps) != 2 || ps[0].Input.Name != "沈知远" || ps[1].Input.Name != "Magpie 测试" || ps[1].Input.Title != "Magpie 测试" {
+		t.Fatalf("applications = %+v", ps)
+	}
+	if strings.Contains(ps[1].Input.Soul, "## 我是谁\nMagpie 测试") {
+		t.Errorf("says its name twice:\n%s", ps[1].Input.Soul)
+	}
+	r.look(ctx, true)
+	if !strings.Contains(r.prompts[1], "<names-taken>Alma, 沈知远, Magpie 测试</names-taken>") {
+		t.Errorf("asked:\n%s", r.prompts[1])
+	}
+}
+
+func TestABotPlansItsOwnRoutines(t *testing.T) {
+	r, ctx := newRig(t), context.Background()
+	id := "ws1"
+	r.Workspaces = func(context.Context) map[string]Workspace {
+		return map[string]Workspace{"/w/magpie": {ID: id, Name: "Magpie"}}
+	}
+	if _, err := r.reg.ListBots(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	bot := &bots.BotProfile{Name: "小麦", Title: "Magpie 测试", Description: "盯着回归。", WorkspaceID: &id}
+	r.reply = "{\"routines\":[{\"title\":\"每天回归\",\"schedule\":\"0 10 * * 1-5\",\"task\":\"看看昨天改了什么。\"}]}"
+	rs, err := r.PlanRoutines(ctx, bot)
+	if err != nil || len(rs) != 1 || rs[0].Title != "每天回归" {
+		t.Fatalf("routines = %+v, %v", rs, err)
+	}
+	for _, want := range []string{"Name: 小麦\n", "Position: Magpie 测试\n", "盯着回归。", "Project: Magpie, in /w/magpie"} {
+		if !strings.Contains(r.prompts[0], want) {
+			t.Errorf("not told %q:\n%s", want, r.prompts[0])
+		}
+	}
+	r.err = ErrNoModel
+	if _, err := r.PlanRoutines(ctx, bot); err != ErrNoModel {
+		t.Errorf("err = %v", err)
+	}
+}
+
 // Work in a worktree, and in a folder below the repository, is the project's.
 func TestWorktreesAreTheirProject(t *testing.T) {
 	dir := t.TempDir()
@@ -275,7 +340,7 @@ func TestTheWholeTimeIsRead(t *testing.T) {
 	if len(got) != maxLines || got[0].ID != "0" || got[maxLines/2-1].ID != fmt.Sprint(maxLines/2-1) || got[len(got)-1].At.After(now.Add(-180*time.Hour)) {
 		t.Errorf("read %d, the last %v", len(got), got[len(got)-1].ID)
 	}
-	ask := prompt(projects(all, nil, now.Add(-window), minSessions), nil, nil, now)
+	ask := prompt(projects(all, nil, now.Add(-window), minSessions), nil, nil, nil, now)
 	if !strings.Contains(ask, `sessions-in-14-days="200" shown="40"`) {
 		t.Errorf("asked:\n%.300s", ask)
 	}
@@ -296,7 +361,7 @@ func TestARoutineIsOneThing(t *testing.T) {
 	if len(ps) != 1 || len(ps[0].sessions) != 5 {
 		t.Fatalf("projects = %+v", ps)
 	}
-	ask := prompt(ps, nil, nil, now)
+	ask := prompt(ps, nil, nil, nil, now)
 	if strings.Count(ask, "看邮件") != 1 || !strings.Contains(ask, "[routine ×90, 0d ago] 看邮件") || !strings.Contains(ask, "改间距 3") {
 		t.Errorf("asked:\n%s", ask)
 	}

@@ -3739,6 +3739,7 @@
             "deleteConfirmTitle": "刪除 {{bot}}？",
             "deleteConfirmDesc": "它會退出所在的房間和群聊。與它的私聊仍保留在你的對話中。",
             "name": "名稱",
+            "position": "職位",
             "description": "職責",
             "model": "模型",
             "dailyBudget": "每日預算",
@@ -3829,6 +3830,10 @@
                 "title": "例行任務",
                 "new": "新增例行任務",
                 "empty": "還沒有例行任務",
+                "plan": "讓它自己安排",
+                "planning": "正在安排…",
+                "planNone": "暫時沒有需要它定時照看的事",
+                "planFailed": "沒能安排好例行任務，請稍後再試。",
                 "newTitle": "新增例行任務",
                 "editTitle": "編輯例行任務",
                 "deleteTitle": "刪除這個例行任務？",
@@ -6348,6 +6353,16 @@
         }
     },
     "herdr": {
+        "term": {
+            "new": "新終端",
+            "splitRight": "向右分割",
+            "splitDown": "向下分割",
+            "close": "關閉終端…",
+            "closeDescription": "這個終端裡執行的程式會停止，同一分頁裡的其他內容不受影響。",
+            "closeAction": "關閉終端",
+            "splitFailed": "無法開啟終端：{{error}}",
+            "update": "那台電腦上的 Alma 需要更新後才能分割終端。"
+        },
         "kids": {
             "finished": "{{count}} 個已完成"
         },
@@ -8244,6 +8259,7 @@
             "as": "想應徵{{title}}",
             "row": "應徵 {{project}} {{title}}",
             "duties": "上任後負責",
+            "routines": "會自己定時做的事",
             "hire": "錄用",
             "notNeeded": "不需要",
             "see": "查看",

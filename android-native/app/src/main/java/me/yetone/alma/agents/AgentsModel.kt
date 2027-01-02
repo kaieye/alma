@@ -2243,6 +2243,29 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     }
 
     /** Closes the chat's tab on the computer, kept to open again later. */
+    /** Opens a plain shell beside the pane in its folder, and returns it once
+     *  the snapshot shows it, so a page can open on it (AgentTerminals.kt). */
+    suspend fun splitTerminal(beside: String, side: TerminalSide): String? {
+        val res = try {
+            rpc("pane.split", splitParams(beside, side, snapshot.pane(beside)?.cwd))
+        } catch (e: AgentError) {
+            throw if (lacksMethod(e)) AgentError(UPDATE_FOR_TERMINALS) else e
+        }
+        val made = first("pane_id", res) ?: return null
+        waitForPane(made)
+        return made
+    }
+
+    /** Closes this one terminal; the rest of its tab stays. Alma's own call,
+     *  as herdr's `pane.close` isn't open to a phone. */
+    suspend fun closeTerminal(paneID: String) {
+        val r = backend.post("/api/herdr/delete", JsonValue.of("pane" to paneID, "session_record" to false))
+        // An older Alma doesn't know the route.
+        if (r.status == 404 && r.json?.get("error") == null) throw AgentError(UPDATE_FOR_TERMINALS)
+        archiveError(r.json)?.let { throw AgentError(it) }
+        if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
+    }
+
     suspend fun archiveChat(pane: HerdrPane) {
         val r = backend.post("/api/herdr/archive", JsonValue.of("pane" to pane.id))
         if (r.status == 404 && r.json?.get("error") == null) throw AgentError("Update Alma on your computer to archive chats.")
@@ -2498,6 +2521,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
         /** herdr's answer to a method it doesn't know, or an older Mac's to
          *  one it doesn't let the phone call. */
+        internal const val UPDATE_FOR_TERMINALS = "Update Alma on your computer to do this from here."
+
         fun lacksMethod(e: AgentError): Boolean =
             e.message.contains("unknown variant") || e.message.contains("not available from the phone")
 

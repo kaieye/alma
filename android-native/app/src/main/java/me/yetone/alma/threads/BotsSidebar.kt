@@ -14,6 +14,7 @@ import me.yetone.alma.personal.BotTopics
 import me.yetone.alma.personal.MascotBadge
 import me.yetone.alma.personal.PersonalRoute
 import me.yetone.alma.personal.applyingAs
+import me.yetone.alma.personal.named
 import me.yetone.alma.personal.botMood
 import me.yetone.alma.personal.hasTopics
 import me.yetone.alma.personal.personalPast
@@ -200,7 +201,7 @@ private fun BotFaceButton(app: AppModel, bot: BotProfile, a: BotsHubActions) {
 @Composable
 private fun ApplicantFaceButton(p: BotProposal, a: BotsHubActions) {
     FaceButton(
-        p.position, FaceMark.Applying, picked = false, onClick = { a.openApplicant(p) },
+        if (p.named) p.name else p.position, FaceMark.Applying, picked = false, onClick = { a.openApplicant(p) },
         spoken = "${p.name}, ${p.applyingAs}",
         menu = { open, dismiss ->
             IosMenu(open, dismiss, listOf(

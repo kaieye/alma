@@ -3729,6 +3729,7 @@
             "deleteConfirmTitle": "{{bot}} を削除しますか？",
             "deleteConfirmDesc": "参加中のルームとグループチャットから退出します。1:1 のチャットはスレッドに残ります。",
             "name": "名前",
+            "position": "担当",
             "description": "役割",
             "model": "モデル",
             "dailyBudget": "1 日の予算",
@@ -3819,6 +3820,10 @@
                 "title": "ルーティン",
                 "new": "新しいルーティン",
                 "empty": "ルーティンはまだありません",
+                "plan": "自分で決めてもらう",
+                "planning": "考えています…",
+                "planNone": "今のところ、定期的に見ておくことはありません",
+                "planFailed": "ルーチンを決められませんでした。しばらくしてからもう一度お試しください。",
                 "newTitle": "新しいルーティン",
                 "editTitle": "ルーティンを編集",
                 "deleteTitle": "このルーティンを削除しますか？",
@@ -6333,6 +6338,16 @@
         }
     },
     "herdr": {
+        "term": {
+            "new": "新しいターミナル",
+            "splitRight": "右に分割",
+            "splitDown": "下に分割",
+            "close": "ターミナルを閉じる…",
+            "closeDescription": "このターミナルで実行中のプログラムは停止します。同じタブのほかのものは開いたままです。",
+            "closeAction": "ターミナルを閉じる",
+            "splitFailed": "ターミナルを開けませんでした：{{error}}",
+            "update": "ターミナルを分割するには、そのコンピューターの Alma を更新してください。"
+        },
         "kids": {
             "finished": "完了 {{count}} 件"
         },
@@ -8303,6 +8318,7 @@
             "as": "{{title}}に応募",
             "row": "{{project}} の{{title}}に応募",
             "duties": "担当すること",
+            "routines": "自分から定期的に行うこと",
             "hire": "採用",
             "notNeeded": "不要",
             "see": "見る",

@@ -53,6 +53,7 @@ type BotProfile struct {
 	Name            string               `json:"name"`
 	Avatar          *string              `json:"avatar,omitempty"`
 	Color           string               `json:"color"`
+	Title           string               `json:"title,omitempty"` // its position; "" has none
 	Description     string               `json:"description"`
 	IsDefault       bool                 `json:"isDefault"`
 	SoulPath        string               `json:"soulPath"`
@@ -108,6 +109,7 @@ type BotProposal struct {
 		Slug        string `json:"slug,omitempty"`
 		Avatar      string `json:"avatar,omitempty"`
 		Color       string `json:"color,omitempty"`
+		Title       string `json:"title,omitempty"` // "" = an older server, whose Name is the position
 		Description string `json:"description,omitempty"`
 		Model       string `json:"model,omitempty"`
 	} `json:"input"`
@@ -119,10 +121,19 @@ type BotProposal struct {
 // BotApplication is a position a project has open, as the bot that applies
 // for it puts it.
 type BotApplication struct {
-	Project string   `json:"project,omitempty"` // "" = no project of its own
-	Role    string   `json:"role"`
-	Title   string   `json:"title"`
-	Duties  []string `json:"duties,omitempty"`
+	Project  string       `json:"project,omitempty"` // "" = no project of its own
+	Role     string       `json:"role"`
+	Title    string       `json:"title"`
+	Duties   []string     `json:"duties,omitempty"`
+	Routines []BotRoutine `json:"routines,omitempty"`
+}
+
+// BotRoutine is something a bot would do by itself, on a schedule of five
+// cron fields, to look after its position.
+type BotRoutine struct {
+	Title    string `json:"title"`
+	Schedule string `json:"schedule"`
+	Task     string `json:"task"`
 }
 
 // BotRecruiting is the server's look for open positions.
@@ -139,6 +150,7 @@ type BotRoomMember struct {
 	Name        string  `json:"name"`
 	Avatar      *string `json:"avatar,omitempty"`
 	Color       string  `json:"color"`
+	Title       string  `json:"title,omitempty"`
 	Description string  `json:"description"`
 	Role        string  `json:"role"` // lead | member | reviewer
 	Enabled     bool    `json:"enabled"`
@@ -416,8 +428,9 @@ func (c *Client) OpenBotChat(ctx context.Context, id, replace string) (string, e
 
 // DecideBotProposal answers a proposal: "approve" makes the bot, with what own
 // says of it over what was proposed, and returns it; "deny" puts it away, and
-// "reopen" takes that back.
-func (c *Client) DecideBotProposal(ctx context.Context, id, decision string, own map[string]any) (*BotProfile, error) {
+// "reopen" takes that back. routines are which of its routines run: the others
+// are made too, switched off.
+func (c *Client) DecideBotProposal(ctx context.Context, id, decision string, own map[string]any, routines []int) (*BotProfile, error) {
 	var out struct {
 		Bot *BotProfile `json:"bot"`
 	}
@@ -425,10 +438,32 @@ func (c *Client) DecideBotProposal(ctx context.Context, id, decision string, own
 	if len(own) > 0 {
 		body["overrides"] = own
 	}
+	if routines != nil {
+		body["routines"] = routines
+	}
 	if err := c.do(ctx, "POST", "/api/bots/proposals/"+url.PathEscape(id), body, &out); err != nil {
 		return nil, err
 	}
 	return out.Bot, nil
+}
+
+// PlanBotRoutines has a bot think of what it could look after by itself, and
+// makes those its routines. The server answers a slow one with "still at it":
+// asked again, it is the same plan.
+func (c *Client) PlanBotRoutines(ctx context.Context, botID string) ([]BotRoutine, error) {
+	for range 6 {
+		var out struct {
+			Planning bool         `json:"planning"`
+			Routines []BotRoutine `json:"routines"`
+		}
+		if err := c.do(ctx, "POST", "/api/bots/"+url.PathEscape(botID)+"/plan-routines", map[string]any{}, &out); err != nil {
+			return nil, err
+		}
+		if !out.Planning {
+			return out.Routines, nil
+		}
+	}
+	return nil, context.DeadlineExceeded
 }
 
 // LookForPositions asks the server to look now.

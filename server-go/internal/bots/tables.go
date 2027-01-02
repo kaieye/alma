@@ -113,15 +113,18 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	// The order a person arranged the bots in (OrderBots). Alma's own
-	// migrations add the same column; whoever comes first wins.
-	var has int
-	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name = 'sort_order'`).Scan(&has); err != nil {
-		return err
-	}
-	if has == 0 {
-		if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN sort_order INTEGER`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+	// The order a person arranged the bots in (OrderBots), and a bot's
+	// position beside its name (NULL = never had one). Alma's own migrations
+	// add the same columns; whoever comes first wins.
+	for _, c := range []struct{ name, kind string }{{"sort_order", "INTEGER"}, {"title", "TEXT"}} {
+		var has int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name = ?`, c.name).Scan(&has); err != nil {
 			return err
+		}
+		if has == 0 {
+			if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN `+c.name+` `+c.kind); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+				return err
+			}
 		}
 	}
 	// A group chat has no lead. Group rooms made by 0.4.2855 got one anyway.

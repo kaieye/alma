@@ -272,7 +272,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		PermissionMode:  p.PermissionMode,
 		Account:         p.Account,
 	}
-	if t := snap.FindTab(p.TabID); t != nil {
+	if t := snap.FindTab(p.TabID); t != nil && !shellBeside(snap, *t, p) {
 		cp.HasTab = true
 		cp.TabLabel = t.Label
 		cp.TabNumber = t.Number

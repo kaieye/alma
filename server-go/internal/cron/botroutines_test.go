@@ -139,3 +139,34 @@ func TestBotIsolatedRoutineWithoutChannelPostsInDM(t *testing.T) {
 		t.Fatalf("post: %s", jsonx.MarshalString(p))
 	}
 }
+
+// What a bot was hired for is a main-session routine of its own; those the
+// person switched off are there too, and don't run.
+func TestAddBotRoutines(t *testing.T) {
+	h := newHarness(t)
+	withBots(h)
+	if err := h.s.AddBotRoutines("bot_d", []NewRoutine{
+		{Name: "Weekly walk-through", Schedule: "30 10 * * 1", Prompt: "look at last week's screens", Enabled: true},
+		{Name: "Feedback", Schedule: "0 9 * * *", Prompt: "read what came in"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rs := h.s.BotRoutines("bot_d")
+	if len(rs) != 2 {
+		t.Fatalf("routines = %s", jsonx.MarshalString(rs))
+	}
+	on, off := rs[0], rs[1]
+	if get(on, "name") != "Weekly walk-through" || get(on, "executionMode") != "main" || get(get(on, "payload"), "systemEvent") != "look at last week's screens" ||
+		get(on, "enabled") != true || get(on, "nextRunAt") == nil {
+		t.Errorf("on = %s", jsonx.MarshalString(on))
+	}
+	if get(off, "enabled") != false || get(off, "nextRunAt") != nil {
+		t.Errorf("off = %s", jsonx.MarshalString(off))
+	}
+	if h.s.AddBotRoutines("alma", []NewRoutine{{Name: "x", Schedule: "0 9 * * *", Prompt: "x"}}) == nil || h.s.AddBotRoutines("gone", []NewRoutine{{Name: "x", Schedule: "0 9 * * *", Prompt: "x"}}) == nil {
+		t.Error("made a routine for no bot")
+	}
+	if err := (&Service{}).AddBotRoutines("bot_d", nil); err == nil {
+		t.Error("a scheduler that isn't running took them")
+	}
+}

@@ -23,7 +23,7 @@ func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
 
 // hdsPending is the rename or close the sidebar asks about.
 type hdsPending struct {
-	kind         string // renameTab, renameWorkspace, closeTab, closeWorkspace, closeWorktree, mergePR, deleteChat, newGroup, renameGroup, renameSmartCat, moveAllCore, moveAllTui
+	kind         string // renameTab, renameWorkspace, closeTab, closePane, closeWorkspace, closeWorktree, mergePR, deleteChat, newGroup, renameGroup, renameSmartCat, moveAllCore, moveAllTui
 	tab          herdr.Tab
 	ws           herdr.Workspace
 	pr           hdsPR // mergePR: the PR, and the pane whose folder is on it
@@ -87,6 +87,11 @@ type hdsCtxMenu struct {
 	parentFold *hdsRowFold
 	// pick is the row's chat for Select Mode (hds_select.go).
 	pick hdsPickKey
+	// term is the row's pane, which New terminal opens one beside;
+	// termOnly: it is a plain terminal beside a chat, and what the menu
+	// says of a tab is not about it (hds_term.go).
+	term     *herdr.Pane
+	termOnly bool
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -330,6 +335,7 @@ type hdsState struct {
 	fresh      herdr.Pane
 	freshHost  string
 	freshUntil time.Time
+	splitting  bool // a terminal is being split off (hdsSplitTerm)
 	// A tab whose worktree its computer is still making: its page shows
 	// at once, under a route of its own (hds_worktree.go).
 	creating *hdsCreating

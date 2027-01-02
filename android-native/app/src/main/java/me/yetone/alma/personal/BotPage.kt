@@ -234,6 +234,9 @@ internal fun BotPage(app: AppModel, edits: BotEdits, bot: BotProfile, onBack: ()
 
         IosSection {
             BotField("Name") { BotInput("Name", now.name, { v -> edit.change { it.copy(name = v) } }, "Name", onFocus = focus) }
+            if (!bot.isDefault) {
+                BotField("Position") { BotInput("Position", now.title, { v -> edit.change { it.copy(title = v) } }, "Position", onFocus = focus) }
+            }
             BotField(botRoleLabel) {
                 BotInput(botRoleLabel, now.description, { v -> edit.change { it.copy(description = v) } }, "What it is good at", singleLine = false, onFocus = focus)
             }

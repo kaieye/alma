@@ -180,7 +180,9 @@ func (a *App) hdcPane(c *ui.Context, p *theme.Palette) {
 	// (hdcStripTools), not floating over the pane.
 	root := ui.Row(c.Key("hdc-root")).Grow(1).FillWidth().FillHeight().MinHeight(0)
 	root.Children(func() {
-		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).Children(func() {
+		ui.Column(c.Key("hdc-main")).Grow(1).FillHeight().MinHeight(0).MinWidth(0).ContextMenu(func(m *ui.Menu) {
+			a.hdsTermPageMenu(m, sel.HostID, pane.ID, false) // hds_term.go
+		}).Children(func() {
 			var info *herdr.AgentSettings
 			home := ""
 			if chatCapable && s.store != nil {

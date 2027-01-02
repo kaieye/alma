@@ -158,6 +158,8 @@ struct AgentPaneView: View {
 
     /// The agents of the computer the pane is on.
     private var agentsHere: AgentsModel? { app.agents(on: computer) }
+    /// New terminals beside this one (AgentTerminals.swift).
+    @State private var terminals = TerminalActions()
     /// The pane as the merged list and notifications know it.
     private var listedID: String { HerdrScope.scoped(paneID, computer) }
 
@@ -165,6 +167,7 @@ struct AgentPaneView: View {
         BodyStats.agentPane &+= 1
         return content
             .leadHandOff(context: LeadContext.herdr(pane: paneID, scope: computer), isPresented: $handOffShown)
+            .modifier(TerminalDialogs(actions: terminals, leaves: true))
             // The agent the tab was opened for didn't start (not installed
             // on that machine…): say so rather than leave a bare shell.
             .alert("Couldn't start the agent",
@@ -708,26 +711,22 @@ extension AgentPaneView {
 
     /// Centred between the back button and the two on the right, and no
     /// wider than the room between them.
-    @ViewBuilder
     private func principal(_ agents: AgentsModel, _ pane: HerdrPane, room: CGFloat? = nil) -> some View {
         let card = app.boards.panes[pane.id]
-        if pane.canRestart || pane.canSetPermission || card != nil {
-            // Restarting is here too, for an agent that is idle
-            // but stuck (an MCP server gone, a stale config). A card's
-            // chat leads back to its board.
-            //
-            // The capsule is the label of a UIKit button whose tap opens
-            // a system menu, as it was when it was a SwiftUI Menu's label:
-            // pressed, it dims whole; let go, the menu lifts out of it.
-            // Not a SwiftUI Menu: its label lives in a UIKit button the
-            // bar holds at 36pt, which cut the 44pt glass flat around
-            // every open and close. This button is as tall as the capsule.
-            CapsuleMenuButton(label: title(agents, pane, menu: true, room: room).environment(app),
-                              name: name(of: pane)) { titleMenu(agents, pane, card: card) }
-                .accessibilityIdentifier("agentTitleMenu")
-        } else {
-            title(agents, pane, menu: false, room: room)
-        }
+        // Restarting is here too, for an agent that is idle
+        // but stuck (an MCP server gone, a stale config). A card's
+        // chat leads back to its board, and every pane, a plain
+        // terminal too, opens a new terminal beside it.
+        //
+        // The capsule is the label of a UIKit button whose tap opens
+        // a system menu, as it was when it was a SwiftUI Menu's label:
+        // pressed, it dims whole; let go, the menu lifts out of it.
+        // Not a SwiftUI Menu: its label lives in a UIKit button the
+        // bar holds at 36pt, which cut the 44pt glass flat around
+        // every open and close. This button is as tall as the capsule.
+        return CapsuleMenuButton(label: title(agents, pane, room: room).environment(app),
+                                 name: name(of: pane)) { titleMenu(agents, pane, card: card) }
+            .accessibilityIdentifier("agentTitleMenu")
     }
 
     /// The board a card's chat came from (its column under it), then
@@ -796,17 +795,27 @@ extension AgentPaneView {
                               children: children)
             sections.append(UIMenu(options: .displayInline, children: [menu]))
         }
+        do {
+            var items: [UIMenuElement] = [NewTerminalMenu.uiMenu { [app] in terminals.split(listedID, $0, app: app) }]
+            if pane.agent == nil {
+                items.append(UIAction(title: String(localized: "Close Terminal"), image: UIImage(systemName: "xmark"),
+                                      attributes: .destructive) { _ in
+                    terminals.closing = .init(id: listedID, name: name(of: pane))
+                })
+            }
+            sections.append(UIMenu(options: .displayInline, children: items))
+        }
         return UIMenu(children: sections)
     }
 
-    private func title(_ agents: AgentsModel, _ pane: HerdrPane, menu: Bool, room: CGFloat? = nil) -> some View {
+    private func title(_ agents: AgentsModel, _ pane: HerdrPane, room: CGFloat? = nil) -> some View {
         // Amp's header: the name in a glass capsule, and under it how the
         // agent is doing, where it works and which agent it is, as marks.
         // A phone's bar holds buttons either side, so the capsule keeps to
         // the gap between them. With the bar along the side (iPhone Duo)
         // the top strip holds the title alone, and an iPad's bar has room
         // to spare: there a long name shows whole rather than cut short.
-        TitleCapsule(title: name(of: pane), chevron: menu,
+        TitleCapsule(title: name(of: pane), chevron: true,
                      maxWidth: room ?? (rail ? 560 : sizeClass == .regular ? (OrientationLock.isDuo ? 280 : 360) : 200)) {
             if !agents.connected {
                 TitleToken(text: String(localized: "Reconnecting…")) { ProgressView().controlSize(.mini) }

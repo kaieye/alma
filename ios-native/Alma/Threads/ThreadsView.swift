@@ -2586,7 +2586,7 @@ struct ThreadsView: View {
     /// A bot that asks for a job, in line with the ones at work: under its face
     /// what it applies as, a tap away from its answer.
     private func applicantFace(_ p: BotProposal) -> some View {
-        FaceButton(name: p.position, mark: .applying, action: { applicant = p }) {
+        FaceButton(name: p.named ? p.name : p.position, mark: .applying, action: { applicant = p }) {
             BotAvatarCircle(avatar: p.avatar, fallback: p.slug, colorHex: p.color, size: ChatHome.face)
         } menu: {
             Button { applicant = p } label: { Label("View", systemImage: "person.text.rectangle") }

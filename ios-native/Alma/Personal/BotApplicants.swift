@@ -14,6 +14,8 @@ struct BotApplication: Equatable, Sendable {
     /// The position, in the user's language.
     var title: String
     var duties: [String]
+    /// What it would look after by itself, on a schedule.
+    var routines: [BotPositionRoutine]
 
     init?(_ j: JSONValue) {
         guard j.object != nil else { return nil }
@@ -22,7 +24,36 @@ struct BotApplication: Equatable, Sendable {
         title = (j["title"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         duties = (j["duties"]?.array ?? []).compactMap(\.string)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        routines = (j["routines"]?.array ?? []).map(BotPositionRoutine.init)
     }
+}
+
+/// A routine that comes with a position: when it runs, and what the bot is
+/// told to do then.
+struct BotPositionRoutine: Equatable, Sendable {
+    var title: String
+    /// Five cron fields.
+    var schedule: String
+    var task: String
+
+    init(_ j: JSONValue) {
+        title = j["title"]?.string ?? ""
+        schedule = j["schedule"]?.string ?? ""
+        task = j["task"]?.string ?? ""
+    }
+
+    /// The same words as in the lists of routines.
+    var when: String {
+        Routine(["id": "r", "name": .string(title), "scheduleType": "cron", "schedule": .string(schedule)])
+            .map(RoutineSchedule.describe) ?? schedule
+    }
+}
+
+/// A bot's position where its name doesn't say it already: a bot hired before
+/// it had a name of its own is called what it does.
+func botOwnTitle(_ name: String, _ title: String) -> String? {
+    let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    return t.isEmpty || t.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame ? nil : t
 }
 
 /// Where the computer's look for open positions stands.
@@ -69,6 +100,10 @@ extension BotProposal {
         return String(format: String(localized: "%1$@ for %2$@"), position, project)
     }
 
+    /// Its name is a person's, not what it does: an older computer's applicant
+    /// has none of its own.
+    var named: Bool { botOwnTitle(name, title) != nil }
+
     /// What was changed on the sheet before hiring; nothing when nothing was.
     func overrides(_ own: BotDraft) -> [String: JSONValue] {
         var was = BotDraft()
@@ -83,14 +118,28 @@ extension BotProposal {
 
 extension AlmaAPI {
     /// approve, deny, or reopen (a "not needed" taken back). Answers with the
-    /// bot that was hired.
+    /// bot that was hired. `routines` are which of its routines run; the others
+    /// are made too, switched off.
     @discardableResult
-    func decideBotProposal(_ id: String, decision: String, overrides: [String: JSONValue] = [:]) async throws -> BotProfile? {
+    func decideBotProposal(_ id: String, decision: String, overrides: [String: JSONValue] = [:], routines: [Int]? = nil) async throws -> BotProfile? {
         let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         var body: [String: JSONValue] = ["decision": .string(decision)]
         if !overrides.isEmpty { body["overrides"] = .object(overrides) }
+        if let routines { body["routines"] = .array(routines.map { .number(Double($0)) }) }
         let j = try check(await backend.post("/api/bots/proposals/\(enc)", json: .object(body))).json
         return j?["bot"].flatMap(BotProfile.init)
+    }
+
+    /// Has a bot think of what it could look after by itself, and makes those
+    /// its routines. A slow one is answered "still at it", and asked again it
+    /// is the same plan.
+    func planBotRoutines(_ id: String) async throws -> Int {
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        for _ in 0..<6 {
+            let j = try check(await backend.post("/api/bots/\(enc)/plan-routines", json: .object([:]))).json
+            if j?["planning"]?.bool != true { return j?["routines"]?.array?.count ?? 0 }
+        }
+        throw URLError(.timedOut)
     }
 
     func lookForPositions() async throws -> BotRecruiting? {
@@ -101,8 +150,8 @@ extension AlmaAPI {
 extension BotsModel {
     /// Hired: the bot is made, and its chat is where it has said hello.
     /// Returns that chat.
-    func hire(_ p: BotProposal, overrides: [String: JSONValue] = [:], api: AlmaAPI) async throws -> String? {
-        let made = try await api.decideBotProposal(p.id, decision: "approve", overrides: overrides)
+    func hire(_ p: BotProposal, overrides: [String: JSONValue] = [:], routines: [Int] = [], api: AlmaAPI) async throws -> String? {
+        let made = try await api.decideBotProposal(p.id, decision: "approve", overrides: overrides, routines: routines)
         _ = dropProposal(p.id)
         if let made { put(made) }
         scheduleRefresh(api)
@@ -155,6 +204,8 @@ struct BotApplicantSheet: View {
     var onRefused: (UndoNote) -> Void = { _ in }
 
     @State private var draft: BotDraft
+    /// Of its routines, those not wanted.
+    @State private var off: Set<Int> = []
     @State private var lookOpen = false
     @State private var busy = false
     @State private var error: String?
@@ -178,12 +229,17 @@ struct BotApplicantSheet: View {
                 Section {
                     VStack(spacing: 14) {
                         BotFaceButton(avatar: draft.avatar, color: draft.color, seed: proposal.slug, open: $lookOpen)
-                        Text(proposal.applyingAs)
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(Theme.Text.primary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
+                        VStack(spacing: 4) {
+                            Text(proposal.named ? proposal.name : proposal.applyingAs)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(Theme.Text.primary)
+                                .accessibilityAddTraits(.isHeader)
+                            if proposal.named {
+                                Text(proposal.applyingAs).font(.subheadline).foregroundStyle(Theme.Text.secondary)
+                            }
+                        }
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity)
                     .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 0, trailing: 8))
@@ -215,6 +271,11 @@ struct BotApplicantSheet: View {
                         .padding(.vertical, 4)
                     }
                 }
+                if let routines = proposal.application?.routines, !routines.isEmpty {
+                    Section("By itself, on a schedule") {
+                        ForEach(Array(routines.enumerated()), id: \.offset) { i, r in routine(i, r) }
+                    }
+                }
                 Section {
                     BotField("Name") { TextField("Name", text: $draft.name).accessibilityIdentifier("applicant-name") }
                     BotField("Bot role", tall: true) { TextField("What it is good at", text: $draft.description, axis: .vertical).lineLimit(1...5) }
@@ -241,6 +302,27 @@ struct BotApplicantSheet: View {
         .onChange(of: app.bots.pendingProposals.contains { $0.id == proposal.id }) { _, waiting in
             if !waiting, !busy { dismiss() }
         }
+    }
+
+    /// When, and all it is told to do then, since that runs without anyone
+    /// asking.
+    private func routine(_ i: Int, _ r: BotPositionRoutine) -> some View {
+        let on = !off.contains(i)
+        return Toggle(isOn: Binding(get: { on }, set: { v in
+            Haptics.selection()
+            if v { off.remove(i) } else { off.insert(i) }
+        })) {
+            VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
+                Text(r.title).foregroundStyle(Theme.Text.primary)
+                Text(r.when).font(.footnote.monospacedDigit()).foregroundStyle(Theme.Text.secondary)
+                Text(r.task).font(.footnote).foregroundStyle(Theme.Text.secondary).padding(.top, 4)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(on ? 1 : 0.5)
+        }
+        .toggleStyle(.almaSwitch)
+        .disabled(busy)
+        .accessibilityIdentifier("applicant-routine-\(i)")
     }
 
     private var answers: some View {
@@ -284,7 +366,8 @@ struct BotApplicantSheet: View {
         Task {
             defer { busy = false }
             do {
-                let chat = try await app.bots.hire(proposal, overrides: proposal.overrides(draft), api: api)
+                let chat = try await app.bots.hire(proposal, overrides: proposal.overrides(draft),
+                                                   routines: (proposal.application?.routines ?? []).indices.filter { !off.contains($0) }, api: api)
                 dismiss()
                 if let chat { onHired(chat) }
             } catch {

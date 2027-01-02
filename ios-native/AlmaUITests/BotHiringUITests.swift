@@ -55,6 +55,11 @@ final class BotHiringUITests: XCTestCase {
         let no = app.buttons["applicant-refuse"]
         XCTAssertTrue(no.waitForExistence(timeout: 8), "no sheet")
         XCTAssertTrue(app.staticTexts["Applying as Designer for Magpie"].exists, "what it applies for")
+        let routine = app.switches["applicant-routine-0"]
+        for _ in 0..<4 where !routine.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(routine.label.contains("Go through what changed"), "what it does by itself is told in full: \(routine.label)")
+        shot("hiring-routines")
+        app.swipeDown()
         shot("hiring-sheet")
         no.tap()
         gone(mira, "a refused one is still listed")
@@ -70,7 +75,7 @@ final class BotHiringUITests: XCTestCase {
         XCTAssertTrue(yes.waitForExistence(timeout: 8))
         yes.tap()
         gone(yes, "the sheet stayed")
-        XCTAssertTrue(button(app, "Otto, @otto").waitForExistence(timeout: 8), "the hired one is no bot")
+        XCTAssertTrue(button(app, "Otto Lind, Magpie DevOps engineer").waitForExistence(timeout: 8), "the hired one is no bot")
         shot("hiring-hired")
     }
 
