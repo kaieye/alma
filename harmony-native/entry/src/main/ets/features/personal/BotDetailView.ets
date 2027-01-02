@@ -44,6 +44,7 @@ export struct BotDetailView {
 
   @State private current: PersonalBot = new PersonalBot();
   @State private name: string = '';
+  @State private title: string = '';
   @State private description: string = '';
   @State private model: string = '';
   @State private budgetText: string = '';
@@ -67,6 +68,7 @@ export struct BotDetailView {
 
   private resetFrom(bot: PersonalBot): void {
     this.name = bot.name;
+    this.title = bot.title;
     this.description = bot.description;
     this.model = bot.model;
     this.budgetText = bot.dailyBudgetUsd === undefined ? '' : `${bot.dailyBudgetUsd}`;
@@ -311,6 +313,7 @@ export struct BotDetailView {
         Text(this.effectiveRuns() ?? '').fontSize(Tokens.textCaption).fontColor(this.color_()).width('100%')
       }
       this.field(this.zh ? '名字' : 'Name', this.name, false, (value: string) => { this.name = value; })
+      this.field(this.zh ? '岗位' : 'Position', this.title, false, (value: string) => { this.title = value; })
       TextArea({ placeholder: this.zh ? '描述' : 'Description', text: this.description })
         .width('100%').height(72).borderRadius(10)
         .fontSize(Tokens.textBody).fontColor(this.color_()).backgroundColor(this.surface())
@@ -484,6 +487,7 @@ export struct BotDetailView {
     }
     const draft = new BotProfileDraft();
     draft.name = this.name;
+    draft.title = this.title;
     draft.avatar = this.avatar;
     draft.color = this.color;
     draft.description = this.description;

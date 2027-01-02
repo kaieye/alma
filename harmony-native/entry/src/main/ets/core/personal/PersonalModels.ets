@@ -68,6 +68,8 @@ export class PersonalBot {
   id: string = '';
   slug: string = '';
   name: string = '';
+  /** The position the bot holds; name is the person-like label. */
+  title: string = '';
   avatar: string = '';
   color: string = '';
   description: string = '';
@@ -88,6 +90,7 @@ export class PersonalBot {
     bot.id = id;
     bot.slug = nonempty(raw, 'slug') || id;
     bot.name = nonempty(raw, 'name') || nonempty(raw, 'slug') || id;
+    bot.title = nonempty(raw, 'title');
     bot.avatar = nonempty(raw, 'avatar');
     bot.color = AvatarStyle.color(nonempty(raw, 'color'));
     bot.description = nonempty(raw, 'description');
@@ -366,6 +369,7 @@ export class BotMemoryNoteRef {
 /** Someone the bot keeps a profile of (`people/<name>.md`). */
 export class BotMemoryPerson {
   name: string = '';
+  title: string = '';
   path: string = '';
 
   get id(): string {
@@ -545,6 +549,7 @@ export class BotProfileDraft {
   private static readonly NULL: Object = JSON.parse('null') as Object;
 
   name: string = '';
+  title: string = '';
   avatar: string = '';
   color: string = '';
   description: string = '';
@@ -555,6 +560,7 @@ export class BotProfileDraft {
   static from(bot: PersonalBot): BotProfileDraft {
     const draft = new BotProfileDraft();
     draft.name = bot.name;
+    draft.title = bot.title;
     draft.avatar = bot.avatar;
     draft.color = bot.color;
     draft.description = bot.description;
@@ -568,6 +574,7 @@ export class BotProfileDraft {
   body(): Record<string, Object> {
     const body: Record<string, Object> = {};
     body['name'] = this.name.trim();
+    body['title'] = this.title.trim().length > 0 ? this.title.trim() : BotProfileDraft.NULL;
     const avatar = this.avatar.trim();
     // JSON.stringify drops undefined; the host clears a field only on an explicit null.
     body['avatar'] = avatar.length > 0 ? avatar : BotProfileDraft.NULL;

@@ -1911,6 +1911,14 @@ entry point, automated cases, and on-device evidence.
       home, Bots directory and bot page all draw it. Unit cases in
       `PersonalParityTest.ets` pin the token parsing, picture path and routes;
       the bot page and picture rendering are not device-verified yet.
+      The latest phone baseline's `bots.title` position field is ported:
+      `PersonalBot.from` reads it, `BotDetailView` edits it beside Name, and
+      `BotProfileDraft` trims it or sends explicit JSON null on clear. The
+      host-compatible mutation is covered by `PersonalParityTest.ets`; the
+      signed HAP built successfully and the host suite passed 623/623. The
+      latest bot-applicant hiring screen and its automatic position routines
+      remain a separate unported flow because Harmony does not yet expose the
+      recruitment route/model; the profile field does not claim that flow.
 - [x] About You (`MemoryView.ets`) ports iOS/Android `MemoryView`: total and
       nightly-sleep line (`GET /api/memories/sleep/status`), recent panels,
       kept lines, `All N` list with local filter or semantic search

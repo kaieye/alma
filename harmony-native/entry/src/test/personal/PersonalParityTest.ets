@@ -419,22 +419,25 @@ export default function personalParityTest() {
     });
 
     it('builds the PUT /api/bots/:id profile body with null for cleared fields', 0, () => {
-      const bot = PersonalBot.from(obj('{"id":"b1","slug":"writer","name":"Writer","avatar":"f:orb:calm","color":"#565e8a","description":"Writes","model":"p:m","dailyBudgetUsd":2.5,"enabled":true}'));
+      const bot = PersonalBot.from(obj('{"id":"b1","slug":"writer","name":"Writer","title":"Docs editor","avatar":"f:orb:calm","color":"#565e8a","description":"Writes","model":"p:m","dailyBudgetUsd":2.5,"enabled":true}'));
       expect(bot !== undefined).assertTrue();
       if (bot === undefined) {
         return;
       }
       const draft = BotProfileDraft.from(bot);
       expect(draft.budgetText).assertEqual('2.5');
+      expect(draft.title).assertEqual('Docs editor');
       draft.name = '  Writer 2 ';
       draft.avatar = '';
       draft.color = '';
       draft.model = '';
       draft.description = ' Writes docs ';
+      draft.title = '  Senior editor  ';
       draft.budgetText = '';
       const body = draft.body();
       expect(body['name']).assertEqual('Writer 2');
       expect(body['description']).assertEqual('Writes docs');
+      expect(body['title']).assertEqual('Senior editor');
       expect(body['avatar'] === null).assertTrue();
       expect(body['color'] === null).assertTrue();
       expect(body['model'] === null).assertTrue();
@@ -443,6 +446,8 @@ export default function personalParityTest() {
       const text = JSON.stringify(body);
       expect(text.includes('"avatar":null')).assertTrue();
       expect(text.includes('"dailyBudgetUsd":null')).assertTrue();
+      draft.title = '';
+      expect(JSON.stringify(draft.body()).includes('"title":null')).assertTrue();
       // A negative budget is left out, a zero one sent.
       draft.avatar = 'f:orb:happy';
       draft.color = '#735f84';
