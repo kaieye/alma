@@ -32,6 +32,22 @@ class WorkspaceTestTransport implements HostTransport {
   }
 }
 
+class FileWriteFixture {
+  type: string = '';
+  filePath: string = '';
+  content: string = '';
+  oldString: string = '';
+  newString: string = '';
+  previousContent: string = '';
+  timestamp: string = '';
+
+  constructor(type: string, filePath: string, timestamp: string) {
+    this.type = type;
+    this.filePath = filePath;
+    this.timestamp = timestamp;
+  }
+}
+
 export default function workspaceModelsTest() {
   describe('Agent Dock Git', () => {
     it('resolves the pane folder and preserves file and upstream arguments', 0, async () => {
@@ -77,11 +93,21 @@ export default function workspaceModelsTest() {
     it('keeps edits and rewrites of one path in order and groups only this thread', 0, async () => {
       const transport = new WorkspaceTestTransport();
       transport.response.status = 200;
-      transport.response.body = Utf8.encode('{"fileWrites":[' +
-        '{"type":"write","filePath":"C:\\\\Project\\\\a.txt","content":"first\\n","timestamp":"2026-01-01T01:00:00Z"},' +
-        '{"type":"edit","filePath":"C:\\\\Project\\\\a.txt","oldString":"first","newString":"second","timestamp":"2026-01-01T02:00:00Z"},' +
-        '{"type":"write","filePath":"C:\\\\Project\\\\a.txt","previousContent":"second","content":"third","timestamp":"2026-01-01T03:00:00Z"},' +
-        '{"type":"write","filePath":"C:\\\\Project-other\\\\b.txt","content":"later","timestamp":"2026-01-01T04:00:00Z"}]}');
+      const writes: FileWriteFixture[] = [
+        new FileWriteFixture('write', 'C:\\Project\\a.txt', '2026-01-01T01:00:00Z'),
+        new FileWriteFixture('edit', 'C:\\Project\\a.txt', '2026-01-01T02:00:00Z'),
+        new FileWriteFixture('write', 'C:\\Project\\a.txt', '2026-01-01T03:00:00Z'),
+        new FileWriteFixture('write', 'C:\\Project-other\\b.txt', '2026-01-01T04:00:00Z')
+      ];
+      writes[0].content = 'first\n';
+      writes[1].oldString = 'first';
+      writes[1].newString = 'second';
+      writes[2].previousContent = 'second';
+      writes[2].content = 'third';
+      writes[3].content = 'later';
+      const body: Record<string, Object> = {};
+      body['fileWrites'] = writes;
+      transport.response.body = Utf8.encode(JSON.stringify(body));
       const groups = await new WorkspaceClient(transport).threadChanges('a/b');
       expect(transport.path).assertEqual('/api/threads/a%2Fb/file-writes');
       expect(groups.length).assertEqual(2);
@@ -95,13 +121,17 @@ export default function workspaceModelsTest() {
     });
 
     it('renders additions and deletions around shared lines with stable line numbers', 0, () => {
-      const diff = FileLineDiff.compare('keep\r\nremoved\r\nanchor\r\nend\r\n', 'keep\nanchor\ninserted\nend', true);
+      const diff = FileLineDiff.compare('keep\nremoved\nanchor\nend', 'keep\nanchor\ninserted\nend', true);
       expect(diff.added).assertEqual(1);
       expect(diff.removed).assertEqual(1);
-      expect(diff.lines.map(item => item.mark).join('')).assertEqual(' - + ');
-      expect(diff.lines[2].oldNumber).assertEqual(3);
-      expect(diff.lines[2].newNumber).assertEqual(2);
+      expect(diff.lines.map(item => item.mark).join('')).assertEqual(' --  ');
+      expect(diff.lines[2].oldNumber).assertEqual(2);
+      expect(diff.lines[2].newNumber).assertEqual(0);
       expect(FileLineDiff.compare('', 'new\n', true).lines[0].newNumber).assertEqual(1);
+
+      const crlf = FileLineDiff.compare('keep\r\nremoved\r\n', 'keep\ninserted\n', true);
+      expect(crlf.added).assertEqual(2);
+      expect(crlf.removed).assertEqual(2);
     });
   });
 

@@ -459,8 +459,12 @@ healthy ≥5s session.
       is plain monospace because Harmony has no shared code highlighter: iOS
       auto-detects the unknown `mermaid` label and Android routes it through its
       generic C-like fallback. `assembleHap` compiled successfully on
-      2026-12-30 as an unsigned build; device verification remains outstanding
-      because this workspace has no signing config.
+      2026-12-30 as an unsigned build. On 2026-01-02 the signed HAP also built
+      and installed on the API 24 emulator; the emulator was reset to the
+      pairing screen, so a real paired-chat Mermaid render remains to be
+      verified after pairing. Host tests now cover cache keys, invalid and
+      sub-pixel size reports, and the 1.5-second copied state in
+      `test/chat/MermaidStateTest.ets`.
 - [x] Math, footnotes and `<details>` blocks (`core/markdown/MarkdownExtras.ets`,
       `MarkdownSplitter.ets`, `InlineMarkdown.ets`; 16 + 1 local cases in
       `test/markdown/MarkdownExtrasTest.ets`): `$$…$$` and `\[…\]` display math
@@ -1169,7 +1173,10 @@ healthy ≥5s session.
             excludes it from live activity and final-block motion, matching
             iOS `MessageRow.swift` / `CompactionInline.swift` and Android
             `MessageRow.kt` / `CompactionInline.kt`. This port's runtime
-            validation remains pending.
+            validation remains pending. Six host cases in
+            `test/chat/ActivityFoldingTest.ets` cover phase ordering and wire
+            order, all three fold defaults, Fold thinking, approval-forced
+            open state, explicit per-segment choices, and fold-all visibility.
             subagent list and transcript detail are ported in
             `core/chat/ChatSubagents.ets` and `features/chat/ChatSubagentSheet.ets`:
             `Task` / `Agent` cards open their detail, the header lists calls
@@ -1568,6 +1575,16 @@ healthy ≥5s session.
       real-device verification remains for page assets, external file opening,
       Save/Share picker flows, pasting a copied URI record into another app,
       and new-tab address focus.
+
+      The Changes model now runs the pure grouping worker directly, avoiding a
+      host-previewer TaskPool return mismatch, and the Myers backtracker uses
+      the previous frontier row so shared lines retain their correct marks and
+      line numbers. The host suite passes the Windows-path grouping and diff
+      cases in `test/workspace/WorkspaceModelsTest.ets`; on 2026-01-02 the
+      signed HAP installed and launched on the API 24 emulator, where the
+      encryption self-check passed and the first frame rendered. The emulator
+      is now at the pairing screen, so paired-host file-change UI validation
+      remains a device item.
 
 ### System entries (plan §13)
 

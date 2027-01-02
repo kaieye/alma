@@ -7,6 +7,7 @@ import { pressCurve, pressDuration } from '../../design/Glass';
 import { Palette, Tokens } from '../../design/Tokens';
 import { Haptics } from '../../platform/Haptics';
 import { SettingsStore } from '../settings/SettingsStore';
+import { MermaidState } from '../../core/chat/MermaidState';
 
 /** Keeps rows stable when the chat recycles a diagram, like both phone clients. */
 class ChatMermaidCache {
@@ -14,11 +15,7 @@ class ChatMermaidCache {
   static readonly failed: Set<string> = new Set<string>();
 
   static key(code: string, dark: boolean): string {
-    let hash = 0;
-    for (let i = 0; i < code.length; i++) {
-      hash = ((hash << 5) - hash + code.charCodeAt(i)) | 0;
-    }
-    return `${dark ? 'd' : 'l'}${hash}`;
+    return MermaidState.key(code, dark);
   }
 }
 
@@ -100,9 +97,10 @@ export struct ChatMermaidView {
                 dark: this.dark,
                 full: false,
                 onSize: (height: number): void => {
-                  if (height > 0 && Math.abs(height - this.diagramHeight) >= 1) {
-                    this.diagramHeight = height;
-                    ChatMermaidCache.heights.set(this.cacheKey, height);
+                  const accepted = MermaidState.acceptHeight(this.diagramHeight, height);
+                  if (accepted !== this.diagramHeight) {
+                    this.diagramHeight = accepted;
+                    ChatMermaidCache.heights.set(this.cacheKey, accepted);
                   }
                   if (height > 0) this.measured = true;
                 },
@@ -269,7 +267,7 @@ export struct ChatMermaidView {
       this.copiedTimer = setTimeout(() => {
         this.copied = false;
         this.copiedTimer = -1;
-      }, 1500);
+      }, MermaidState.copiedMs);
     }).catch(() => {});
   }
 }

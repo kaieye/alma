@@ -25,7 +25,7 @@ export default function deepLinkParseTest() {
 
   describe('composeLinkText', () => {
     it('reads the prefilled text', 0, () => {
-      expect(composeLinkText('alma://compose?text=hello+world')).assertEqual('hello+world');
+      expect(composeLinkText('alma://compose?text=hello+world')).assertEqual('hello world');
       expect(composeLinkText('alma://compose?text=caf%C3%A9')).assertEqual('café');
       expect(composeLinkText('alma://compose')).assertEqual('');
     });

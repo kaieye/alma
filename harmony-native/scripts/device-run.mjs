@@ -12,11 +12,14 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const DEVECO = '/Applications/DevEco-Studio.app/Contents';
 const HDC = `${DEVECO}/sdk/default/openharmony/toolchains/hdc`;
 const BUNDLE = 'me.yetone.alma.harmony';
 const ABILITY = 'EntryAbility';
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function run(bin, args, opts = {}) {
     return execFileSync(bin, args, { encoding: 'utf8', ...opts });
@@ -101,14 +104,14 @@ if (!onlyLogs) {
     };
     const build = run(`${DEVECO}/tools/hvigor/bin/hvigorw`,
         ['assembleHap', '--mode', 'module', '-p', 'product=default', '--no-daemon'],
-        { env, cwd: process.cwd() });
+        { env, cwd: PROJECT_ROOT });
     if (!build.includes('BUILD SUCCESSFUL')) {
         console.error(build.split('\n').filter(l => /error|Error/i.test(l)).join('\n'));
         process.exit(1);
     }
     // A HAP packed without a signingConfig is unsigned, and the device refuses
     // it. hvigor only warns, so check the artefact rather than the log.
-    const hap = `${process.cwd()}/entry/build/default/outputs/default/entry-default-signed.hap`;
+    const hap = `${PROJECT_ROOT}/entry/build/default/outputs/default/entry-default-signed.hap`;
     if (!existsSync(hap)) {
         console.error('no signed hap; run: node scripts/signing-config.mjs fix');
         process.exit(1);

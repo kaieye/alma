@@ -1,4 +1,3 @@
-import { taskpool } from '@kit.ArkTS';
 import { WorkspaceCodeSpan } from './WorkspaceCodeHighlight';
 import { workspaceChangeGroupsJson } from './WorkspaceGroupWorker';
 import { Wire } from '../herdr/HerdrModels';
@@ -172,7 +171,7 @@ export class FileLineDiff {
     let x = n;
     let y = m;
     for (let d = trace.length - 1; d > 0; d--) {
-      const previous = trace[d];
+      const previous = trace[d - 1];
       const k = x - y;
       const prevK = (k === -d || (k !== d && previous[d + k - 1] < previous[d + k + 1])) ? k + 1 : k - 1;
       const prevX = previous[d + prevK];
@@ -294,12 +293,7 @@ export class WorkspaceChangeGroup {
   }
 
   static async group(raw: Record<string, Object>[]): Promise<WorkspaceChangeGroup[]> {
-    let payload: string;
-    try {
-      payload = await taskpool.execute(workspaceChangeGroupsJson, JSON.stringify(raw)) as string;
-    } catch (error) {
-      throw error instanceof Error ? error : new Error(String(error));
-    }
+    const payload = workspaceChangeGroupsJson(JSON.stringify(raw));
     const output = JSON.parse(payload) as WorkspaceChangeGroupResult[];
     const groups: WorkspaceChangeGroup[] = [];
     for (const item of output) {

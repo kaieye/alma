@@ -167,8 +167,8 @@ export default function appSettingsTest() {
   });
 
   describe('Features', () => {
-    it('lists the thirteen features in the three groups', 0, () => {
-      expect(Feature.all().length).assertEqual(13);
+    it('lists the fourteen features in the three groups', 0, () => {
+      expect(Feature.all().length).assertEqual(14);
       const groups = Feature.groups();
       expect(groups.length).assertEqual(3);
       expect(groups[0].title).assertEqual('Lists');

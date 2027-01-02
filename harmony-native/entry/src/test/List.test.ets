@@ -54,6 +54,8 @@ import projectOrderTest from './threads/ProjectOrderTest';
 import listPlacesTest from './threads/ListPlacesTest';
 import composerHistoryTest from './chat/ComposerHistoryTest';
 import quickPhrasesTest from './chat/QuickPhrasesTest';
+import mermaidStateTest from './chat/MermaidStateTest';
+import activityFoldingTest from './chat/ActivityFoldingTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -125,4 +127,6 @@ export default function testsuite() {
   composerHistoryTest();
   quickPhrasesTest();
   workspacePageOriginTest();
+  mermaidStateTest();
+  activityFoldingTest();
  }
