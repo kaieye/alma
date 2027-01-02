@@ -26,7 +26,8 @@ type fakeRunner struct {
 func (f *fakeRunner) StartTrack(ctx context.Context, req StartTrackReq) (StartTrackRes, error) {
 	wtDir := filepath.Join(filepath.Dir(f.repo), "wt-"+req.TrackID)
 	branch := "alma/run/" + req.CardID + "/" + req.TrackID
-	if _, err := CreateTrackWorktree(ctx, f.repo, wtDir, branch, "HEAD"); err != nil {
+	wtDir, branch, err := CreateTrackWorktree(ctx, f.repo, wtDir, branch, "HEAD")
+	if err != nil {
 		return StartTrackRes{}, err
 	}
 	f.mu.Lock()

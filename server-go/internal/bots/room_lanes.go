@@ -297,6 +297,9 @@ type roomRunner struct {
 	// have spoken less (zero when it is not); see roomSpokenYieldMax.
 	yieldSince time.Time
 	thinking   bool
+	// compacting: this run's conversation is being summed up
+	// (laneCompacting).
+	compacting bool
 	// inCall: a model call of this bot's is running, or it has claimed
 	// the next one (roomAwaitCall).
 	inCall     bool
@@ -605,7 +608,7 @@ func (o *Orchestrator) LaneOf(threadID string) (botID, roomThreadID string) {
 func (o *Orchestrator) roomRuntime(roomID string) BotRoomRuntime {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	rt := BotRoomRuntime{QueuedBotIDs: []string{}, ThinkingBotIDs: []string{}, SpeakingBotIDs: []string{}}
+	rt := BotRoomRuntime{QueuedBotIDs: []string{}, ThinkingBotIDs: []string{}, CompactingBotIDs: []string{}, SpeakingBotIDs: []string{}}
 	st := o.rooms[roomID]
 	if st == nil {
 		return rt
@@ -625,6 +628,9 @@ func (o *Orchestrator) roomRuntime(roomID string) BotRoomRuntime {
 	})
 	for _, r := range thinking {
 		rt.ThinkingBotIDs = append(rt.ThinkingBotIDs, r.botID)
+		if r.compacting {
+			rt.CompactingBotIDs = append(rt.CompactingBotIDs, r.botID)
+		}
 	}
 	rt.SpeakingBotIDs = append([]string{}, rt.ThinkingBotIDs...)
 	if len(rt.ThinkingBotIDs) > 0 {
@@ -1128,7 +1134,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	o.emitRoomChanged(context.WithoutCancel(ctx), r.room)
 	defer func() {
 		o.mu.Lock()
-		r.thinking = false
+		r.thinking, r.compacting = false, false
 		o.mu.Unlock()
 		o.syncRoomGenerating(r.room)
 		o.emitRoomChanged(context.Background(), r.room)
@@ -1566,6 +1572,33 @@ func (o *Orchestrator) laneAlive(frame *jsonx.Object) {
 		o.laneSeen = map[string]time.Time{}
 	}
 	o.laneSeen[id] = time.Now()
+}
+
+// laneCompacting tells a room's clients when the conversation of a bot that is
+// thinking in a lane is being summed up, and when that is done. Lanes are
+// hidden, so the room only ever said the bot was thinking: nine minutes of it,
+// once, with no sign of what went on (GitHub: #1846).
+func (o *Orchestrator) laneCompacting(typ string, frame *jsonx.Object) {
+	on := typ == "context_compaction_started"
+	if !on && typ != "context_compacted" {
+		return
+	}
+	data, ok := jsonx.AsObject(frame.Val("data"))
+	if !ok || data == nil {
+		return
+	}
+	id, _ := data.Val("threadId").(string)
+	o.mu.Lock()
+	r := o.laneOwners[id]
+	changed := r != nil && r.thinking && r.compacting != on
+	if changed {
+		r.compacting = on
+	}
+	o.mu.Unlock()
+	if changed {
+		// Not here: the broadcast being watched may hold the hub.
+		go o.emitRoomChanged(context.Background(), r.room)
+	}
 }
 
 // stopLane stops the turn whose end ch waits for, and waits until it has

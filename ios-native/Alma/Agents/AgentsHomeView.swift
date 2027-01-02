@@ -3288,6 +3288,13 @@ struct AgentsHomeView: View {
         ]
         if let ws = current(snapshot) {
             rows.append(AttachMenuItem(title: ws.label, icon: WorkspaceTile.menuImage(icon: fleet?.workspaceIcon(of: ws), name: ws.label), children: workspaceItems(ws)))
+        } else if inTitle(snapshot) {
+            // No row over the list to hold: what a workspace's menu does is
+            // here, for each of them (GitHub: #1845).
+            rows.append(AttachMenuItem(title: String(localized: "Edit Workspace"), image: "square.stack", children: snapshot.workspaces(sortedBy: spaceSort, pinned: pinnedWorkspaceIDs).map { ws in
+                AttachMenuItem(title: ws.label, icon: WorkspaceTile.menuImage(icon: fleet?.workspaceIcon(of: ws), name: ws.label),
+                               subtitle: fleet?.machine(of: ws, in: snapshot) ?? ws.machine, children: workspaceItems(ws))
+            }))
         }
         // Boards don't wait on herdr's workspaces.
         var places: [AttachMenuItem] = []

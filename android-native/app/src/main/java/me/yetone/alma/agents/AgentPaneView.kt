@@ -1136,6 +1136,8 @@ private fun AgentChatView(
      *  agent moves on. It comes back if the agent still asks, with the next
      *  question in line or this one when the answer didn't land. */
     var answered by remember { mutableStateOf<PendingPrompt?>(null) }
+    /** The missing folder whose line was closed (AgentFolderGone.kt). */
+    var folderGoneClosed by remember { mutableStateOf<String?>(null) }
     /** Why the last answer didn't reach the computer, for the banner coming back. */
     var notSent by remember { mutableStateOf<String?>(null) }
     val openSubagentById = remember(onOpenSubagent) { { id: String -> onOpenSubagent(id) } }
@@ -1208,9 +1210,13 @@ private fun AgentChatView(
      *  for its answer, a command for its permission. */
     val pendingCalls = model.items.takeLast(40).mapNotNull { item -> item.tool?.takeIf { !it.done } } + subagentCalls
     /** A question the agent asked (AskUserQuestion) still unanswered in the
-     *  transcript: it waits on the person even when herdr calls it done. */
+     *  transcript: it waits on the person even when herdr calls it done.
+     *  Codex panes are excluded: the server already reports both blocking
+     *  request_user_input and queued request_user_input_async as blocked, and
+     *  an async question dismissed with Esc stays `done: false` in the
+     *  transcript. */
     // pi's ask_user_question too (GitHub: alma-releases#566).
-    val asksPerson = pendingCalls.any { it.name in me.yetone.alma.chat.questionToolNames }
+    val asksPerson = pane.agent != "codex" && pendingCalls.any { it.name in me.yetone.alma.chat.questionToolNames }
     val latestPending by rememberUpdatedState(pendingCalls)
     /** The screen ends in a question the agent doesn't report itself
      *  blocked on: pi's /model and its extensions' lists, Claude Code's own
@@ -1723,6 +1729,23 @@ private fun AgentChatView(
                             Spacer(Modifier.weight(1f))
                         }
                     }
+                }
+            }
+            // The folder the chat is in was taken away (AgentFolderGone.kt).
+            val folderGone = pane.folderGone?.takeIf {
+                !showsRestart && !showsSnoozeRecovery && !showsBanner && !showsTray && pane.agentStatus != AgentStatus.Blocked &&
+                    FolderGone.shows(pane, folderGoneClosed)
+            }
+            AnimatedVisibility(folderGone != null, enter = floatUpEnter(), exit = floatUpExit()) {
+                var last by remember { mutableStateOf(folderGone) }
+                if (folderGone != null) last = folderGone
+                last?.let { path ->
+                    FolderGoneStrip(
+                        path,
+                        archive = if (agents.archivedCount != null && pane.agent in HerdrArchive.AGENTS) ({ agents.archiveChat(pane) }) else null,
+                        close = { folderGoneClosed = path },
+                        modifier = Modifier.padding(horizontal = Theme.Spacing.gutter),
+                    )
                 }
             }
             // The agent's last message, when the turn ended on it: what the
@@ -3449,7 +3472,7 @@ internal fun AgentPromptBanner(
                 if (tabbed != null && tabbed.tabs.size > 1 && tab != null) {
                     PromptTabs(tabbed.tabs, tab) { go(it, tab, tabbed) }
                 } else prompt?.header?.takeIf { it.isNotEmpty() }?.let { header ->
-                    T(header, IosFont.caption.semibold, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    T(PendingPrompt.shownHeader(header), IosFont.caption.semibold, Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 T(prompt?.question ?: "Waiting for you", IosFont.subheadline.semibold, Theme.Text.primary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 // The screen hasn't come through for a while: say so, rather
@@ -3936,8 +3959,9 @@ private fun AgentComposer(
     val micCoyote = remember { me.yetone.alma.chat.HoldToTalk.AimCoyote() }
     val micFocus = androidx.compose.ui.platform.LocalFocusManager.current
     val micCancelPx = with(androidx.compose.ui.platform.LocalDensity.current) { me.yetone.alma.chat.HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx() }
-    // An empty composer offers the microphone where Send would be.
-    val showsMic = micHeld || (dictationIdle && !sending && attachments.isEmpty() && text.isBlank())
+    // An empty composer offers the microphone where Send would be, unless
+    // voice input is hidden (Features to Show; GitHub: #1813).
+    val showsMic = micHeld || (LocalApp.current?.settings?.shows(Feature.VoiceInput) != false && dictationIdle && !sending && attachments.isEmpty() && text.isBlank())
 
     val canSend = !offline && !sending && attachments.all { it.path != null } &&
         (text.trim().isNotEmpty() || attachments.isNotEmpty())

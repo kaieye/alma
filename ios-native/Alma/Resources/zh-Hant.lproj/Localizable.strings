@@ -235,6 +235,7 @@
 "Every tab in this workspace closes, and their agents quit." = "這個工作區裡的分頁都會關閉，其中的代理程式也會退出。";
 "Close Workspace" = "關閉工作區";
 "Close Workspace…" = "關閉工作區…";
+"Edit Workspace" = "編輯工作區";
 "Rename Workspace" = "重新命名工作區";
 "Rename…" = "重新命名…";
 "Exit" = "退出";
@@ -515,6 +516,8 @@
 "Restart & Continue" = "重啟並繼續";
 "Restarted · %@" = "已重啟 · %@";
 "Restore Computer Order" = "恢復電腦上的順序";
+"Arrange Accounts" = "排列帳號";
+"The folder %@ is gone" = "資料夾 %@ 已經不在了";
 "Arrange Bots" = "排列機器人";
 "Restore Default Order" = "恢復預設順序";
 "Result" = "結果";
@@ -706,6 +709,12 @@
 "Waiting for approval" = "等待批准";
 "Waiting for the screen…" = "正在等待畫面…";
 "Waiting for you" = "等你處理";
+"Question %@/%@" = "第 %@/%@ 題";
+"1 question waiting" = "有 1 個問題等你回答";
+"%@ questions waiting" = "有 %@ 個問題等你回答";
+"Answer question (⇧←)" = "回答問題（⇧←）";
+"Answer questions (⇧←)" = "回答問題（⇧←）";
+"Next: %@" = "下一題：%@";
 "Waiting for your OK" = "等待你確認";
 "Waiting…" = "等待中…";
 "Warning" = "警告";
@@ -2346,6 +2355,7 @@
 "%@ is thinking…" = "%@ 正在思考…";
 /* The capsule over the composer while a bot speaks in a bot room or bot DM (BotSpeakingCapsule). */
 "%@ is thinking" = "%@ 正在思考";
+"%@ is compacting the conversation" = "%@ 正在壓縮對話";
 /* The same capsule when a room's members think at once: two, or the first and how many more. */
 "%@ and %@ are thinking" = "%1$@ 和 %2$@ 正在思考";
 "%@ and %lld more are thinking" = "%1$@ 和其他 %2$lld 位正在思考";
@@ -2794,3 +2804,13 @@
 "What it is good at" = "它擅長什麼";
 "What it will do" = "上任後負責";
 "Bot role" = "職責";
+
+/* What an error says in a line */
+"Rate limit reached — try again in a moment." = "請求太頻繁，已被限流，請稍後再試。";
+"The model provider is temporarily overloaded." = "模型服務商暫時過載。";
+"Authentication failed — check your API key." = "身分驗證失敗，請檢查 API 金鑰。";
+"Conversation exceeded the model's context limit." = "對話太長，超出了模型的上下文上限。";
+"The request timed out before the server answered." = "請求逾時，伺服器沒有回應。";
+"Could not reach the server (connection refused)." = "無法連上伺服器（連線被拒絕）。";
+"The upstream provider is temporarily unavailable." = "模型服務商暫時無法使用。";
+"Hide details" = "收起詳情";

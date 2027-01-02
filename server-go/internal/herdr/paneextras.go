@@ -65,6 +65,9 @@ type PaneExtras struct {
 	SessionTitle  func(paneID string, p *jsonx.Object, session any) string
 	LastActive    func(paneID string) (float64, bool)
 	RemoteAddress func(paneID string) string
+	// FolderGone is whether a folder of this computer is gone
+	// (folder_gone.go); nil doesn't look.
+	FolderGone func(dir string) bool
 	// PaneHealth reports abnormal states (usage limit, disconnected agent).
 	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
 	// PaneAccountError reports non-transient account/auth errors (logged out, banned, billing).
@@ -346,7 +349,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		account, onAccount = x.Account(id, p)
 	}
 	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && accountError == nil && schedResume == nil && schedSend == nil && permMode == "" {
-		return nil
+		return x.withFolderGone(id, pane, nil)
 	}
 	// The overlay is this call's own: pane was merged from a copy of it.
 	out := overlay
@@ -431,5 +434,5 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if onAccount {
 		out.Set("account", account.paneJSON())
 	}
-	return out
+	return x.withFolderGone(id, pane, out)
 }

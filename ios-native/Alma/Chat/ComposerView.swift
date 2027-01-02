@@ -175,7 +175,14 @@ struct ComposerView: View {
     /// no longer turns it off: a send then steers the reply, so what is
     /// said steers it too (Discord: tangcuyu).
     private var holdAvailable: Bool {
-        !voiceOver && model.editing == nil && !tapDictating
+        voiceShown && !voiceOver && model.editing == nil && !tapDictating
+    }
+    /// Voice input can be left out of the composer: no mic, and a hold on
+    /// the empty field is the field's own (GitHub: #1813).
+    private var voiceShown: Bool { app.settings.shows(.voiceInput) }
+    private var dictateKey: (() -> Void)? {
+        guard voiceShown else { return nil }
+        return { startTapDictation() }
     }
     /// The focused field's hold (`FocusedFieldHold`): on while the keyboard
     /// is up, and through the hold it started.
@@ -197,7 +204,7 @@ struct ComposerView: View {
     /// takes over above the composer.
     private var fieldMicShown: Bool {
         if hold != nil { return holdByFieldMic }
-        return model.editing == nil && !tapDictating && text.isEmpty
+        return voiceShown && model.editing == nil && !tapDictating && text.isEmpty
     }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.ownModel ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
@@ -599,7 +606,7 @@ struct ComposerView: View {
                         cancelReply()
                         return true
                     },
-                    onDictate: startTapDictation,
+                    onDictate: dictateKey,
                     pieces: { ComposerMarks.chatPieces($0, tokens: tokens, skills: Set((skills ?? []).map(\.name))) },
                     onPastePayloads: handlePastedImages
                 )

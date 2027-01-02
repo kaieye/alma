@@ -33,6 +33,29 @@ final class HiddenThreadTests: XCTestCase {
         }
     }
 
+    /// A lane opened by a link gives way to its room, whether the thread is
+    /// known before its page shows or after (GitHub: alma-releases#1060).
+    func testAnOpenedLaneGivesWayToItsRoom() {
+        for known in [true, false] {
+            let app = AppModel()
+            let lane = ThreadModel(threadId: "lane", app: app)
+            let thread = ChatThread(json("lane", Self.lane))!
+            if known { lane.devSeed(thread: thread, messages: [], generating: false) }
+            app.visibleThread = lane
+            if !known {
+                XCTAssertNil(app.requestedThreadId)
+                lane.devSeed(thread: thread, messages: [], generating: false)
+                app.leaveLane()
+            }
+            XCTAssertEqual(app.requestedThreadId, "r1", "known first: \(known)")
+        }
+        let app = AppModel()
+        let chat = ThreadModel(threadId: "chat", app: app)
+        chat.devSeed(thread: ChatThread(json("chat", "{}"))!, messages: [], generating: false)
+        app.visibleThread = chat
+        XCTAssertNil(app.requestedThreadId)
+    }
+
     func testEventsNeverListALane() {
         for metadata in [Self.lane, #"{"teamChannel":true}"#, #"{"botLane":{"botId":"alma","roomThreadId":"r1"}}"#] {
             let app = AppModel()

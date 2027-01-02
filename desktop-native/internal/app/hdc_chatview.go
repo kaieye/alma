@@ -414,6 +414,8 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		bar = "prompt"
 	case showsWorking || len(subagents) > 0 || (pane.AgentStatus == "blocked" && !healthBlocked && busy):
 		bar = "working"
+	case hdcFolderGoneShows(ps, pane):
+		bar = "folder_gone" // hdc_folder_gone.go
 	}
 
 	if bar == "prompt" {

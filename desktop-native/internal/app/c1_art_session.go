@@ -247,9 +247,9 @@ func (a *App) c1ArtResumeFile(s *artState, rec *c1ArtDockSession) {
 		}
 		a.artUnfoldOnFiles(s, artTabFiles)
 	case file == st.selected:
-		s.explorerCollapsed = rec.Folded
+		s.explorerCollapsed = rec.Folded || artFoldKept()
 	default:
-		st.pending, st.pendingKept, st.pendingFolded = file, true, rec.Folded
+		st.pending, st.pendingKept, st.pendingFolded = file, true, rec.Folded || artFoldKept()
 	}
 }
 

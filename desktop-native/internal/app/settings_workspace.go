@@ -319,15 +319,21 @@ func (a *App) wsSetDefault(id string) {
 	a.wsSaveGeneral("defaultWorkspaceId", id)
 }
 
+// wsGeneralOn is a general.<key> switch of the computer a's chats run on.
+// settingAt is always this computer's, so on another computer's page a
+// switch stood still while the click was saved over there (GitHub: #1838).
+func (a *App) wsGeneralOn(key string) bool {
+	general, _ := a.swTree()["general"].(map[string]any)
+	return truthy(general[key])
+}
+
 // wsAutoWorktreeAll: every git project starts its new chats in a worktree,
 // whatever its own Auto Worktree switch says.
-func (a *App) wsAutoWorktreeAll() bool { return truthy(a.settingAt("general.autoWorktreeAll")) }
+func (a *App) wsAutoWorktreeAll() bool { return a.wsGeneralOn("autoWorktreeAll") }
 
 // wsAutoCleanupWorktrees: alma-server removes a worktree's folder once all
 // its chats are archived or deleted (electron/worktree-auto-cleanup.ts).
-func (a *App) wsAutoCleanupWorktrees() bool {
-	return truthy(a.settingAt("general.autoCleanupWorktrees"))
-}
+func (a *App) wsAutoCleanupWorktrees() bool { return a.wsGeneralOn("autoCleanupWorktrees") }
 
 // wsWorktreesDirPath is where this computer's worktrees go, the auto
 // worktrees of chats and herdr's (electron/worktrees-dir.ts,
@@ -419,15 +425,20 @@ func (a *App) wsSaveGeneral(key string, v any) {
 	}
 	prevSaved, _ := deepCopy(s.saved).(map[string]any)
 	prevLocal, _ := deepCopy(s.local).(map[string]any)
-	prevTree, _ := deepCopy(a.settingsTree).(map[string]any)
+	// The tree the chats read: the host's for another computer's page.
+	held := &a.settingsTree
+	if a.rc.parent != nil {
+		held = &a.rc.settings
+	}
+	prevTree, _ := deepCopy(*held).(map[string]any)
 	apply(s.saved)
 	apply(s.local)
-	tree, _ := deepCopy(a.settingsTree).(map[string]any)
+	tree, _ := deepCopy(*held).(map[string]any)
 	if tree == nil {
 		tree = map[string]any{}
 	}
 	apply(tree)
-	a.settingsTree = tree
+	*held = tree
 	client := a.client
 	if client == nil {
 		return
@@ -435,7 +446,7 @@ func (a *App) wsSaveGeneral(key string, v any) {
 	go func() {
 		err := client.UpdateSettings(a.ctx, map[string]any{"general": general})
 		if err != nil {
-			a.update(func() { s.saved, s.local, a.settingsTree = prevSaved, prevLocal, prevTree })
+			a.update(func() { s.saved, s.local, *held = prevSaved, prevLocal, prevTree })
 		}
 	}()
 }

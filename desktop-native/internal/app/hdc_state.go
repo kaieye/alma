@@ -201,6 +201,7 @@ type hdcPaneSt struct {
 	replies         []string // hdc_replies.go: what the finished turn suggests sending next
 	statusLine      *herdr.StatusLine
 	failure         *herdr.ScreenFailure // hdc_failure.go: what agy printed only on its screen
+	folderGoneSeen  string               // hdc_folder_gone.go: the missing folder whose line was closed
 	dismissedHealth string               // hdc_health.go: dismissed usage-limit key
 	schedBusy       bool                 // hdc_health.go: schedule/cancel resume request in flight
 	elapsedFrom     time.Time

@@ -30,7 +30,11 @@ func (s *Server) quotas(claude *claudesub.Service, acp *acproutes.Service) *quot
 	on := func(machine, line string, timeoutS int) ([]byte, error) {
 		return s.herdrSvc.ExecOn(machine, line, timeoutS)
 	}
-	return &quotas.Service{Label: loginLabel, Off: s.quotasHidden, Sources: []quotas.Source{
+	order := ""
+	if s.cfg.DataDir != "" {
+		order = filepath.Join(s.cfg.DataDir, "quota-order.json")
+	}
+	return &quotas.Service{Label: loginLabel, Off: s.quotasHidden, OrderFile: order, Sources: []quotas.Source{
 		quotas.ClaudeAccounts(home, herdrtranscript.AccountClaudeDirs, claude.IsAuthenticated, claude.Quota),
 		quotas.Codex(func() []string {
 			return herdrtranscript.CodexHomes(home(), home(), os.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())

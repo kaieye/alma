@@ -33,6 +33,21 @@ final class FeaturesTests: XCTestCase {
         XCTAssertTrue(settings([.string("computers")]).shows(.remoteDesktop))
     }
 
+    /// GTD and Smart are tabs a person can leave out; Recents and Projects
+    /// always stay (GitHub: alma-releases#1139).
+    func testHiddenTabsLeaveTheChatList() {
+        XCTAssertEqual(ThreadsLayout.shown(AppSettings(nil)), ThreadsLayout.allCases)
+        XCTAssertEqual(ThreadsLayout.shown(settings([.string("gtd")])), [.recents, .projects, .smart])
+        XCTAssertEqual(ThreadsLayout.shown(settings([.string("gtd"), .string("smart")])), [.recents, .projects])
+        XCTAssertEqual(ThreadsLayout.shown(settings([.string("recents"), .string("projects")])), ThreadsLayout.allCases)
+    }
+
+    /// The composers' mics go with one check (GitHub: #1813, alma-releases#1140).
+    func testVoiceInputHidesByItself() {
+        let s = settings([.string("voiceInput")])
+        XCTAssertEqual(Feature.allCases.filter { !s.shows($0) }, [.voiceInput])
+    }
+
     func testSettingKeepsTheOtherIds() {
         let hidden = Feature.setting(.terminal, shown: false, in: ["gallery", "fromTheFuture"])
         XCTAssertEqual(hidden, ["gallery", "fromTheFuture", "terminal"])

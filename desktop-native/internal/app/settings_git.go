@@ -40,6 +40,9 @@ var gitCommitLanguages = []selOpt{
 	{"zh-TW", "繁體中文"},
 	{"ja", "日本語"},
 	{"ko", "한국어"},
+	{"ru", "Русский"},
+	{"vi", "Tiếng Việt"},
+	{"tr", "Türkçe"},
 }
 
 func (a *App) settingsGit(c *ui.Context, p *theme.Palette) {

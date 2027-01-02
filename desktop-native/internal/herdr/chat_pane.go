@@ -31,6 +31,7 @@ type ChatPane struct {
 	Disconnected    *PaneDisconnected
 	ScheduledResume *PaneScheduledResume
 	ScheduledSend   *PaneScheduledSend
+	FolderGone      string // the folder it is in, when that isn't there any more
 	Sleeping        bool
 	PermissionMode  string       // "ask" | "auto" | "bypass" | ""
 	Account         AgentAccount // the login its agent runs on
@@ -266,6 +267,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		Disconnected:    p.Disconnected,
 		ScheduledResume: p.ScheduledResume,
 		ScheduledSend:   p.ScheduledSend,
+		FolderGone:      p.FolderGone,
 		Sleeping:        p.Sleeping,
 		PermissionMode:  p.PermissionMode,
 		Account:         p.Account,

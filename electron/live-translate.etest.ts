@@ -130,6 +130,16 @@ describe('live translation language detection', () => {
         ['La prueba falla porque el menú no está listo para los usuarios.', 'es'],
         ['Le test échoue parce que le menu ne est pas prêt pour les clics.', 'fr'],
         ['Der Test schlägt fehl, weil das Menü noch nicht bereit ist und die Animation läuft.', 'de'],
+        // Russian, Vietnamese and Turkish (GitHub: #1805)
+        ['Я нашёл причину мерцания: это сброс состояния.', 'ru'],
+        ['Перенёс activity recorder в `server-go` и обновил tests.', 'ru'],
+        ['The Russian word Привет is on the page.', 'en'],
+        ['Tôi đã sửa lỗi nhấp nháy trong phần phát lại.', 'vi'],
+        ['Kế hoạch', 'vi'],
+        ['Test başarısız oluyor çünkü menü henüz hazır değil.', 'tr'],
+        ['Menü hazır olmadan önce test ayarlara dokunuyor.', 'tr'],
+        ['Bu sorun için daha çok bilgi yok.', 'tr'],
+        ['The name Erdoğan is on the page.', 'en'],
         // Nothing to translate: code, commands, URLs, paths, identifiers, errors
         ['```ts\nif (!generating) onTurnDone(threadId);\n```', 'none'],
         ['`pnpm exec vitest run src/lib/threadStateLedger.test.ts`', 'none'],

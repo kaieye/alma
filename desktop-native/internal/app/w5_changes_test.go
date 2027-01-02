@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"testing"
 
@@ -164,5 +165,68 @@ func TestW5ResListKeepsEdited(t *testing.T) {
 	l := w5ResList([]msgResource{{path: "/w/a.md", derived: true}, {path: "a.md", derived: true, edited: true}}, "/w")
 	if len(l) != 1 || !l[0].edited {
 		t.Errorf("got %+v", l)
+	}
+}
+
+// inkLeft is the leftmost column of an area (points) where two frames differ,
+// -1 when they don't.
+func inkLeft(a, b *image.RGBA, r ui.Rect, scale float32) float32 {
+	for x := int(r.X * scale); x < int((r.X+r.W)*scale); x++ {
+		for y := int(r.Y * scale); y < int((r.Y+r.H)*scale); y++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+				return float32(x) / scale
+			}
+		}
+	}
+	return -1
+}
+
+// The pointer on a file's row filled it from 8 points left of the diff's box
+// under it. Whatever a row of the list shows under the pointer stays within
+// the reply's edge, which is the box's, and something does show: the open
+// arrow, its stroke on that edge.
+func TestChangedFilesHoverInLine(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	for _, scheme := range []string{"light", "dark"} {
+		a, _ := w5cApp(t,
+			w5cPart(t, "c1", "Edit", `{"file_path":"/work/app/README.md","old_string":"one","new_string":"two"}`, `{"file_path":"/work/app/README.md","replacements":1,"start_line":4}`),
+			w5cPart(t, "c2", "Edit", `{"file_path":"/work/app/index.html","old_string":"a","new_string":"b"}`, `{"file_path":"/work/app/index.html","replacements":1,"start_line":2}`))
+		a.settingsTree = map[string]any{"general": map[string]any{"theme": scheme}}
+		a.themeSetting = scheme
+		tt := ui.NewTester(a.View, 1100, 700)
+		tt.SetScale(2)
+		tt.SetDark(scheme == "dark")
+		rfFrames(tt, 30)
+		for _, f := range []string{"README.md", "index.html"} {
+			if err := tt.Click(f); err != nil {
+				t.Fatal(err)
+			}
+			rfFrames(tt, 30)
+		}
+		said, ok := tt.Find("Done.")
+		if !ok {
+			t.Fatalf("no reply: %q", tt.Texts())
+		}
+		tt.Move(said.X+500, said.Y+said.H/2) // on the reply, off the list
+		rfFrames(tt, 40)
+		rest := tt.Image()
+		for _, name := range []string{"2 files changed", "README.md", "index.html"} {
+			r, _ := tt.Find(name) // the button
+			if r.X != said.X {
+				t.Errorf("%s: %q starts at %v, the text at %v", scheme, name, r.X, said.X)
+			}
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			rfFrames(tt, 40)
+			row := ui.Rect{X: said.X - 30, Y: r.Y, W: 30 + r.W, H: r.H}
+			switch x := inkLeft(rest, tt.Image(), row, 2); {
+			case x < 0:
+				t.Errorf("%s: nothing shows the pointer is on %q", scheme, name)
+			case x < said.X-.5 || x > said.X+1:
+				t.Errorf("%s: the pointer on %q shows from %v, the text starts at %v", scheme, name, x, said.X)
+			}
+			rfSave(t, tt, "changed-hover-"+strings.ReplaceAll(name, " ", "-")+"-"+scheme)
+		}
 	}
 }

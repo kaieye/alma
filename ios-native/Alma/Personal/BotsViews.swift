@@ -109,9 +109,12 @@ struct BotSpeakingCapsule: View {
     let speakers: [BotAuthorMeta]
     /// When the running turn began: the last message you sent.
     var startedAt: Date?
+    /// The one speaker's conversation is being compacted first.
+    var compacting = false
 
     private var label: Text {
         switch speakers.count {
+        case 1 where compacting: Text("\(speakers[0].name) is compacting the conversation")
         case 1: Text("\(speakers[0].name) is thinking")
         case 2: Text("\(speakers[0].name) and \(speakers[1].name) are thinking")
         default: Text("\(speakers[0].name) and \(speakers.count - 1) more are thinking")

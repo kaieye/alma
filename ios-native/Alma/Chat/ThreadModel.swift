@@ -1077,6 +1077,7 @@ final class ThreadModel {
             // Asked for before the computer had the switch as it stands.
             if let side, let flipped = sideFlippedAt, requestedAt < flipped { now.setMetadata("side", side.record.json) }
             thread = now
+            if app.visibleThread === self { app.leaveLane() }
             // The live set only counts while the socket that keeps it is up:
             // a turn that ended while it was down is still in it.
             let serverSays = t.isGenerating || (app.generatingIdsCurrent && app.generatingIds.contains(threadId))

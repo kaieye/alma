@@ -120,7 +120,9 @@ enum LiveLanguage {
     nonisolated(unsafe) static let hangul = re(#"\p{Script=Hangul}"#)
     nonisolated(unsafe) static let latin = re(#"\p{Script=Latin}"#)
 
-    enum Script { case none, han, kana, hangul, latin }
+    nonisolated(unsafe) static let cyrillic = re(#"\p{Script=Cyrillic}"#)
+
+    enum Script { case none, han, kana, hangul, latin, cyrillic }
 
     /// The script of one character: the ranges chats are written in at once,
     /// the rest as ICU has it.
@@ -134,11 +136,15 @@ enum LiveLanguage {
         case 0xAC00...0xD7A3: return .hangul
         default:
             let one = String(c)
-            return has(han, one) ? .han : has(kana, one) ? .kana : has(hangul, one) ? .hangul : has(latin, one) ? .latin : .none
+            return has(han, one) ? .han : has(kana, one) ? .kana : has(hangul, one) ? .hangul : has(latin, one) ? .latin
+                : has(cyrillic, one) ? .cyrillic : .none
         }
     }
 
-    struct Tally: Equatable { var han = 0, hans = 0, hant = 0, kana = 0, hangul = 0, latin = 0, german = false }
+    struct Tally: Equatable { var han = 0, hans = 0, hant = 0, kana = 0, hangul = 0, latin = 0, cyrillic = 0, vietnamese = 0, german = false, turkish = false }
+
+    /// A letter only Vietnamese has: ơ, ư, đ and the vowels with two marks.
+    private static func vietnamese(_ c: Unicode.Scalar) -> Bool { (0x1EA0...0x1EF9).contains(c.value) || "đĐơƠưƯ".unicodeScalars.contains(c) }
 
     static func tally(_ prose: String) -> Tally {
         var n = Tally()
@@ -147,7 +153,11 @@ enum LiveLanguage {
             case .none: break
             case .latin:
                 n.latin += 1
-                if !c.isASCII, "äöüßÄÖÜ".unicodeScalars.contains(c) { n.german = true }
+                if c.isASCII { break }
+                if "äöüßÄÖÜ".unicodeScalars.contains(c) { n.german = true }
+                if "ığşİĞŞ".unicodeScalars.contains(c) { n.turkish = true }
+                if vietnamese(c) { n.vietnamese += 1 }
+            case .cyrillic: n.cyrillic += 1
             case .han:
                 n.han += 1
                 if zhHans.contains(c) { n.hans += 1 } else if zhHant.contains(c) { n.hant += 1 }
@@ -198,6 +208,7 @@ enum LiveLanguage {
         ("es", Set("el la los las y o de del que en es son un una por para con no se lo su al como más pero".split(separator: " ").map(String.init))),
         ("fr", Set("le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais".split(separator: " ").map(String.init))),
         ("de", Set("der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn".split(separator: " ").map(String.init))),
+        ("tr", Set("ve bir bu için ile gibi daha çok olarak olan değil yok mı kadar sonra ise".split(separator: " ").map(String.init))),
     ]
 
     private static func all(_ s: String) -> NSRange { NSRange(location: 0, length: (s as NSString).length) }
@@ -226,7 +237,8 @@ enum LiveLanguage {
 
     /// 'zh' is Chinese with nothing that tells Simplified from Traditional;
     /// 'none' is a block with nothing to translate. Latin text is English
-    /// unless Spanish, French or German function words outnumber English ones.
+    /// unless Spanish, French, German or Turkish function words outnumber
+    /// English ones, or Vietnamese letters stand in it.
     static func detect(_ block: String) -> String {
         let text = trim(block)
         if text.isEmpty || text.hasPrefix("```") { return "none" }
@@ -237,11 +249,11 @@ enum LiveLanguage {
         let prose = proseOf(text)
         let n = tally(prose)
         let cjk = n.han + n.kana + n.hangul
-        if cjk == 0 && n.latin == 0 { return "none" }
+        if cjk == 0 && n.cyrillic < 2 && n.latin == 0 { return "none" }
 
         // About three Latin letters weigh as one CJK character (an English word
         // is ~5 letters, a Chinese one 1–2 characters).
-        if cjk > 0, Double(cjk) / (Double(cjk) + Double(n.latin) / 3) >= 0.5 {
+        if cjk > 0, Double(cjk) / (Double(cjk) + Double(n.latin + n.cyrillic) / 3) >= 0.5 {
             if Double(n.hangul) >= Double(cjk) / 2 { return "ko" }
             if n.kana >= 2, Double(n.kana) >= Double(n.han + n.kana) * 0.1 { return "ja" }
             if n.hans > n.hant { return "zh-Hans" }
@@ -249,12 +261,17 @@ enum LiveLanguage {
             return n.kana > 0 ? "ja" : "zh"
         }
         let found = words(prose.lowercased())
-        if cjk == 0 && found.isEmpty { return "none" }
-        var score: [String: Int] = ["en": 0, "es": 0, "fr": 0, "de": 0]
+        if cjk == 0 && n.cyrillic < 2 && found.isEmpty { return "none" }
+        // Names and tools in Latin letters stand in a Russian sentence, so
+        // Cyrillic counts double; one Vietnamese letter in four words is enough.
+        if n.cyrillic > 1, n.cyrillic * 2 >= n.latin { return "ru" }
+        if n.vietnamese > 0, n.vietnamese * 4 >= found.count { return "vi" }
+        var score: [String: Int] = ["en": 0, "es": 0, "fr": 0, "de": 0, "tr": 0]
         for w in found { for (k, set) in stopwords where set.contains(w) { score[k, default: 0] += 1 } }
         var best = "en"
-        for k in ["es", "fr", "de"] where score[k]! > score[best]! { best = k }
-        if n.german, best != "de", score["de"]! >= score[best]! - 1 { best = "de" }
+        for k in ["es", "fr", "de", "tr"] where score[k]! > score[best]! { best = k }
+        if n.turkish, score["tr"]! >= score[best]! - 1 { best = "tr" }
+        if n.german, best != "de", best != "tr", score["de"]! >= score[best]! - 1 { best = "de" }
         return best
     }
 

@@ -725,9 +725,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		}
 	}
 	if label == "" {
-		label = "Select model..." // m2: the combobox's untranslated default placeholder, as the reference
-		// fa5_qc.go: quickChat.selectModel in Quick Chat
-		label = a.fa5ModelPlaceholder(label)
+		label = cmpModelPlaceholder()
 	}
 	// ButtonBase does not shrink by itself; this one gives up room (its label
 	// truncates) when the toolbar is narrow.

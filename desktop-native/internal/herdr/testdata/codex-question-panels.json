@@ -1,0 +1,416 @@
+[
+ {
+  "name": "choices, the cursor on the first",
+  "screen": [
+   "› Set the release up",
+   "",
+   "? Which mode do you prefer?",
+   "",
+   "  • Option A",
+   "  • Option B",
+   "",
+   "? What should the branch be called?",
+   "",
+   "• Working (2s • esc to interrupt)",
+   "",
+   "• Queued follow-up inputs",
+   "",
+   "  1 of 2",
+   "  Which mode do you prefer?",
+   "",
+   "  › 1. Option A",
+   "    2. Option B",
+   "    3. Other",
+   "",
+   "  enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question"
+  ],
+  "question": "Which mode do you prefer?",
+  "header": "Question 1/2",
+  "options": [
+   {
+    "number": "1",
+    "label": "Option A",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "2",
+    "label": "Option B",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "3",
+    "label": "Type something",
+    "keys": [
+     [
+      "down",
+      "down"
+     ]
+    ],
+    "erase": 0
+   }
+  ],
+  "cursor": 0,
+  "hints": "enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question"
+ },
+ {
+  "name": "the cursor on the row for own words",
+  "screen": [
+   "› Set the release up",
+   "",
+   "? Which mode do you prefer?",
+   "",
+   "  • Option A",
+   "  • Option B",
+   "",
+   "? What should the branch be called?",
+   "",
+   "• Working (2s • esc to interrupt)",
+   "",
+   "• Queued follow-up inputs",
+   "",
+   "  1 of 2",
+   "  Which mode do you prefer?",
+   "",
+   "    1. Option A",
+   "    2. Option B",
+   "  › 3. Other",
+   "",
+   "  enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question"
+  ],
+  "question": "Which mode do you prefer?",
+  "header": "Question 1/2",
+  "options": [
+   {
+    "number": "1",
+    "label": "Option A",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "2",
+    "label": "Option B",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "3",
+    "label": "Type something",
+    "keys": [],
+    "erase": 0
+   }
+  ],
+  "cursor": 2,
+  "hints": "enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question"
+ },
+ {
+  "name": "own words typed on that row",
+  "screen": [
+   "› Set the release up",
+   "",
+   "? Which mode do you prefer?",
+   "",
+   "  • Option A",
+   "  • Option B",
+   "",
+   "? What should the branch be called?",
+   "",
+   "• Working (2s • esc to interrupt)",
+   "",
+   "• Queued follow-up inputs",
+   "",
+   "  1 of 2",
+   "  Which mode do you prefer?",
+   "",
+   "    1. Option A",
+   "    2. Option B",
+   "  › 3. my own",
+   "",
+   "  enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question"
+  ],
+  "question": "Which mode do you prefer?",
+  "header": "Question 1/2",
+  "options": [
+   {
+    "number": "1",
+    "label": "Option A",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "2",
+    "label": "Option B",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "3",
+    "label": "my own",
+    "keys": [],
+    "erase": 6
+   }
+  ],
+  "cursor": 2,
+  "hints": "enter submit   ⌃] skip   ⇧→ main prompt   ⇧← next question"
+ },
+ {
+  "name": "no choices, nothing typed",
+  "screen": [
+   "› Set the release up",
+   "",
+   "? Which mode do you prefer?",
+   "",
+   "  • Option A",
+   "  • Option B",
+   "",
+   "? What should the branch be called?",
+   "",
+   "• Working (2s • esc to interrupt)",
+   "",
+   "• Queued follow-up inputs",
+   "",
+   "  2 of 2",
+   "",
+   "  What should the branch be called?",
+   "",
+   "  Type your answer",
+   "",
+   "  enter submit   ⌃] skip   ⇧→ prev question",
+   "",
+   "",
+   ""
+  ],
+  "question": "What should the branch be called?",
+  "header": "Question 2/2",
+  "options": [
+   {
+    "number": "1",
+    "label": "Type something",
+    "keys": [],
+    "erase": 0
+   }
+  ],
+  "cursor": 0,
+  "hints": "enter submit   ⌃] skip   ⇧→ prev question"
+ },
+ {
+  "name": "no choices, a long answer typed",
+  "screen": [
+   "› Set the release up",
+   "",
+   "? Which mode do you prefer?",
+   "",
+   "  • Option A",
+   "  • Option B",
+   "",
+   "? What should the branch be called?",
+   "",
+   "• Working (2s • esc to interrupt)",
+   "",
+   "• Queued follow-up inputs",
+   "",
+   "",
+   "  2 of 2",
+   "",
+   "  What should the branch be called?",
+   "",
+   "  feature/login and then a much longer answer that",
+   "  says a lot of things about the branch",
+   "",
+   "  enter submit   ⌃] skip   ⇧→ prev question"
+  ],
+  "question": "What should the branch be called?",
+  "header": "Question 2/2",
+  "options": [
+   {
+    "number": "1",
+    "label": "feature/login and then a much longer answer that says a lot of things about the branch",
+    "keys": [],
+    "erase": 87
+   }
+  ],
+  "cursor": 0,
+  "hints": "enter submit   ⌃] skip   ⇧→ prev question"
+ },
+ {
+  "name": "one question of a few paragraphs, on Windows",
+  "screen": [
+   "• Queued follow-up inputs",
+   "",
+   "  Run this command:",
+   "",
+   "  printf 'ok'",
+   "",
+   "  Then review what it says",
+   "  (https://example.com/out)?",
+   "",
+   "  Type your answer",
+   "",
+   "  enter submit   ctrl+] skip   shift+→ main prompt"
+  ],
+  "question": "Run this command:\nprintf 'ok'\nThen review what it says (https://example.com/out)?",
+  "header": "",
+  "options": [
+   {
+    "number": "1",
+    "label": "Type something",
+    "keys": [],
+    "erase": 0
+   }
+  ],
+  "cursor": 0,
+  "hints": "enter submit   ctrl+] skip   shift+→ main prompt"
+ },
+ {
+  "name": "messages wait above it, on Linux",
+  "screen": [
+   "• Queued follow-up inputs",
+   "  ↳ then run the tests",
+   "    and the linter",
+   "",
+   "  Which one?",
+   "",
+   "    1. Left",
+   "  › 2. Right",
+   "    3. Other",
+   "",
+   "  enter submit   ^] skip   shift+→ main prompt"
+  ],
+  "question": "Which one?",
+  "header": "",
+  "options": [
+   {
+    "number": "1",
+    "label": "Left",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "2",
+    "label": "Right",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "3",
+    "label": "Type something",
+    "keys": [
+     [
+      "down"
+     ]
+    ],
+    "erase": 0
+   }
+  ],
+  "cursor": 1,
+  "hints": "enter submit   ^] skip   shift+→ main prompt"
+ },
+ {
+  "name": "a narrow pane",
+  "screen": [
+   "• Queued follow-up inputs",
+   "",
+   "  Second",
+   "",
+   "  › 1. A suggested answer that is",
+   "       long enough to wrap across",
+   "       multiple rows",
+   "    2. Other",
+   "",
+   "  enter submit",
+   "  ⌃] skip",
+   "  ⇧→ main prompt"
+  ],
+  "question": "Second",
+  "header": "",
+  "options": [
+   {
+    "number": "1",
+    "label": "A suggested answer that is long enough to wrap across multiple rows",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "2",
+    "label": "Type something",
+    "keys": [
+     [
+      "down"
+     ]
+    ],
+    "erase": 0
+   }
+  ],
+  "cursor": 0,
+  "hints": "enter submit   ⌃] skip   ⇧→ main prompt"
+ },
+ {
+  "name": "a choice named Other",
+  "screen": [
+   "• Queued follow-up inputs",
+   "",
+   "  2 of 2",
+   "  Second",
+   "",
+   "  › 1. Other",
+   "    2. Other (write an answer)",
+   "",
+   "  enter submit   ⌃] skip   ⇧→ prev question"
+  ],
+  "question": "Second",
+  "header": "Question 2/2",
+  "options": [
+   {
+    "number": "1",
+    "label": "Other",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "2",
+    "label": "Type something",
+    "keys": [
+     [
+      "down"
+     ]
+    ],
+    "erase": 0
+   }
+  ],
+  "cursor": 0,
+  "hints": "enter submit   ⌃] skip   ⇧→ prev question"
+ },
+ {
+  "name": "more choices than fit",
+  "screen": [
+   "• Queued follow-up inputs",
+   "",
+   "  Second",
+   "",
+   "  › 1. Option 1",
+   "    2. Option 2",
+   "",
+   "  enter submit   ⌃] skip   option 1/13",
+   "  ⇧→ main prompt"
+  ],
+  "question": "Second",
+  "header": "",
+  "options": [
+   {
+    "number": "1",
+    "label": "Option 1",
+    "keys": [],
+    "erase": -1
+   },
+   {
+    "number": "2",
+    "label": "Option 2",
+    "keys": [],
+    "erase": -1
+   }
+  ],
+  "cursor": 0,
+  "hints": "enter submit   ⌃] skip   option 1/13   ⇧→ main prompt"
+ }
+]

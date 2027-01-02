@@ -76,22 +76,6 @@ func TestBashApprovalMessage(t *testing.T) {
 	}
 }
 
-func TestBashAnalysisLanguageName(t *testing.T) {
-	for _, c := range []struct {
-		v    any
-		want string
-		node bool
-	}{
-		{nil, "English", false}, {"", "English", false}, {"zh", "Chinese (Simplified)", false}, {"ja", "Japanese", false},
-		{"fr", "English", false}, {float64(1), "English", false}, {"constructor", "", true}, {[]any{"zh"}, "", true},
-	} {
-		got, err := bashAnalysisLanguageName(c.v)
-		if (err != nil) != c.node || got != c.want {
-			t.Errorf("%v: got %q %v", c.v, got, err)
-		}
-	}
-}
-
 func newGateTestTurn(t *testing.T) (*turn, *fakeBash, *toolapproval.Dispatcher) {
 	t.Helper()
 	t.Setenv("ALMA_TOOL_APPROVAL", "ask")

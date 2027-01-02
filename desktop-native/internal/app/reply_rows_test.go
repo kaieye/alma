@@ -45,7 +45,7 @@ func TestReplyRowHoverKeepsTitle(t *testing.T) {
 	})
 	was, _ := tt.Find(title)
 	row, ok := tt.Find("Row one")
-	if !ok || row.H != replyRowH || row.X != 20-replyRowOut || row.X+row.W > 400+replyRowOut {
+	if !ok || row.H != replyRowH || row.X != 20 || row.X+row.W > 400 {
 		t.Fatalf("the row is %+v", row)
 	}
 	tt.Move(row.X+row.W/2, row.Y+row.H/2)
@@ -81,7 +81,7 @@ func TestReplyRowButtonAndClosed(t *testing.T) {
 	})
 	act, ok := tt.Find("Show in Finder")
 	row, _ := tt.Find("Open report.pdf")
-	if !ok || act.W != replyAct || act.H != replyAct || act.X+act.W > row.X+row.W-4 || act.Y < row.Y+4 || act.Y+act.H > row.Y+row.H-4 {
+	if !ok || act.W != replyAct || act.H != replyAct || act.X+act.W > row.X+row.W || act.Y < row.Y+4 || act.Y+act.H > row.Y+row.H-4 {
 		t.Fatalf("the button is %+v in a row of %+v", act, row)
 	}
 	if row.H != replyRowH {
@@ -116,7 +116,7 @@ func TestReplyRowFoldsAndStill(t *testing.T) {
 		}
 	})
 	job, _ := tt.Find("Job")
-	if job.H != replyRowH || job.X+job.W > 400+replyRowOut {
+	if job.H != replyRowH || job.X+job.W > 400 {
 		t.Fatalf("a closed row is %+v", job)
 	}
 	tt.Move(job.X+job.W/2, job.Y+job.H/2)

@@ -49,6 +49,16 @@ func TestLocalizedTemplateTranslatesKnownLanguages(t *testing.T) {
 		t.Fatalf("ru soul not translated:\n%s", ru.Soul)
 	}
 
+	// Every language Alma is in has every template (GitHub: #1805).
+	for _, lang := range []string{"zh", "zh-TW", "ja", "ko", "ru", "vi", "tr"} {
+		for _, tpl := range defaultTemplates {
+			got := localizedTemplate(tpl, lang)
+			if got.Name == "" || got.Name == tpl.Name || got.Description == tpl.Description || !strings.Contains(got.Soul, "## Evolved Traits") || !strings.HasPrefix(got.Soul, "# "+got.Name+"\n") {
+				t.Errorf("%s %s: %q %q", lang, tpl.ID, got.Name, got.Description)
+			}
+		}
+	}
+
 	// English, auto and system keep the authored copy.
 	for _, lang := range []string{"", "auto", "system", "en", "en-US", "fr"} {
 		if got := localizedTemplate(designer, lang); got.Name != designer.Name || got.Description != designer.Description || got.Soul != designer.Soul {

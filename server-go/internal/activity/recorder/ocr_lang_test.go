@@ -446,3 +446,20 @@ func TestWindowsOCRPipeline(t *testing.T) {
 		t.Fatalf("errWinOCRUnavailable should not spam per-frame OCR errors: %v", h.logs)
 	}
 }
+
+// Nobody changed the list: the person's own language is read first. A list
+// somebody wrote is theirs (GitHub: #1805).
+func TestOwnLanguageFirst(t *testing.T) {
+	for own, want := range map[string]string{
+		"": defaultOCRLanguages, "en": defaultOCRLanguages, "ru": defaultOCRLanguages,
+		"zh": "zh-Hans,zh-Hant,en-US,ja", "zh-TW": "zh-Hant,zh-Hans,en-US,ja",
+		"ja": "ja,en-US,zh-Hans,zh-Hant", "ko": "ko-KR,en-US,zh-Hans,zh-Hant,ja",
+	} {
+		if got := ownLanguageFirst(defaultOCRLanguages, own); got != want {
+			t.Errorf("%q: %s, want %s", own, got, want)
+		}
+	}
+	if got := ownLanguageFirst("fr-FR,en-US", "zh"); got != "fr-FR,en-US" {
+		t.Errorf("a written list became %s", got)
+	}
+}

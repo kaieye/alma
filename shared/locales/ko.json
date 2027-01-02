@@ -246,7 +246,14 @@
         "sendFailed": "메시지를 보내지 못했어요",
         "errorDetails": {
             "show": "자세히 ▸",
-            "hide": "자세한 내용 숨기기 ▾"
+            "hide": "자세한 내용 숨기기 ▾",
+            "rateLimit": "요청이 너무 많아요. 잠시 후 다시 시도하세요.",
+            "overloaded": "모델 제공자가 일시적으로 과부하 상태예요.",
+            "badKey": "인증에 실패했어요. API 키를 확인하세요.",
+            "tooLong": "대화가 모델의 컨텍스트 한도를 넘었어요.",
+            "timedOut": "서버가 응답하기 전에 요청 시간이 초과됐어요.",
+            "refused": "서버에 연결할 수 없어요(연결 거부됨).",
+            "unavailable": "모델 제공자를 일시적으로 사용할 수 없어요."
         },
         "notConnectedYet": "아직 Alma 서버에 연결되지 않았어요",
         "startedInBackground": "백그라운드에서 시작했어요",
@@ -2807,6 +2814,9 @@
             "badExpr": "Cron 표현식은 분 시 일 월 요일의 다섯 필드로 이루어져요",
             "dailyAt": "매일 {{time}}",
             "weekdaysAt": "평일 {{time}}",
+            "weekendsAt": "주말 {{time}}",
+            "daysAt": "{{days}} {{time}}",
+            "monthlyAt": "매월 {{day}}일 {{time}}",
             "model": "모델",
             "auto": "자동",
             "modelAuto": "자동으로 두면 채팅의 모델을 사용하고, 없으면 기본 모델을 사용해요",
@@ -6957,6 +6967,8 @@
             "cancelResume": "자동 재개 안 함",
             "resumeScheduled": "{{time}}에 재개해요",
             "dismiss": "직접 처리",
+            "folderGone": "{{name}} 폴더가 없어졌습니다",
+            "folderOther": "다른 폴더 선택",
             "disconnectedTitle": "{{name}} 연결 끊김",
             "resume": "{{name}} 재개",
             "resumeAndSend": "재개하고 보내기",
@@ -7282,7 +7294,13 @@
             "showAll": "{{count}}줄 모두 표시",
             "showLess": "간단히 보기",
             "cancel": "취소 (Esc)",
-            "submit": "제출"
+            "submit": "제출",
+            "questionOf": "질문 {{n}}/{{total}}",
+            "oneWaiting": "답변을 기다리는 질문 1개",
+            "manyWaiting": "답변을 기다리는 질문 {{count}}개",
+            "answerOne": "질문에 답하기 (⇧←)",
+            "answerMany": "질문에 답하기 (⇧←)",
+            "next": "다음 질문: {{question}}"
         },
         "screen": {
             "loading": "화면 읽는 중…",
@@ -8251,6 +8269,7 @@
         },
         "responding": "{{name}} 답변 중…",
         "thinking": "{{name}} 생각 중",
+        "compacting": "{{name}} 대화 압축 중",
         "thinkingTwo": "{{a}}, {{b}} 생각 중",
         "thinkingMore": "{{a}} 외 {{n}}명 생각 중",
         "errOpenDM": "봇 DM을 열지 못했어요: {{error}}",

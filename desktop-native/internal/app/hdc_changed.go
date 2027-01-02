@@ -340,7 +340,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 	if !all && len(files) > hdcChangedFold+1 {
 		shown = files[:hdcChangedFold]
 	}
-	replyList(c.Key("hdc-changed")).Margin(chatTight-chatBlock, -replyRowOut, 0, -replyRowOut).Children(func() {
+	replyList(c.Key("hdc-changed")).Margin(chatTight-chatBlock, 0, 0, 0).Children(func() {
 		row := func(i int, f *hdcChangedFile) {
 			fkey := key + "|" + f.path
 			open := a.hdcChangedFlip[fkey] // folded until clicked
@@ -353,12 +353,9 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 				}
 			}
 			ui.Column(c.Key(i)).FillWidth().Children(func() {
-				row := ui.Row(c.Key("row")).AlignSelf(ui.Start).MaxWidthPercent(100).MinWidth(0).Height(28).Padding(0, 6.5, 0, 0).Radius(radiusMd).AlignItems(ui.Center)
-				if row.Hovered() {
-					row.Background(rowHover(p))
-				}
+				row := ui.Row(c.Key("row")).AlignSelf(ui.Start).MaxWidthPercent(100).MinWidth(0).Height(28).AlignItems(ui.Center)
 				row.Children(func() {
-					t := ui.ButtonBase(c.Key("toggle")).Shrink(1).MinWidth(0).FillHeight().Padding(0, 0, 0, replyRowOut).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).Label(base)
+					t := ui.ButtonBase(c.Key("toggle")).Shrink(1).MinWidth(0).FillHeight().Gap(6.5).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Start).Label(base)
 					if t.Clicked() {
 						if a.hdcChangedFlip == nil {
 							a.hdcChangedFlip = map[string]bool{}
@@ -366,7 +363,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 						a.hdcChangedFlip[fkey] = !a.hdcChangedFlip[fkey]
 					}
 					t.Children(func() {
-						foldTurn(c, ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0), open, 0, 90)
+						w5ChangedChevron(c, p, t, open)
 						ui.Row(c).Shrink(1).MinWidth(0).Gap(6.5).AlignItems(ui.Baseline).Children(func() {
 							ui.Text(c, base).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).SingleLine().Shrink(0).TextAlign(ui.Start)
 							if dir != "" {
@@ -386,7 +383,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 					}
 				})
 				foldBody(c, "diffs", open, foldOpts{}, func(in ui.Element, _ bool) {
-					in.Gap(6.5).Padding(1.625, replyRowOut, 6.5, replyRowOut).Children(func() {
+					in.Gap(6.5).Padding(1.625, 0, 6.5, 0).Children(func() {
 						a.w6DiffChanges(c, p, fkey, f.changes, w6DiffOpts{path: f.path, bare: true, done: true, rows: diffListRows})
 					})
 				})
@@ -403,10 +400,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 			if whole {
 				return
 			}
-			more := ui.Row(c.Key("more")).AlignSelf(ui.Start).Height(26).Padding(0, replyRowOut, 0, replyRowOut+17.875).Radius(radiusMd).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			if more.Hovered() {
-				more.Background(rowHover(p))
-			}
+			more := ui.Row(c.Key("more")).AlignSelf(ui.Start).Height(26).Padding(0, 0, 0, w5ChangedNameIn).Radius(radiusMd).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 			if more.Clicked() {
 				if a.hdcChangedAll == nil {
 					a.hdcChangedAll = map[string]bool{}
@@ -414,7 +408,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 				a.hdcChangedAll[key] = true
 			}
 			more.Children(func() {
-				ui.Text(c, i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(files)-len(shown)))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+				ui.Text(c, i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(files)-len(shown)))).FontSize(textXs).LineHeight(lhXs).TextColor(w5ChangedFg(p, more))
 			})
 		})
 	})

@@ -468,6 +468,9 @@ func (a *App) Connect(base string) {
 			a.refreshAll()
 			a.openPathFlush()
 			a.rcRoot().updRestoreStep()
+			if a.aboutIsServers() {
+				a.rcAboutOnReconnect()
+			}
 		})
 		// Every (re)connect: a load that failed while the server was still
 		// starting, or changes made while disconnected, are picked up. The
@@ -920,6 +923,7 @@ func (a *App) fetchThreadThen(id string, then func()) {
 				log.Printf("[thread-load] slow thread=%s elapsedMs=%d msgs=%d hasMore=%v", id, elapsed.Milliseconds(), len(snap.Messages), ts.lt.earlier > 0)
 			}
 			a.applySnapshot(ts, snap, requestedAt)
+			a.laneToRoom(id, &snap.Thread)
 		})
 	}()
 }

@@ -98,11 +98,8 @@ func TestE2EFa5QuickChat(t *testing.T) {
 	}
 
 	i18n.SetLanguage("zh")
-	if got := child.fa5ModelPlaceholder("Select model..."); got != "选择模型..." {
-		t.Errorf("quick chat placeholder (zh) = %q", got)
-	}
-	if got := main.fa5ModelPlaceholder("Select model..."); got != "Select model..." {
-		t.Errorf("main placeholder (zh) = %q, want the untranslated default", got)
+	if got := cmpModelPlaceholder(); got != "选择模型..." {
+		t.Errorf("model button (zh) = %q", got)
 	}
 	i18n.SetLanguage("en")
 

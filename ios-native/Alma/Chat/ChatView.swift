@@ -994,7 +994,8 @@ struct ChatView: View {
                 if model.isGenerating, !botSpeakers.isEmpty {
                     BotSpeakingCapsule(
                         speakers: botSpeakers,
-                        startedAt: TurnStatusCapsules.turnStart(model.shown)
+                        startedAt: TurnStatusCapsules.turnStart(model.shown),
+                        compacting: app.bots.isCompacting(botSpeakers[0], in: model.threadId)
                     )
                     .transition(.opacity)
                 }
@@ -1688,28 +1689,38 @@ struct StoppedSteersRow: View {
 }
 
 /// The error row for a reply that was cut off and whose error this phone
-/// never heard (CutReply.swift).
+/// never heard (CutReply.swift): that it was cut, and why when the computer
+/// kept it.
 struct CutReplyRow: View {
     let cut: CutReply
+    let why: CutReason?
     let model: ThreadModel
 
     var body: some View {
         switch cut {
         case .goOn:
-            ErrorRow(text: String(localized: "Reply interrupted"), action: "Continue") {
+            ErrorRow(title: title, text: words, plain: plain, action: "Continue") {
                 Haptics.selection()
                 Task { await model.send(text: String(localized: "Continue"), files: []) }
             }
         case .again:
-            ErrorRow(text: String(localized: "Reply interrupted")) { Task { await model.retryLast() } }
+            ErrorRow(title: title, text: words, plain: plain) { Task { await model.retryLast() } }
         case .roomTurn:
-            ErrorRow(text: String(localized: "Reply interrupted"), retry: nil)
+            ErrorRow(title: title, text: words, plain: plain, retry: nil)
         }
     }
+
+    private var title: String? { why == nil ? nil : why?.title ?? String(localized: "Reply interrupted") }
+    private var words: String { why?.words ?? String(localized: "Reply interrupted") }
+    private var plain: Bool { why?.title != nil }
 }
 
 struct ErrorRow: View {
+    /// What happened, over `text`, the error's own words.
+    var title: String? = nil
     let text: String
+    /// The words as they are: the title says what kind of failure it was.
+    var plain = false
     /// An unsent message: back into the composer, or dropped.
     var edit: (() -> Void)? = nil
     var delete: (() -> Void)? = nil
@@ -1721,12 +1732,19 @@ struct ErrorRow: View {
     @State private var copied = false
 
     var body: some View {
-        let split = ErrorDisclosure.split(text)
+        let split = ErrorDisclosure.split(text, plain: plain)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.Text.destructive)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(split.headline).font(.subheadline).foregroundStyle(.secondary)
+                    if let title {
+                        Text(title).font(.subheadline)
+                        if !split.headline.isEmpty {
+                            Text(split.headline).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                    } else {
+                        Text(split.headline).font(.subheadline).foregroundStyle(.secondary)
+                    }
                     if let detail = split.detail {
                         HStack(spacing: 12) {
                             Button {

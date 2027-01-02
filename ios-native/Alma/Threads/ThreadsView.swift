@@ -18,6 +18,20 @@ enum ThreadsLayout: String, CaseIterable {
         case .smart: String(localized: "Smart")
         }
     }
+
+    /// The check in Features to Show that takes its tab away. Recents and
+    /// Projects always stay (GitHub: alma-releases#1139).
+    var feature: Feature? {
+        switch self {
+        case .recents, .projects: nil
+        case .gtd: .gtd
+        case .smart: .smart
+        }
+    }
+
+    static func shown(_ settings: AppSettings) -> [ThreadsLayout] {
+        allCases.filter { $0.feature.map(settings.shows) ?? true }
+    }
 }
 
 /// A chat's page as the navigation stack makes it, for the reason `PanePage`

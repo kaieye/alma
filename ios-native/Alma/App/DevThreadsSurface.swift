@@ -193,6 +193,17 @@ struct DevThreadsSurface: View {
                          "output": "All passed."],
                     ]]]
                 if env["ALMA_DEV_THREADS_SUBAGENT"] == "1", let task = ChatMessage(task) { rows.append(task) }
+                // ALMA_DEV_THREADS_CUT=limit|refused: the last reply was cut off, and why.
+                if let why = env["ALMA_DEV_THREADS_CUT"] {
+                    let error: JSONValue = why == "limit"
+                        ? ["message": "You have hit your 5-hour limit", "statusCode": 429, "type": "rate_limit_error",
+                           "resetAt": Self.iso(-120)]
+                        : ["message": "upstream connect error: connection refused\n  at dial (net.go:81)\n  at fetch (client.go:42)"]
+                    let cut: JSONValue = ["id": "cut", "threadId": .string(id), "createdAt": Self.iso(0.5),
+                        "metadata": ["turnEndReason": "error", "turnError": error],
+                        "message": ["role": "assistant", "parts": [["type": "text", "text": "The first report covers sales by region"]]]]
+                    if let cut = ChatMessage(cut) { rows.append(cut) }
+                }
                 app.threadModel(for: id).devSeed(thread: thread, messages: rows, generating: false)
                 // ALMA_DEV_TOOL_MODE=ask|auto|bypass: that chat's permission mode.
                 if let mode = env["ALMA_DEV_TOOL_MODE"].flatMap(ToolMode.init(rawValue:)) {

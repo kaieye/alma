@@ -197,8 +197,11 @@ type Runner struct {
 	// thread_updated, or nil); LocalRetry builds the next attempt's request
 	// (the server's idleRequest), why when it could not; RetakeGen hands the
 	// thread's generation to the next attempt (genreg.Retake).
-	FixStuck      func(ctx context.Context, rowID, errorText string) *jsonx.Object
-	DiscardFailed func(ctx context.Context, threadID, rowID string) *jsonx.Object
+	FixStuck func(ctx context.Context, rowID, errorText string) *jsonx.Object
+	// MessageMetadata merges a patch built from a row's stored metadata into
+	// it and broadcasts the row (turnerror.go).
+	MessageMetadata func(ctx context.Context, rowID string, build func(current any) (*jsonx.Object, error)) (written bool, err error)
+	DiscardFailed   func(ctx context.Context, threadID, rowID string) *jsonx.Object
 	// RollbackReplacement (G26) is rollbackFailedReplacement for a retry's
 	// empty attempt (the thread row for thread_updated, or nil).
 	RollbackReplacement func(ctx context.Context, threadID, targetID, replacementID string) *jsonx.Object

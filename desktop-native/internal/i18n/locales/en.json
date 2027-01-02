@@ -246,7 +246,14 @@
         "sendFailed": "Couldn't send message",
         "errorDetails": {
             "show": "Details ▸",
-            "hide": "Hide details ▾"
+            "hide": "Hide details ▾",
+            "rateLimit": "Rate limit reached — try again in a moment.",
+            "overloaded": "The model provider is temporarily overloaded.",
+            "badKey": "Authentication failed — check your API key.",
+            "tooLong": "Conversation exceeded the model's context limit.",
+            "timedOut": "The request timed out before the server answered.",
+            "refused": "Could not reach the server (connection refused).",
+            "unavailable": "The upstream provider is temporarily unavailable."
         },
         "notConnectedYet": "Not connected to the Alma server yet",
         "startedInBackground": "Started in the background",
@@ -2809,6 +2816,9 @@
             "badExpr": "A cron expression has five fields: minute hour day month weekday",
             "dailyAt": "Every day at {{time}}",
             "weekdaysAt": "Weekdays at {{time}}",
+            "weekendsAt": "Weekends at {{time}}",
+            "daysAt": "{{days}} at {{time}}",
+            "monthlyAt": "Monthly on day {{day}} at {{time}}",
             "model": "Model",
             "auto": "Automatic",
             "modelAuto": "Automatic uses the chat's model, else the default model",
@@ -6959,6 +6969,8 @@
             "cancelResume": "Don't auto-resume",
             "resumeScheduled": "Will resume at {{time}}",
             "dismiss": "Handle manually",
+            "folderGone": "The folder {{name}} is gone",
+            "folderOther": "Choose Another",
             "disconnectedTitle": "{{name}} disconnected",
             "resume": "Resume {{name}}",
             "resumeAndSend": "Resume & Send",
@@ -7284,7 +7296,13 @@
             "showAll": "Show all {{count}} lines",
             "showLess": "Show less",
             "cancel": "Cancel (Esc)",
-            "submit": "Submit"
+            "submit": "Submit",
+            "questionOf": "Question {{n}}/{{total}}",
+            "oneWaiting": "1 question waiting",
+            "manyWaiting": "{{count}} questions waiting",
+            "answerOne": "Answer question (⇧←)",
+            "answerMany": "Answer questions (⇧←)",
+            "next": "Next: {{question}}"
         },
         "screen": {
             "loading": "Reading the screen…",
@@ -8253,6 +8271,7 @@
         },
         "responding": "{{name}} is responding…",
         "thinking": "{{name}} is thinking",
+        "compacting": "{{name}} is compacting the conversation",
         "thinkingTwo": "{{a}} and {{b}} are thinking",
         "thinkingMore": "{{a}} and {{n}} more are thinking",
         "errOpenDM": "Couldn't open bot DM: {{error}}",

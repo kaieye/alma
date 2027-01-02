@@ -255,7 +255,7 @@ final class BotIMStreamTests: XCTestCase {
             {"botId": "bot_dev", "slug": "dev", "name": "Dev", "avatar": "🛠️", "color": "#10b981", "role": "member"},
             {"botId": "bot_pm", "slug": "pm", "name": "PM", "role": "member"}
           ],
-          "runtime": {"thinkingBotIds": ["bot_dev"]}
+          "runtime": {"thinkingBotIds": ["bot_dev"], "compactingBotIds": ["bot_dev"]}
         }
         """#))!
         XCTAssertEqual(room.thinkingBotIds, ["bot_dev"])
@@ -265,6 +265,13 @@ final class BotIMStreamTests: XCTestCase {
         model.devSeed([], rooms: [room])
         // The room as read.
         XCTAssertEqual(model.thinkingBots(in: "th_room_42").map(\.botId), ["bot_dev"])
+        let dev = model.thinkingBots(in: "th_room_42")[0]
+        XCTAssertTrue(model.isCompacting(dev, in: "th_room_42"))
+        // Its conversation is compacted, and one more is (GitHub: #1846).
+        model.handleRoomChanged(json(#"{"threadId": "th_room_42", "thinkingBotIds": ["bot_dev"], "compactingBotIds": []}"#))
+        XCTAssertFalse(model.isCompacting(dev, in: "th_room_42"))
+        model.handleRoomChanged(json(#"{"threadId": "th_room_42", "thinkingBotIds": ["bot_dev"], "compactingBotIds": ["bot_dev"]}"#))
+        XCTAssertTrue(model.isCompacting(dev, in: "th_room_42"))
         // The newest event wins, a bot no longer a member is dropped, and
         // nobody is named twice.
         model.handleRoomChanged(json(#"{"threadId": "th_room_42", "thinkingBotIds": ["bot_pm", "ghost", "alma", "bot_pm"]}"#))

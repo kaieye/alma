@@ -195,6 +195,9 @@ type AgentUpdates struct {
 	// had here yet (a stable channel, Homebrew's formula a day behind).
 	// It isn't offered again until something newer is out.
 	kept map[string]string
+	// ofApp: the CLI is part of a Mac app (ChatGPT's Codex), which brings
+	// its newer versions itself.
+	ofApp map[string]bool
 }
 
 // NewAgentUpdates makes it.
@@ -211,7 +214,7 @@ func NewAgentUpdates(o AgentUpdatesOptions) *AgentUpdates {
 	if o.Forget == nil {
 		o.Forget = func() {}
 	}
-	return &AgentUpdates{o: o, latest: map[string]latestSeen{}, jobs: map[string]agentJob{}, kept: map[string]string{}}
+	return &AgentUpdates{o: o, latest: map[string]latestSeen{}, jobs: map[string]agentJob{}, kept: map[string]string{}, ofApp: map[string]bool{}}
 }
 
 // Lines is every agent Alma knows, the installed ones with their versions.
@@ -234,7 +237,7 @@ func (u *AgentUpdates) Lines(ctx context.Context, fresh bool) []AgentLine {
 		l := AgentLine{Kind: k, Name: agentNames[k], Installed: containsString(installed, k), Installable: installable[k]}
 		if l.Installed {
 			l.Version, l.Latest = shownVersion(u.versions[k]), shownVersion(u.latest[k].version)
-			l.Update = newerVersion(l.Version, l.Latest) && (u.kept[k] == "" || newerVersion(u.kept[k], l.Latest))
+			l.Update = !u.ofApp[k] && newerVersion(l.Version, l.Latest) && (u.kept[k] == "" || newerVersion(u.kept[k], l.Latest))
 		}
 		// An update that failed, and was done by hand since, is over.
 		if j, ok := u.jobs[k]; ok && (j.phase != "failed" || l.Update || l.Version == "" || l.Latest == "") {
@@ -359,6 +362,9 @@ func (u *AgentUpdates) readVersions(ctx context.Context, kinds []string) map[str
 
 func (u *AgentUpdates) readVersion(ctx context.Context, env []string, kind string) string {
 	file := u.file(env, kind)
+	u.mu.Lock()
+	u.ofApp[kind] = strings.Contains(file, ".app/Contents/")
+	u.mu.Unlock()
 	if file == "" {
 		return ""
 	}

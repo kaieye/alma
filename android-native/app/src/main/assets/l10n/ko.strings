@@ -235,6 +235,7 @@
 "Every tab in this workspace closes, and their agents quit." = "이 워크스페이스의 모든 탭이 닫히고 에이전트가 종료돼요.";
 "Close Workspace" = "워크스페이스 닫기";
 "Close Workspace…" = "워크스페이스 닫기…";
+"Edit Workspace" = "워크스페이스 편집";
 "Rename Workspace" = "워크스페이스 이름 변경";
 "Rename…" = "이름 변경…";
 "Exit" = "나가기";
@@ -515,6 +516,8 @@
 "Restart & Continue" = "재시작하고 계속하기";
 "Restarted · %@" = "재시작됨 · %@";
 "Restore Computer Order" = "컴퓨터의 순서로 복원";
+"Arrange Accounts" = "계정 순서 변경";
+"The folder %@ is gone" = "%@ 폴더가 없어졌습니다";
 "Arrange Bots" = "봇 순서 변경";
 "Restore Default Order" = "기본 순서로 복원";
 "Result" = "결과";
@@ -706,6 +709,12 @@
 "Waiting for approval" = "승인 대기 중";
 "Waiting for the screen…" = "화면을 기다리는 중…";
 "Waiting for you" = "응답 대기 중";
+"Question %@/%@" = "질문 %@/%@";
+"1 question waiting" = "답변을 기다리는 질문 1개";
+"%@ questions waiting" = "답변을 기다리는 질문 %@개";
+"Answer question (⇧←)" = "질문에 답하기 (⇧←)";
+"Answer questions (⇧←)" = "질문에 답하기 (⇧←)";
+"Next: %@" = "다음 질문: %@";
 "Waiting for your OK" = "승인 대기 중";
 "Waiting…" = "대기 중…";
 "Warning" = "경고";
@@ -2348,6 +2357,7 @@
 "%@ is thinking…" = "%@ 생각 중…";
 /* The capsule over the composer while a bot speaks in a bot room or bot DM (BotSpeakingCapsule). */
 "%@ is thinking" = "%@ 생각 중";
+"%@ is compacting the conversation" = "%@ 대화 압축 중";
 /* The same capsule when a room's members think at once: two, or the first and how many more. */
 "%@ and %@ are thinking" = "%@, %@ 생각 중";
 "%@ and %lld more are thinking" = "%@ 외 %lld명 생각 중";
@@ -2800,3 +2810,13 @@
 "What it is good at" = "잘하는 일";
 "What it will do" = "맡을 일";
 "Bot role" = "역할";
+
+/* What an error says in a line */
+"Rate limit reached — try again in a moment." = "요청이 너무 많아요. 잠시 후 다시 시도하세요.";
+"The model provider is temporarily overloaded." = "모델 제공자가 일시적으로 과부하 상태예요.";
+"Authentication failed — check your API key." = "인증에 실패했어요. API 키를 확인하세요.";
+"Conversation exceeded the model's context limit." = "대화가 모델의 컨텍스트 한도를 넘었어요.";
+"The request timed out before the server answered." = "서버가 응답하기 전에 요청 시간이 초과됐어요.";
+"Could not reach the server (connection refused)." = "서버에 연결할 수 없어요(연결 거부됨).";
+"The upstream provider is temporarily unavailable." = "모델 제공자를 일시적으로 사용할 수 없어요.";
+"Hide details" = "자세히 닫기";

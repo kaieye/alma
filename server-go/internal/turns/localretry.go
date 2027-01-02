@@ -187,6 +187,7 @@ func (t *turn) localShell(ctx context.Context, storageID string, e *nodebridge.T
 			if t.localFallback(ctx, storageID, e, b.Kind) {
 				return true
 			}
+			t.keepCutReason(ctx, storageID, e)
 			t.localGiveUp(e, b.Kind, st.Attempt, resp)
 			return false
 		}
@@ -211,6 +212,7 @@ func (t *turn) localShell(ctx context.Context, storageID string, e *nodebridge.T
 			log.Printf("[RETRY] %s, retry attempt %d/%d (%d failure(s) this turn)%s",
 				b.ErrorType, st.Attempt, retryMax, st.Failures, retryDiagSuffix(e, progressed, false, true))
 			log.Printf("[RETRY] Retries exhausted (%d in a row, %d this turn) for %s", st.Attempt, st.Failures, b.ErrorType)
+			t.keepCutReason(ctx, storageID, e)
 			t.localGiveUp(e, b.Kind, st.Attempt, resp)
 			return false
 		}
@@ -354,6 +356,9 @@ func (r *Runner) claimFor(t *turn, newTurn string) bool {
 // the error end of its failed attempt.
 func (t *turn) localEndAfterRetry(e *nodebridge.TurnError) {
 	resp := &nodebridge.TurnFinishResponse{OK: true, EndState: t.localEndStateID()}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	t.keepCutReason(ctx, t.storageID, e)
+	cancel()
 	g, _ := t.localErrorPayload(e)
 	resp.GenerationError = jsonx.Marshal(g)
 	t.localNotice, t.localNoticeLate = nil, false

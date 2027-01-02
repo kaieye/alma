@@ -215,7 +215,9 @@ func (a *App) hdsFollowRoute() hdsRouteView {
 	}
 
 	// The route names the computer: follow it when the route changes, not
-	// when the selection does.
+	// when the selection does. cvEnter forgets the one followed when an
+	// Alma chat comes up: the computer can be picked anew there, and a card
+	// for an agent on the one before kept "Connecting…" for good.
 	if routeHost == "" {
 		s.followed = ""
 	} else if hosts.Ready && s.followed != routeHost && hostKnown {

@@ -53,6 +53,24 @@ func TestBotRoomEveryThinkerLightsUp(t *testing.T) {
 		t.Errorf("capsule missing %q: %q", want, tt.Texts())
 	}
 
+	// A bot whose conversation is being compacted says so, once it is the
+	// only one at work (GitHub: #1846).
+	compacting := i18n.T("bots.compacting", "", "name", "Designer")
+	said := func(ev string) bool {
+		a.botsOnEvent(api.Event{Type: "room_state_changed", Data: json.RawMessage(ev)})
+		tt.Frame()
+		return tt.HasText(compacting)
+	}
+	if said(`{"threadId":"` + thread + `","thinkingBotIds":["product-manager","designer"],"compactingBotIds":["designer"]}`) {
+		t.Errorf("one of two thinkers compacts: %q", tt.Texts())
+	}
+	if !said(`{"threadId":"` + thread + `","thinkingBotIds":["designer"],"compactingBotIds":["designer"]}`) {
+		t.Errorf("capsule missing %q: %q", compacting, tt.Texts())
+	}
+	if said(`{"threadId":"`+thread+`","thinkingBotIds":["designer"],"compactingBotIds":[]}`) || !tt.HasText(i18n.T("bots.thinking", "", "name", "Designer")) {
+		t.Errorf("done compacting: %q", tt.Texts())
+	}
+
 	// The room stops generating: nobody thinks, whatever the room last read.
 	a.botsOnEvent(api.Event{Type: "thread_generating", Data: json.RawMessage(`{"id":"` + thread + `","isGenerating":false}`)})
 	if got := a.botRoomThinking(room); len(got) != 0 {

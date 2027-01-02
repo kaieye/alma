@@ -214,4 +214,19 @@ final class HerdrNeedsYouTests: XCTestCase {
         XCTAssertTrue(AgentPickerState.supportsMidChatSwitch("codebuddy"))
         XCTAssertFalse(AgentPickerState.supportsMidChatSwitch("dim"))
     }
+
+    /// GitHub: #1802: the chat's folder was taken away, and the chat says so
+    /// until the line is closed; another folder gone shows it again.
+    func testAChatWhoseFolderIsGone() {
+        let gone = HerdrSnapshot(Self.snapshot([.object(["pane_id": "g1", "tab_id": "t1", "workspace_id": "w1", "agent": "omp",
+                                                        "agent_status": "idle", "cwd": "/Users/me/wt/alma-fix",
+                                                        "folder_gone": "/Users/me/wt/alma-fix"])])["snapshot"]!).pane("g1")!
+        XCTAssertTrue(FolderGoneStrip.shows(gone, closed: nil))
+        XCTAssertFalse(FolderGoneStrip.shows(gone, closed: "/Users/me/wt/alma-fix"))
+        XCTAssertTrue(FolderGoneStrip.shows(gone, closed: "/Users/me/wt/other"))
+        XCTAssertEqual(FolderGoneStrip.name("/Users/me/wt/alma-fix/"), "alma-fix")
+        XCTAssertEqual(FolderGoneStrip.name("D:\\wt\\alma-fix"), "alma-fix")
+        let there = HerdrSnapshot(Self.snapshot([Self.asking])["snapshot"]!).pane("a")!
+        XCTAssertFalse(FolderGoneStrip.shows(there, closed: nil))
+    }
 }

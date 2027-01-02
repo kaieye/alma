@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/autopilot"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -402,5 +403,40 @@ func TestBoardAutopilotStartedTwiceMakesOneRun(t *testing.T) {
 	svc.unlock()
 	if left != 0 {
 		t.Fatalf("%d cards still marked as starting", left)
+	}
+}
+
+// Two cards of one board, each in a folder of its own (GitHub: #1821).
+func TestBoardAutopilotCardsHaveTheirOwnFolders(t *testing.T) {
+	files := t.TempDir()
+	svc := New(Options{File: filepath.Join(files, "boards.json"), FilesDir: filepath.Join(files, "boards"), Host: func() Host { return newFake() }})
+	defer svc.Stop()
+	r := &boardAutopilotRunner{s: svc}
+	start := func(card, track, repo string) string {
+		t.Helper()
+		res, err := r.StartTrack(context.Background(), autopilot.StartTrackReq{BoardID: "b1", CardID: card, TrackID: track, Cwd: repo, Worktree: true, Prompt: "go"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.WorktreePath == "" || res.WorktreePath == repo {
+			t.Fatalf("%s %s works in %q", card, track, res.WorktreePath)
+		}
+		return res.WorktreePath
+	}
+	repo := initTestGitRepo(t)
+	a := start("a", "t1", repo)
+	draft := filepath.Join(a, "draft.txt")
+	if err := os.WriteFile(draft, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{a: true}
+	for _, d := range []string{start("a", "t2", repo), start("b", "t1", initTestGitRepo(t)), start("a", "t1", repo)} {
+		if seen[d] {
+			t.Errorf("%s is used twice", d)
+		}
+		seen[d] = true
+	}
+	if _, err := os.Stat(draft); err != nil {
+		t.Errorf("the first card's draft is gone: %v", err)
 	}
 }

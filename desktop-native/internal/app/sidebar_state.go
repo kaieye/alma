@@ -621,6 +621,7 @@ type sbMeta struct {
 
 	hasTeamChannel      bool
 	hasBotLane          bool // a bot room member's hidden thread
+	botLaneRoom         string // … and the room it thinks for (room_lane_link.go)
 	hasAgentSide        bool // a side chat about a coding agent's session
 	isCronTruthy        bool
 	hasPersonalRun      bool
@@ -726,6 +727,12 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		}
 		if bl := bytes.TrimSpace(raw.BotLane); len(bl) > 0 && !bytes.Equal(bl, jsonNullBytes) {
 			m.hasBotLane = true
+			var lane struct {
+				RoomThreadID string `json:"roomThreadId"`
+			}
+			if json.Unmarshal(bl, &lane) == nil {
+				m.botLaneRoom = lane.RoomThreadID
+			}
 		}
 		if sc := bytes.TrimSpace(raw.SideChat); len(sc) > 0 && !bytes.Equal(sc, jsonNullBytes) {
 			m.hasAgentSide = true

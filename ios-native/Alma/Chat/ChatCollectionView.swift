@@ -220,6 +220,7 @@ struct ChatFooterPayload: Equatable {
     let compacting: Bool
     let lastError: String?
     let cut: CutReply?
+    var cutReason: CutReason? = nil
     let unsent: Bool
     let stoppedSteerCount: Int
     let personalChat: Bool
@@ -1050,6 +1051,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
             compacting: view.compacting && view.env.botIM == nil,
             lastError: view.lastError,
             cut: cut,
+            cutReason: cut == nil ? nil : CutReply.index(view.messages).flatMap { CutReason(view.messages[$0]) },
             unsent: view.unsent,
             stoppedSteerCount: view.stoppedSteerCount,
             personalChat: view.env.personalChat,
@@ -1369,7 +1371,7 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
                             Task { await env.model.retryLast() }
                         }
                     } else if let cut = footer.cut {
-                        CutReplyRow(cut: cut, model: env.model)
+                        CutReplyRow(cut: cut, why: footer.cutReason, model: env.model)
                     }
                 case .stoppedSteers:
                     StoppedSteersRow(

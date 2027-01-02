@@ -738,8 +738,14 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		}
 		post.Set("loadedTools", l)
 	}
+	why := t.streamTurnError()
 	if o.TurnEndReason != nil {
 		post.Set("turnEndReason", *o.TurnEndReason)
+	} else if why != nil {
+		post.Set("turnEndReason", "error") // no reason came: the error is how it ended
+	}
+	if why != nil {
+		post.Set("turnError", why) // turnerror.go; not Node's
 	}
 	// Not Node's: the reply says so when a backup model wrote it (fallback.go).
 	if m := t.backupModel(); m != "" {

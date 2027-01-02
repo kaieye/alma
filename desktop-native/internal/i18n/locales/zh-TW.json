@@ -244,7 +244,14 @@
         "sendFailed": "傳送訊息失敗",
         "errorDetails": {
             "show": "詳情 ▸",
-            "hide": "收起詳情 ▾"
+            "hide": "收起詳情 ▾",
+            "rateLimit": "請求太頻繁，已被限流，請稍後再試。",
+            "overloaded": "模型服務商暫時過載。",
+            "badKey": "身分驗證失敗，請檢查 API 金鑰。",
+            "tooLong": "對話太長，超出了模型的上下文上限。",
+            "timedOut": "請求逾時，伺服器沒有回應。",
+            "refused": "無法連上伺服器（連線被拒絕）。",
+            "unavailable": "模型服務商暫時無法使用。"
         },
         "notConnectedYet": "還沒連上 Alma 服務",
         "startedInBackground": "已在背景開始",
@@ -2801,6 +2808,9 @@
             "badExpr": "Cron 表示式有五段：分 時 日 月 週",
             "dailyAt": "每天 {{time}}",
             "weekdaysAt": "工作日 {{time}}",
+            "weekendsAt": "週末 {{time}}",
+            "daysAt": "{{days}} {{time}}",
+            "monthlyAt": "每月 {{day}} 日 {{time}}",
             "model": "模型",
             "auto": "自動",
             "modelAuto": "自動：用所在對話的模型，沒有就用預設模型",
@@ -6877,6 +6887,8 @@
             "cancelResume": "取消自動繼續",
             "resumeScheduled": "已排程在 {{time}} 自動繼續",
             "dismiss": "手動處理",
+            "folderGone": "資料夾 {{name}} 已經不在了",
+            "folderOther": "換個資料夾",
             "disconnectedTitle": "{{name}} 已中斷連線，需恢復",
             "resume": "恢復 {{name}}",
             "resumeAndSend": "恢復並傳送",
@@ -7200,7 +7212,13 @@
             "showAll": "展開全部（{{count}} 行）",
             "showLess": "收起",
             "cancel": "取消（Esc）",
-            "submit": "提交"
+            "submit": "提交",
+            "questionOf": "第 {{n}}/{{total}} 題",
+            "oneWaiting": "有 1 個問題等你回答",
+            "manyWaiting": "有 {{count}} 個問題等你回答",
+            "answerOne": "回答問題（⇧←）",
+            "answerMany": "回答問題（⇧←）",
+            "next": "下一題：{{question}}"
         },
         "screen": {
             "loading": "正在讀取螢幕…",
@@ -8148,6 +8166,7 @@
         },
         "responding": "{{name}} 正在回覆…",
         "thinking": "{{name}} 正在思考",
+        "compacting": "{{name}} 正在壓縮對話",
         "thinkingTwo": "{{a}} 和 {{b}} 正在思考",
         "thinkingMore": "{{a}} 和其他 {{n}} 位正在思考",
         "errOpenDM": "無法開啟機器人私聊：{{error}}",

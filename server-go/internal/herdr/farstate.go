@@ -52,7 +52,7 @@ const (
 )
 
 // farRowKeys are what the owner says of a chat whatever it is doing.
-var farRowKeys = []string{"terminal_title_stripped", "turn_title", "agent_session", "last_active", "permission_mode", "account", "scheduled_send", "scheduled_resume"}
+var farRowKeys = []string{"terminal_title_stripped", "turn_title", "agent_session", "last_active", "permission_mode", "account", "scheduled_send", "scheduled_resume", "folder_gone"}
 
 // farRowStatus is what it is doing, taken as one.
 var farRowStatus = []string{"agent_status", "blocked_kind", "screen_ask", "disconnected", "usage_limit", "account_error"}

@@ -74,6 +74,49 @@ final class QuotaUsageTests: XCTestCase {
         XCTAssertNil(a.windows[1].reset(now: now, locale: posix))
     }
 
+    /// A person's order is the computer's to keep: the page shows it as it
+    /// comes, puts a new one on the page at once, and has the old one back
+    /// where it couldn't be kept (GitHub: #1339).
+    func testQuotaKeepsAPersonsOrder() async throws {
+        let c = Self.account("c1", "claude", [Self.window("5 hours", 20)])
+        let x = Self.account("x1", "codex", [Self.window("7 days", 20)])
+        let g = Self.account("g1", "grok", [Self.window("7 days", 20)])
+        let b = StatsBackend([
+            ["accounts": .array([g, x, c]), "arranged": false],
+            ["success": true], ["accounts": .array([x, g, c]), "arranged": true],
+            ["success": true], ["accounts": .array([g, x, c]), "arranged": false],
+            ["accounts": .array([g, x, c])],
+        ])
+        let api = AlmaAPI(backend: b)
+        let m = QuotaModel()
+        await m.load(api)
+        XCTAssertEqual(m.arranged, false)
+        XCTAssertEqual(m.accounts.map(\.id), ["c1", "x1", "g1"])
+
+        var why = await m.order(["x1", "g1", "c1"], api)
+        XCTAssertNil(why)
+        XCTAssertEqual(b.asked, ["GET /api/quotas", "PUT /api/quotas/order", "GET /api/quotas"])
+        XCTAssertEqual(b.sent, ["ids": ["x1", "g1", "c1"]])
+        XCTAssertEqual(m.arranged, true)
+        XCTAssertEqual(m.accounts.map(\.id), ["x1", "g1", "c1"])
+
+        why = await m.order([], api)
+        XCTAssertNil(why)
+        XCTAssertEqual(b.sent, ["ids": []])
+        XCTAssertEqual(m.arranged, false)
+        XCTAssertEqual(m.accounts.map(\.id), ["c1", "x1", "g1"])
+
+        b.status = 500
+        why = await m.order(["g1", "x1", "c1"], api)
+        XCTAssertNotNil(why)
+        XCTAssertEqual(m.arranged, false)
+        XCTAssertEqual(m.accounts.map(\.id), ["c1", "x1", "g1"])
+
+        b.status = 200
+        await m.load(api) // an Alma from before the order
+        XCTAssertNil(m.arranged)
+    }
+
     func testQuotaAsksAgainWhilePendingAndKeepsWhatItKnows() async throws {
         let one = Self.account("c1", "claude", [Self.window("5 hours", 20)])
         let two = Self.account("x1", "codex", [Self.window("7 days", 20)])
@@ -210,10 +253,13 @@ private final class StatsBackend: Backend, @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [JSONValue]
     private var _asked: [String] = []
+    private var _sent: JSONValue?
     private var _status = 200
 
     init(_ answers: [JSONValue]) { self.answers = answers }
     var asked: [String] { lock.withLock { _asked } }
+    /// The last body sent.
+    var sent: JSONValue? { lock.withLock { _sent } }
     var status: Int {
         get { lock.withLock { _status } }
         set { lock.withLock { _status = newValue } }
@@ -221,8 +267,10 @@ private final class StatsBackend: Backend, @unchecked Sendable {
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         guard path.hasPrefix("/api/quotas") || path.hasPrefix("/api/usage/") else { return HTTPResponse(status: 404, headers: [:], body: Data()) }
-        let (answer, status) = lock.withLock {
+        let (answer, status) = lock.withLock { () -> (JSONValue, Int) in
             _asked.append("\(method) \(path)")
+            if let body { _sent = JSONValue.parse(body) }
+            guard _status == 200 else { return ([:], _status) }
             return (answers.count > 1 ? answers.removeFirst() : answers.first ?? [:], _status)
         }
         let json: JSONValue = status == 200 ? answer : ["error": "no"]

@@ -57,6 +57,38 @@ final class CutReplyTests: XCTestCase {
         XCTAssertNil(of([asked, cut, message("u2", role: "user", parts: [text("?")])]))
     }
 
+    /// "Reply interrupted" alone left people guessing whether to wait, change
+    /// the key or press Retry (GitHub #1816).
+    func testSaysWhy() throws {
+        let now = try XCTUnwrap(Date.fromISO("2027-01-02T04:30:00Z"))
+        func why(_ e: JSONValue?) -> CutReason? {
+            var meta: [String: JSONValue] = ["turnEndReason": "error"]
+            meta["turnError"] = e
+            return CutReason(message("b1", parts: [text("half")], metadata: meta), now: now)
+        }
+        XCTAssertNil(why(nil), "from before reasons were kept")
+        XCTAssertNil(why(["message": " "]))
+        XCTAssertEqual(why(["message": "Not in your region"])?.words, "Not in your region")
+        XCTAssertNil(why(["message": "Not in your region"])?.title)
+        let over = why(["message": "5-hour limit", "statusCode": 429, "resetAt": "2027-01-02T04:00:00Z"])
+        XCTAssertEqual(over?.title, String(localized: "Usage limit reached"))
+        let at = try XCTUnwrap(Date.fromISO("2027-01-02T07:30:00Z"))
+        let limit = why(["message": "5-hour limit", "code": "usage_limit_reached", "resetAt": "2027-01-02T07:30:00Z"])
+        XCTAssertEqual(limit?.title, String(localized: "Usage limit reached · Resets at \(HerdrSnoozeFormat.target(at, now: now))"))
+        XCTAssertEqual(limit?.words, "5-hour limit")
+    }
+
+    func testTheWordsStayAsTheyAreUnderATitle() {
+        let words = "rate limit: 5 hours, resets 07:30"
+        XCTAssertEqual(ErrorDisclosure.split(words, plain: true).headline, words)
+        XCTAssertNotEqual(ErrorDisclosure.split(words).headline, words)
+    }
+
+    func testTheReasonIsTheCutReplys() {
+        XCTAssertEqual(CutReply.index([asked, cut]), 1)
+        XCTAssertNil(CutReply.index([asked, cut, message("u2", role: "user", parts: [text("?")])]))
+    }
+
     /// Her hourly look around finds nothing to say: the person still waits.
     func testASilentTurnAfterItIsNoAnswer() {
         let nudge = message("n1", role: "user", parts: [text("[System: look around]")], metadata: ["personalNudge": true])

@@ -23,6 +23,7 @@ import (
 var translateTargets = []selOpt{
 	{"zh-CN", "简体中文"}, {"zh-TW", "繁體中文"}, {"en", "English"}, {"ja", "日本語"},
 	{"ko", "한국어"}, {"fr", "Français"}, {"de", "Deutsch"}, {"es", "Español"},
+	{"ru", "Русский"}, {"vi", "Tiếng Việt"}, {"tr", "Türkçe"},
 }
 
 // uiLanguageSystem is the Language row's value for following the system

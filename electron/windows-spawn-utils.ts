@@ -41,12 +41,30 @@ export function msys2PathToWindows(p: string): string {
     return p;
 }
 
+/**
+ * Where Node's Windows installer and npm put their programs, for a PATH that
+ * lost them: a room's background task found no npx on a computer that runs it
+ * by hand (GitHub: #1847). Searched last. Go's twin is `nodeDirs` in
+ * server-go/internal/acpsession/launch.go.
+ */
+export function windowsNodeDirs(env: Record<string, string | undefined> = process.env, windows: boolean = isWindows): string[] {
+    if (!windows) return [];
+    return [
+        [env.ProgramFiles, 'nodejs'],
+        [env.LOCALAPPDATA, 'Programs', 'nodejs'],
+        [env.APPDATA, 'npm'],
+    ]
+        .filter((parts): parts is string[] => !!parts[0])
+        .map(parts => path.join(...parts))
+        .filter(dir => existsSync(dir));
+}
+
 /** Resolve a bare command name from PATH without blocking on `where.exe`. */
 function whereCandidates(command: string): string[] {
     const result: string[] = [];
     const hasExtension = /\.[a-z0-9]+$/i.test(command);
     const extensions = hasExtension ? [''] : (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';');
-    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    for (const directory of [...(process.env.PATH || '').split(path.delimiter).filter(Boolean), ...windowsNodeDirs()]) {
         for (const extension of extensions) {
             const candidate = msys2PathToWindows(path.join(directory, `${command}${extension}`));
             if (existsSync(candidate)) result.push(candidate);

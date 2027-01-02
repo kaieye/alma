@@ -244,7 +244,14 @@
         "sendFailed": "Không thể gửi tin nhắn",
         "errorDetails": {
             "show": "Chi tiết ▸",
-            "hide": "Ẩn chi tiết ▾"
+            "hide": "Ẩn chi tiết ▾",
+            "rateLimit": "Quá nhiều yêu cầu. Hãy thử lại sau giây lát.",
+            "overloaded": "Nhà cung cấp mô hình tạm thời quá tải.",
+            "badKey": "Xác thực thất bại. Hãy kiểm tra khóa API.",
+            "tooLong": "Cuộc trò chuyện vượt quá giới hạn ngữ cảnh của mô hình.",
+            "timedOut": "Yêu cầu hết thời gian trước khi máy chủ trả lời.",
+            "refused": "Không thể kết nối tới máy chủ (kết nối bị từ chối).",
+            "unavailable": "Nhà cung cấp mô hình tạm thời không khả dụng."
         },
         "notConnectedYet": "Chưa kết nối với máy chủ Alma",
         "startedInBackground": "Đã bắt đầu chạy nền",
@@ -2794,6 +2801,9 @@
             "badExpr": "Biểu thức cron có năm trường: phút giờ ngày tháng thứ",
             "dailyAt": "Mỗi ngày lúc {{time}}",
             "weekdaysAt": "Các ngày trong tuần lúc {{time}}",
+            "weekendsAt": "Cuối tuần lúc {{time}}",
+            "daysAt": "{{days}} lúc {{time}}",
+            "monthlyAt": "Ngày {{day}} hằng tháng lúc {{time}}",
             "model": "Mô hình",
             "auto": "Tự động",
             "modelAuto": "Tự động dùng mô hình của cuộc trò chuyện, nếu không có thì dùng mô hình mặc định",
@@ -6884,6 +6894,8 @@
             "cancelResume": "Không tự động tiếp tục",
             "resumeScheduled": "Sẽ tiếp tục lúc {{time}}",
             "dismiss": "Xử lý thủ công",
+            "folderGone": "Thư mục {{name}} không còn nữa",
+            "folderOther": "Chọn thư mục khác",
             "disconnectedTitle": "{{name}} đã ngắt kết nối",
             "resume": "Tiếp tục {{name}}",
             "resumeAndSend": "Tiếp tục & Gửi",
@@ -7207,7 +7219,13 @@
             "showAll": "Hiện tất cả {{count}} dòng",
             "showLess": "Thu gọn",
             "cancel": "Huỷ (Esc)",
-            "submit": "Gửi"
+            "submit": "Gửi",
+            "questionOf": "Câu hỏi {{n}}/{{total}}",
+            "oneWaiting": "1 câu hỏi đang chờ",
+            "manyWaiting": "{{count}} câu hỏi đang chờ",
+            "answerOne": "Trả lời câu hỏi (⇧←)",
+            "answerMany": "Trả lời các câu hỏi (⇧←)",
+            "next": "Tiếp theo: {{question}}"
         },
         "screen": {
             "loading": "Đang đọc màn hình…",
@@ -8154,6 +8172,7 @@
         },
         "responding": "{{name}} đang trả lời…",
         "thinking": "{{name}} đang suy nghĩ",
+        "compacting": "{{name}} đang nén cuộc trò chuyện",
         "thinkingTwo": "{{a}} và {{b}} đang suy nghĩ",
         "thinkingMore": "{{a}} và {{n}} khác đang suy nghĩ",
         "errOpenDM": "Không thể mở DM của bot: {{error}}",

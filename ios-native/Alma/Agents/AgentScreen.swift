@@ -712,6 +712,29 @@ struct PendingPrompt: Equatable, Sendable {
     /// cursor is and what is ticked.
     func aligned(with calls: [HerdrToolCall]) -> PendingPrompt {
         var out = self
+        if isCodexQueuedPrompt {
+            for call in calls.reversed() where Part.questionToolNames.contains(call.name) {
+                let (qs, firstIdx, remaining) = Self.askUnansweredQuestions(call)
+                guard !qs.isEmpty else { continue }
+                let cur = qs[firstIdx]
+                if let text = cur["question"]?.string, !text.isEmpty { out.question = text }
+                var header = cur["header"]?.string ?? ""
+                if qs.count > 1 {
+                    let pos = "Question \(firstIdx + 1)/\(qs.count)"
+                    header = header.isEmpty ? pos : "\(header) · \(pos)"
+                }
+                if !header.isEmpty { out.header = header }
+                var details: [String] = []
+                for choice in cur["options"]?.array ?? [] {
+                    let label = choice["label"]?.string ?? choice.string ?? ""
+                    if !label.isEmpty { details.append("• " + label) }
+                }
+                for next in remaining { details.append("Next: " + next) }
+                if !details.isEmpty { out.context = Context(title: "", detail: details) }
+                return out
+            }
+            return out
+        }
         for call in calls.reversed() where Part.questionToolNames.contains(call.name) {
             guard let questions = call.input["questions"]?.array else { continue }
             // Of a few questions, the one whose choices are on screen.
@@ -733,6 +756,10 @@ struct PendingPrompt: Equatable, Sendable {
             for i in choices.count..<options.count { out.options[i].label = Self.ownColumn(options[i].label) }
             if let question = best.question["question"]?.string { out.question = question }
             out.header = best.question["header"]?.string
+            // Which of Codex's questions is up is said only on the screen.
+            if let place = header, place.wholeMatch(of: /Question \d+\/\d+/) != nil {
+                out.header = out.header.flatMap { $0.isEmpty ? nil : "\($0) · \(place)" } ?? place
+            }
             if let header = out.header, let i = out.tabs.firstIndex(where: { $0.label == header }) { out.tab = i }
             // What the screen showed above it was the panel, not a command.
             out.context = nil
@@ -788,13 +815,14 @@ struct PendingPrompt: Equatable, Sendable {
         // took its place, and the card showed the second of two while the
         // screen asked the first (Discord: tuantuantrader).
         let seen = unspaced(screen)
+        let (qs, firstIdx, _) = askUnansweredQuestions(call)
         var lowest: (at: String.Index, question: JSONValue)?
         for q in questions {
             let words = unspaced(q["question"]?.string ?? "")
             guard words.count >= 2, let r = seen.range(of: String(words.prefix(24)), options: .backwards) else { continue }
             if lowest.map({ r.lowerBound > $0.at }) ?? true { lowest = (r.lowerBound, q) }
         }
-        let q = lowest?.question ?? questions[0]
+        let q = lowest?.question ?? (qs.indices.contains(firstIdx) ? qs[firstIdx] : questions[0])
         guard let question = q["question"]?.string, !question.isEmpty else { return nil }
         let multi = q["multiSelect"]?.bool ?? false
         var options = (q["options"]?.array ?? []).enumerated().map { i, choice in
@@ -894,6 +922,7 @@ struct PendingPrompt: Equatable, Sendable {
         if let sheet = ompSwitchSheet(whole) { return sheet }
         if let review = codexHooks(whole) { return review }
         if let form = ompAsk(whole) { return form }
+        if let queued = codexQueuedQuestions(whole) { return queued }
         let off = max(0, whole.count - 40)
         var raw = Array(whole[off...])
         // A panel beside the prompt (Claude Code's diff view) shares its rows:
@@ -1142,8 +1171,9 @@ struct PendingPrompt: Equatable, Sendable {
     /// desktop-native's herdr.InputBoxShows.
     static func inputBoxShows(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
-        // agy's, omp's and Dim's panels stand over their input boxes.
-        if agyApprovalRow(lines) != nil || ompApprovalRow(lines) != nil || ompAskShows(lines) || dimPrompt(lines) != nil { return false }
+        // agy's, omp's and Dim's panels, and Codex's queued async question
+        // indicator, stand over their input boxes.
+        if agyApprovalRow(lines) != nil || ompApprovalRow(lines) != nil || ompAskShows(lines) || dimPrompt(lines) != nil || codexAsksInQueue(lines) { return false }
         var h = hintRow(lines)
         if h == nil, let last = lines.lastIndex(where: { !$0.trimmingCharacters(in: frame).isEmpty }),
            lines[last].trimmingCharacters(in: frame).prefixMatch(of: /(\? for shortcuts|[Pp]ress \S+ to edit queued messages|[0-9]+ \S+ · \/[a-z]+)\b/) != nil {
@@ -1195,7 +1225,7 @@ struct PendingPrompt: Equatable, Sendable {
     /// its input box all through a turn. desktop-native's herdr.ScreenDialog.
     static func screenDialog(_ screen: String) -> Bool {
         let lines = blankHcNotes(screen.components(separatedBy: "\n"))
-        if agyApprovalRow(lines) != nil || ompApprovalRow(lines) != nil || ompAskShows(lines) || ompSwitchSheet(lines) != nil || dimPrompt(lines) != nil { return true }
+        if agyApprovalRow(lines) != nil || ompApprovalRow(lines) != nil || ompAskShows(lines) || ompSwitchSheet(lines) != nil || dimPrompt(lines) != nil || codexAsksInQueue(lines) { return true }
         guard let h = hintRow(lines) else { return false }
         // Keys above the input box are the transcript's: a dialog takes its place.
         return !underInputBox(lines, h) && !inputBoxBelow(lines, h)
@@ -3810,6 +3840,187 @@ extension PendingPrompt {
 
     /// The keys an option takes in place of its number or a move to its row.
     func keys(of number: String) -> [[String]]? { options.first { $0.number == number }?.keys }
+}
+
+/// Codex CLI 0.180+ queues non-blocking request_user_input_async questions
+/// collapsed at the bottom of the TUI (`• Queued follow-up inputs` /
+/// `? N question(s)` / `⇧← to answer`). Mirrors desktop-native's
+/// `prompt_codex.go`.
+extension PendingPrompt {
+    private static let codexQueuedCountRe = try! NSRegularExpression(
+        pattern: #"^(?:[•●·]\s*)?\?\s+(\d+)\s+questions?\b"#,
+        options: [.caseInsensitive])
+    private static let codexQueuedHintRe = try! NSRegularExpression(
+        pattern: #"(?:⇧←|shift\+(?:←|left))\s+to\s+answer\b"#,
+        options: [.caseInsensitive])
+
+    /// A line of the card in the user's language when it is Alma's own
+    /// ("Question 1/2", "2 questions waiting", over a question Codex keeps
+    /// in its queue), which the readers of every client write in English;
+    /// the agent's words as they are.
+    static func shownWords(_ s: String) -> String {
+        switch s {
+        case "1 question waiting": return String(localized: "1 question waiting")
+        case "Type something": return String(localized: "Type something")
+        case "Answer question (⇧←)": return String(localized: "Answer question (⇧←)")
+        case "Answer questions (⇧←)": return String(localized: "Answer questions (⇧←)")
+        default: break
+        }
+        if let m = s.wholeMatch(of: /(\d+) questions waiting/) { return String(localized: "\(String(m.1)) questions waiting") }
+        if let m = s.wholeMatch(of: /(?:(.+) · )?Question (\d+)\/(\d+)/) {
+            let place = String(localized: "Question \(String(m.2))/\(String(m.3))")
+            return m.1.map { "\($0) · \(place)" } ?? place
+        }
+        return s
+    }
+
+    /// `shownWords` for a line under the card's title, where the questions
+    /// after this one are named.
+    static func shownDetail(_ s: String) -> String {
+        guard s.hasPrefix("Next: ") else { return s }
+        return String(localized: "Next: \(String(s.dropFirst(6)))")
+    }
+
+    /// Whether Codex asks the user something in the input box's place or
+    /// over it: a question that waits collapsed, or an open one.
+    static func codexAsksInQueue(_ lines: [String]) -> Bool {
+        codexQueuedRow(lines) != nil || codexQuestion(lines) != nil
+    }
+
+    /// The open question of Codex's queue, which takes the input box's place
+    /// and ends the screen with its own keys ("enter submit   ⌃] skip
+    /// ⇧→ main prompt"): its choices, the last of them for the user's own
+    /// words, or a field alone. As desktop-native's `codexQuestion`.
+    static func codexQuestion(_ lines: [String]) -> PendingPrompt? {
+        let at = { (i: Int) in lines[i].trimmingCharacters(in: frame) }
+        var foot: Int?
+        var under = 0
+        for i in stride(from: lines.count - 1, through: max(0, lines.count - 25), by: -1) where under <= 3 {
+            let t = at(i)
+            if t.contains("skip"), t.firstMatch(of: /(?i)(?:⌃|\^|ctrl\s?\+\s?)\]\s+skip\b/) != nil { foot = i; break }
+            if !t.isEmpty { under += 1 }
+        }
+        guard let foot,
+              let head = stride(from: foot - 1, through: max(0, foot - 60), by: -1)
+                  .first(where: { at($0).wholeMatch(of: /(?:[•●·]\s*)?Queued follow-up inputs/) != nil }) else { return nil }
+        // A narrow pane puts the first keys on rows of their own.
+        var end = foot
+        while end > head + 1,
+              at(end - 1).wholeMatch(of: /option \d+\/\d+|\S+\s+(?:submit|accept)|option \d+\/\d+\s+\S+\s+(?:submit|accept)/) != nil { end -= 1 }
+        let hints = (end..<lines.count).map(at).filter { !$0.isEmpty }.joined(separator: "   ")
+
+        // Blank rows part the messages that wait, the question and its answer.
+        var parts = ((head + 1)..<end).map(at).split(separator: "").map(Array.init)
+        while let first = parts.first, first[0].hasPrefix("↳") { parts.removeFirst() }
+        var p = PendingPrompt(question: nil, options: [])
+        p.hints = hints
+        if let m = parts.first?[0].wholeMatch(of: /(\d+) of (\d+)/) {
+            p.header = "Question \(m.1)/\(m.2)"
+            parts[0].removeFirst()
+            if parts[0].isEmpty { parts.removeFirst() }
+        }
+        guard let answer = parts.popLast() else { return nil }
+        let words = { (rows: [String]) in rows.reduce("") { $0.isEmpty ? $1 : join($0, $1) } }
+
+        let row = { (l: String) in l.wholeMatch(of: /(›\s+)?(\d+)\.\s+(.*)/) }
+        let all = hints.firstMatch(of: /\boption \d+\/(\d+)\b/).flatMap { Int($0.1) } ?? 0
+        if let first = answer.firstIndex(where: { row($0) != nil }), all > 0 || answer.contains(where: { row($0)?.1 != nil }) {
+            if first > 0 { parts.append(Array(answer[..<first])) }
+            var wraps = 0
+            for l in answer[first...] {
+                if let m = row(l), p.options.isEmpty || Int(m.2) == (p.options.last.flatMap { Int($0.number) } ?? 0) + 1 {
+                    if m.1 != nil { p.cursor = p.options.count }
+                    p.options.append(Option(number: String(m.2), label: String(m.3), selected: m.1 != nil))
+                    wraps = 0
+                } else {
+                    p.options[p.options.count - 1].label = join(p.options[p.options.count - 1].label, l)
+                    wraps += 1
+                }
+            }
+            let own = p.options.count - 1
+            if all == 0 || Int(p.options[own].number) == all {
+                let label = p.options[own].label
+                let empty = label == "Other" || label == "Other (write an answer)"
+                p.options[own].write = Write(erase: empty ? 0 : label.unicodeScalars.count + wraps, done: [["enter"]])
+                if empty { p.options[own].label = "Type something" }
+                if let steps = p.steps(to: own) {
+                    if steps != 0 { p.options[own].keys = [Array(repeating: steps < 0 ? "up" : "down", count: abs(steps))] }
+                } else {
+                    p.options[own].keys = [[p.options[own].number]]
+                }
+            }
+        } else {
+            let typed = words(answer)
+            let empty = typed == "Type your answer"
+            p.cursor = 0
+            p.options = [Option(number: "1", label: empty ? "Type something" : typed, selected: true,
+                                write: Write(erase: empty ? 0 : typed.unicodeScalars.count + answer.count - 1, done: [["enter"]]))]
+        }
+        let question = parts.map(words).joined(separator: "\n")
+        p.question = question.isEmpty ? nil : question
+        return p
+    }
+
+    /// Returns the line index of the `⇧← to answer` hint and the queued
+    /// question count when Codex's collapsed async question indicator is
+    /// visible near the bottom of the screen.
+    static func codexQueuedRow(_ lines: [String]) -> (row: Int, count: Int)? {
+        let start = max(0, lines.count - 25)
+        for i in stride(from: lines.count - 1, through: start, by: -1) {
+            let t = lines[i].trimmingCharacters(in: frame)
+            guard codexQueuedHintRe.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil else { continue }
+            var seen = 0
+            for j in stride(from: i - 1, through: start, by: -1) where seen < 2 {
+                let prev = lines[j].trimmingCharacters(in: frame)
+                if prev.isEmpty { continue }
+                seen += 1
+                if let m = codexQueuedCountRe.firstMatch(in: prev, range: NSRange(prev.startIndex..., in: prev)),
+                   let r = Range(m.range(at: 1), in: prev),
+                   let count = Int(prev[r]), count > 0 {
+                    return (i, count)
+                }
+            }
+        }
+        return nil
+    }
+
+    var isCodexQueuedPrompt: Bool {
+        options.count == 1 && options[0].keys == [["shift+left"]]
+    }
+
+    /// Turns Codex's collapsed async question indicator into a prompt whose
+    /// action sends `shift+left` to open the interactive overlay.
+    static func codexQueuedQuestions(_ lines: [String]) -> PendingPrompt? {
+        if let open = codexQuestion(lines) { return open }
+        guard let (_, count) = codexQueuedRow(lines) else { return nil }
+        let question = count > 1 ? "\(count) questions waiting" : "1 question waiting"
+        let label = count > 1 ? "Answer questions (⇧←)" : "Answer question (⇧←)"
+        var p = PendingPrompt(
+            question: question,
+            options: [Option(number: "1", label: label, selected: false, keys: [["shift+left"]])])
+        p.hints = "⇧← to answer"
+        return p
+    }
+
+    /// Returns the questions of an ask call, the index of the first question
+    /// not yet recorded in `call.result`, and any subsequent unanswered texts.
+    fileprivate static func askUnansweredQuestions(_ call: HerdrToolCall) -> (qs: [JSONValue], first: Int, remaining: [String]) {
+        guard let qs = call.input["questions"]?.array, !qs.isEmpty else { return ([], 0, []) }
+        let result = call.result ?? ""
+        var first: Int?
+        var remaining: [String] = []
+        for (i, q) in qs.enumerated() {
+            let text = q["question"]?.string ?? ""
+            let answered = !text.isEmpty && !result.isEmpty && result.contains("\"\(text)\"=\"")
+            if answered { continue }
+            if first == nil {
+                first = i
+            } else if !text.isEmpty {
+                remaining.append(text)
+            }
+        }
+        return (qs, first ?? 0, remaining)
+    }
 }
 
 /// omp (oh-my-pi) draws tool-approval prompts in a framed box docked above

@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/uilang"
 )
 
 // B87b: the routes that call the tool model, against mockllm.
@@ -467,7 +468,39 @@ func TestReportNarrative(t *testing.T) {
 	f.llm.SetDefault(mockllm.Reply{Status: 500, ErrorMessage: "down"})
 	b = jsonx.Marshal(routetest.Want(t, f.reg, "GET", "/api/activity-recorder/report/2026-11-03?format=json&force=1", "", 200))
 	_ = json.Unmarshal(b, &rep)
-	if md := str(rep["markdown"]); !strings.HasPrefix(md, "# 2026-11-03") || md == narrative || rep["model"] != "p1:m1" {
+	if md := str(rep["markdown"]); !strings.HasPrefix(md, "# Work journal · Tuesday, 2026-11-03") || md == narrative || rep["model"] != "p1:m1" {
 		t.Fatalf("%s", b)
+	}
+}
+
+// The journal is in the language picked in Settings, else the one the day's
+// own work is in, else the computer's: with "System" picked everybody got a
+// Chinese one (GitHub: #1805).
+func TestReportSpeaksThePersonsLanguage(t *testing.T) {
+	f := setupModel(t, "p1:m1")
+	f.llm.SetDefault(mockllm.Reply{Status: 500, ErrorMessage: "down"})
+	day := func(date, title string) string {
+		at, _ := time.ParseInLocation("2006-01-02 15", date+" 10", time.Local)
+		f.exec(t, `INSERT INTO activity_sessions (id, started_at, ended_at, duration_ms, app_names, analysis_status, analysis_title, analysis_description, project, topics, created_at, updated_at)
+			VALUES (?, ?, ?, 600000, '["Code"]', 'analyzed', ?, ?, 'alma', '["go"]', 1, 1)`, "s-"+date, at.UnixMilli(), at.UnixMilli()+600000, title, title)
+		return date
+	}
+	get := func(date string) string {
+		b := jsonx.Marshal(routetest.Want(t, f.reg, "GET", "/api/activity-recorder/report/"+date+"?format=json&force=1", "", 200))
+		var rep map[string]any
+		_ = json.Unmarshal(b, &rep)
+		return str(rep["markdown"])
+	}
+	en, ru := day("2026-11-03", "Port analyzer"), day("2026-11-04", "Перенёс анализатор на Go")
+	if md := get(ru); !strings.Contains(md, "мин") || strings.Contains(md, "Timeline") {
+		t.Errorf("a day worked in Russian: %s", md)
+	}
+	defer uilang.SetSystem("zh-Hans-CN")()
+	if md := get(en); !strings.Contains(md, "分钟") {
+		t.Errorf("a Chinese computer: %s", md)
+	}
+	f.exec(t, `UPDATE app_settings SET settings_data = ? WHERE id = 'default'`, `{"toolModel":{"model":"p1:m1"},"general":{"language":"ja"}}`)
+	if md := get(ru); !strings.Contains(md, "セッション") {
+		t.Errorf("Japanese picked: %s", md)
 	}
 }

@@ -406,8 +406,10 @@ struct SettingsView: View {
                     Section {
                         ChatSortPicker(layout: .projects, title: String(localized: "Projects"))
                             .accessibilityIdentifier("settings.projectThreadSort")
-                        ChatSortPicker(layout: .gtd, title: "GTD")
-                            .accessibilityIdentifier("settings.gtdThreadSort")
+                        if app.settings.shows(.gtd) {
+                            ChatSortPicker(layout: .gtd, title: "GTD")
+                                .accessibilityIdentifier("settings.gtdThreadSort")
+                        }
                         ActivityFoldingRows()
                     } header: {
                         Text("Chats")

@@ -112,6 +112,13 @@ func TestBashInput(t *testing.T) {
 		{`{"timeout_seconds":1.5}`, 1500.0, 16_500},
 		{`{"timeoutSeconds":1200}`, 600_000.0, 615_000},
 		{`{"timeoutSeconds":90,"timeout_ms":5000}`, 5000.0, 20_000},
+		{`{"run_in_background":30000}`, 30_000.0, 45_000},
+		{`{"run_in_background":"30000"}`, 30_000.0, 45_000},
+		{`{"run_in_background":30}`, 30_000.0, 45_000},
+		{`{"run_in_background":30000,"timeout_ms":5000}`, 5000.0, 20_000},
+		{`{"run_in_background":30000,"timeout":5}`, 5000.0, 20_000},
+		{`{"run_in_background":-1}`, nil, 300_000},
+		{`{"run_in_background":"false"}`, nil, 300_000},
 	} {
 		in := decodeJS(t, c.in).(*jsjson.Object)
 		in.Set("command", "make")
@@ -124,6 +131,9 @@ func TestBashInput(t *testing.T) {
 		ms, _ := out.Get("timeout_ms")
 		if ms != c.ms || out.Has("timeout") || out.Has("timeoutSeconds") || out.Has("timeout_seconds") {
 			t.Errorf("%s = %v, want %v", c.in, ms, c.ms)
+		}
+		if bg, _ := out.Get("run_in_background"); bg != false {
+			t.Errorf("%s: run_in_background = %v", c.in, bg)
 		}
 		if got := resolveToolTimeoutMs("Bash", out, md); got != c.outer {
 			t.Errorf("%s: the limit around it is %v, want %v", c.in, got, c.outer)

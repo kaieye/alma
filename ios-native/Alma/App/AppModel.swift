@@ -304,7 +304,19 @@ final class AppModel {
     /// which follows a draft into its adopted server id.
     weak var visibleThread: ThreadModel? {
         // A side chat may be on another computer (`aside(on:)`).
-        didSet { if let m = visibleThread, m.mac == pairing?.id { markReplySeen(m.threadId) } }
+        didSet {
+            if let m = visibleThread, m.mac == pairing?.id { markReplySeen(m.threadId) }
+            leaveLane()
+        }
+    }
+
+    /// A link a bot hands out may be to the hidden thread it thinks in,
+    /// which reads like its room, but what is typed there never reaches the
+    /// room (GitHub: alma-releases#1060). The room opens instead, once the
+    /// thread says what it is.
+    func leaveLane() {
+        guard let m = visibleThread, let room = m.thread?.laneRoom else { return }
+        open(threadId: room)
     }
     /// Replies that ended while their chat was off screen, and when: the
     /// list's New Replies, until the chat is opened. Kept on this phone.

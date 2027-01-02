@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,8 +86,13 @@ func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) 
 	row.Children(func() {
 		botCapsuleAvatars(c, p, who, fill.Over(p.Background))
 		label := botThinkingLine(who)
-		if step := a.botTypingStep(ts); step != "" && len(who) == 1 {
-			label = who[0].Name + " · " + step
+		if len(who) == 1 {
+			if step := a.botTypingStep(ts); step != "" {
+				label = who[0].Name + " · " + step
+			}
+			if a.botRoomCompacting(room, peerBotID(who[0])) {
+				label = i18n.T("bots.compacting", "{{name}} is compacting the conversation", "name", who[0].Name)
+			}
 		}
 		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 			MaxLines(1).Ellipsis("…").MaxWidth(420).Shrink(1).MinWidth(0).Unselectable()
@@ -162,6 +168,20 @@ func (a *App) botRoomThinking(room *api.BotRoom) []string {
 		return []string{*room.Runtime.SpeakingBotID}
 	}
 	return nil
+}
+
+// botRoomCompacting reports whether a room's thinking bot is waiting for its
+// own conversation to be summed up, which can take minutes. Its words are the
+// capsule's only once no other bot thinks.
+func (a *App) botRoomCompacting(room *api.BotRoom, botID string) bool {
+	if room == nil || botID == "" {
+		return false
+	}
+	ids := room.Runtime.CompactingBotIDs
+	if _, ok := a.bots.thinking[room.ThreadID]; ok {
+		ids = a.bots.compacting[room.ThreadID]
+	}
+	return slices.Contains(ids, botID)
 }
 
 // botTypingStep is the step the turn is on, for the capsule: the live tool
@@ -290,7 +310,8 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		open := a.sbBotsHeader(c, p, "bots", title, true)
 		a.sbBotsRows(c, "bots", open, func() {
 			a.sbBotsApplicants(c, p)
-			for _, bot := range bots {
+			a.sbBotsSome(c, p, "bots", len(bots), func(i int) bool { return a.sbBotStays(&bots[i]) }, func(i int) { // bots_short.go
+				bot := bots[i]
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
 				a.sbBotRowDrag(row, &bot, bots)
@@ -329,7 +350,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					a.openBotDM(bot.ID)
 				}
 				a.sbBotTopicRows(c, p, &bot, topics)
-			}
+			})
 			if !a.botsOwn() {
 				a.sbBotsNewRow(c, p)
 			}
@@ -339,8 +360,9 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		}
 		open = a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false)
 		a.sbBotsRows(c, "rooms", open, func() {
-			for _, r := range a.bots.rooms {
-				room := r
+			rooms := a.bots.rooms
+			a.sbBotsSome(c, p, "rooms", len(rooms), func(i int) bool { return a.sbThreadStays(rooms[i].ThreadID) }, func(i int) {
+				room := rooms[i]
 				active := a.current == room.ThreadID
 				row := a.sbBotsRow(c, p, "sb-room-"+room.ThreadID, room.Title, active)
 				if row.Clicked() {
@@ -356,7 +378,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 						ui.Text(c, strconv.Itoa(n)).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
-			}
+			})
 		})
 	})
 }

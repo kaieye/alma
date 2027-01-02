@@ -11,14 +11,19 @@ enum Feature: String, CaseIterable, Identifiable {
     case goals, permissionMode, scheduledSend, promptOptimize, sideChat
     /// Ship and its menu over an agent chat's composer; the desktop has none.
     case ship
+    /// The mics of every composer, and talking by holding the empty field.
+    /// The phones' own, like the two tabs: the desktop has neither.
+    case voiceInput
+    /// The chat list's GTD and Smart tabs.
+    case gtd, smart
     case git, terminal, browser, outputs, simulator
 
     var id: String { rawValue }
 
     static var groups: [(title: LocalizedStringKey, items: [Feature])] {
         [
-            ("Lists", [.inbox, .remoteDesktop, .bots, .boards, .legion, .quota]),
-            ("Chat", [.goals, .permissionMode, .scheduledSend, .promptOptimize, .sideChat, .ship]),
+            ("Lists", [.inbox, .gtd, .smart, .remoteDesktop, .bots, .boards, .legion, .quota]),
+            ("Chat", [.goals, .permissionMode, .scheduledSend, .promptOptimize, .sideChat, .ship, .voiceInput]),
             ("Tools", [.git, .terminal, .browser, .outputs, .simulator]),
         ]
     }
@@ -37,6 +42,9 @@ enum Feature: String, CaseIterable, Identifiable {
         case .promptOptimize: String(localized: "Optimize prompt")
         case .sideChat: String(localized: "Side Chat")
         case .ship: String(localized: "Ship")
+        case .voiceInput: String(localized: "Voice input")
+        case .gtd: "GTD"
+        case .smart: String(localized: "Smart")
         case .git: String(localized: "Changes & Git")
         case .terminal: String(localized: "Terminal")
         case .browser: String(localized: "Browser")

@@ -40,6 +40,9 @@ var commitMessageLanguages = map[string]string{
 	"zh-TW": "Traditional Chinese",
 	"ja":    "Japanese",
 	"ko":    "Korean",
+	"ru":    "Russian",
+	"vi":    "Vietnamese",
+	"tr":    "Turkish",
 }
 
 // commitMessageLanguage is commitMessageLanguageFromSettingsJson over the

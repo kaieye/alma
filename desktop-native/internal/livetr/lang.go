@@ -49,13 +49,14 @@ var zhHans, zhHant = func() (map[rune]bool, map[rune]bool) {
 	return s, t
 }()
 
-var latinLangs = []Lang{"en", "es", "fr", "de"}
+var latinLangs = []Lang{"en", "es", "fr", "de", "tr"}
 
 var stopwords = map[Lang]map[string]bool{
 	"en": wordSet("the a an and or of to in is are was were be it this that for with on as at by from not but if you we i can will so do does have has"),
 	"es": wordSet("el la los las y o de del que en es son un una por para con no se lo su al como más pero"),
 	"fr": wordSet("le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais"),
 	"de": wordSet("der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn"),
+	"tr": wordSet("ve bir bu için ile gibi daha çok olarak olan değil yok mı kadar sonra ise"),
 }
 
 func wordSet(s string) map[string]bool {
@@ -73,7 +74,9 @@ var (
 	itemMarkRe      = jsRe(`^\s*(?:[-*+]|\d+[.)])\s+`)
 	latinWordsRe    = lazyre.New(`\p{Latin}{2,}|\bi\b|\ba\b`)
 	germanLettersRe = lazyre.New(`(?i)[äöüß]`)
-	proseStrips     = []*lazyre.Regexp{
+	// turkishLettersRe are letters Turkish has and the others here have not.
+	turkishLettersRe = lazyre.New(`[ığşİĞŞ]`)
+	proseStrips      = []*lazyre.Regexp{
 		jsRe("(?s)```.*?(?:```|$)"),
 		jsRe("`[^`\n]*`?"),
 		jsRe(`<[^>\n]+>`),
@@ -118,7 +121,7 @@ func DetectLang(block string) Lang {
 	}
 
 	prose := ProseOf(text)
-	var han, kana, hangul, latin, hans, hant int
+	var han, kana, hangul, latin, cyrillic, vietnamese, hans, hant int
 	for _, ch := range prose {
 		switch {
 		case unicode.Is(unicode.Han, ch):
@@ -132,19 +135,24 @@ func DetectLang(block string) Lang {
 			kana++
 		case unicode.Is(unicode.Hangul, ch):
 			hangul++
+		case unicode.Is(unicode.Cyrillic, ch):
+			cyrillic++
 		case unicode.Is(unicode.Latin, ch):
 			latin++
+			if vietnameseLetter(ch) {
+				vietnamese++
+			}
 		}
 	}
 	cjk := han + kana + hangul
 	words := latinWordsRe.FindAllString(strings.ToLower(prose), -1)
-	if cjk == 0 && len(words) == 0 {
+	if cjk == 0 && cyrillic < 2 && len(words) == 0 {
 		return LangNone
 	}
 
 	// About three Latin letters weigh as one CJK character (an English word
 	// is ~5 letters, a Chinese one 1–2 characters).
-	if cjk > 0 && float64(cjk)/(float64(cjk)+float64(latin)/3) >= .5 {
+	if cjk > 0 && float64(cjk)/(float64(cjk)+float64(latin+cyrillic)/3) >= .5 {
 		switch {
 		case float64(hangul) >= float64(cjk)/2:
 			return "ko"
@@ -158,6 +166,14 @@ func DetectLang(block string) Lang {
 			return "ja"
 		}
 		return "zh"
+	}
+	// Names and tools in Latin letters stand in a Russian sentence, so
+	// Cyrillic counts double; one Vietnamese letter in four words is enough.
+	if cyrillic > 1 && cyrillic*2 >= latin {
+		return "ru"
+	}
+	if vietnamese > 0 && vietnamese*4 >= len(words) {
+		return "vi"
 	}
 	score := map[Lang]int{}
 	for _, w := range words {
@@ -173,13 +189,22 @@ func DetectLang(block string) Lang {
 			best = k
 		}
 	}
-	if germanLettersRe.MatchString(prose) && best != "de" && score["de"] >= score[best]-1 {
+	if turkishLettersRe.MatchString(prose) && score["tr"] >= score[best]-1 {
+		best = "tr"
+	}
+	if germanLettersRe.MatchString(prose) && best != "de" && best != "tr" && score["de"] >= score[best]-1 {
 		best = "de"
 	}
 	return best
 }
 
 func isJSSpace(r rune) bool { return unicode.IsSpace(r) || r == '\uFEFF' }
+
+// vietnameseLetter: a letter only Vietnamese has (ơ, ư, đ and the vowels with
+// two marks).
+func vietnameseLetter(ch rune) bool {
+	return ch >= 0x1EA0 && ch <= 0x1EF9 || strings.ContainsRune("đĐơƠưƯ", ch)
+}
 
 // LangIs: lang is (in) the language code; plain "zh" is both Chinese scripts.
 func LangIs(lang Lang, code string) bool {

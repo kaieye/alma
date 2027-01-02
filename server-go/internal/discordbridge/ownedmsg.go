@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/speechcfg"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
+	"github.com/yetone/alma/server-go/internal/uilang"
 )
 
 // DiscordBot's message intake (discord-bot.ts handleMessage,
@@ -818,6 +819,20 @@ func (b *Bot) shouldRespond(channelID, sender, text string, history []*jsonx.Obj
 
 const whisperURL = "https://api.openai.com/v1/audio/transcriptions"
 
+// voiceLanguage is the language Whisper is told a voice message is in: the one
+// picked in Settings, or "" so it listens for itself. It was always Chinese,
+// which turned Russian and English speech into Chinese words (GitHub: #1805).
+func (b *Bot) voiceLanguage() string {
+	db, err := b.db()
+	if err != nil {
+		return ""
+	}
+	if k := uilang.Picked(db); k != uilang.ChineseTW {
+		return k
+	}
+	return uilang.Chinese
+}
+
 // openAIKey is getOpenAIApiKey: of the enabled OpenAI providers (newest
 // first) with a real key, the one without a base URL, else the first.
 func (b *Bot) openAIKey() string {
@@ -883,7 +898,9 @@ func (b *Bot) transcribe(path string) string {
 			part, _ := w.CreateFormFile("file", filepath.Base(path))
 			_, _ = part.Write(data)
 			_ = w.WriteField("model", "whisper-1")
-			_ = w.WriteField("language", "zh")
+			if l := b.voiceLanguage(); l != "" {
+				_ = w.WriteField("language", l)
+			}
 			_ = w.Close()
 			ctx, cancel := context.WithTimeout(b.ctx, 5*time.Minute)
 			res, err := providers.NetForward(ctx, b.s.cfg.DB, "POST", whisperURL, []providers.Header{{Name: "Authorization", Value: "Bearer " + key}, {Name: "Content-Type", Value: w.FormDataContentType()}}, buf.Bytes())
@@ -900,7 +917,11 @@ func (b *Bot) transcribe(path string) string {
 	tmp := os.TempDir()
 	ctx, cancel := context.WithTimeout(b.ctx, 180*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "whisper", path, "--model", "turbo", "--language", "zh", "--output_format", "txt", "--output_dir", tmp)
+	args := []string{path, "--model", "turbo", "--output_format", "txt", "--output_dir", tmp}
+	if l := b.voiceLanguage(); l != "" {
+		args = append(args, "--language", l)
+	}
+	cmd := exec.CommandContext(ctx, "whisper", args...)
 	if err := cmd.Run(); err != nil {
 		b.s.cfg.Logf("[DiscordBot] Whisper transcription failed for %s: %v", path, err)
 		return ""

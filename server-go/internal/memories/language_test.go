@@ -13,6 +13,8 @@ func TestMemoryLanguage(t *testing.T) {
 		{"我想用 TypeScript 写一个 CLI 工具", "Chinese"},
 		{"私はバックエンドエンジニアです", "Japanese"},
 		{"저는 백엔드 개발자입니다", "Korean"},
+		{"Я пишу серверную часть на Go", "Russian"},
+		{"Tôi viết phần máy chủ bằng Go, đừng dùng Python", "Vietnamese"},
 		{"ok 好", ""},
 		{"Please translate this into English: export const x = 1; // 好的谢谢 and also refactor the whole module", ""},
 		{"帮我看看 ~/.chatmemo/*/memory-hub/conversations 和 ~/Library/Application Support/ChatMemo/*/cache/search.sqlite 怎么备份", "Chinese"},

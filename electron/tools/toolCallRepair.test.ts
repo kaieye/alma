@@ -268,6 +268,11 @@ describe('repairToolCall', () => {
         expect('timeout' in bash2.input).toBe(false);
 
         // The limit's old name: seconds under 1000 (a script's call is not validated after this).
+        const flag = healToolInput(bashSchema, { command: 'npm test', description: 'd', run_in_background: 30_000 }, 'Bash');
+        expect(flag.input).toEqual({ command: 'npm test', description: 'd', timeout_ms: 30_000 });
+        const yes = healToolInput(bashSchema, { command: 'npm test', description: 'd', run_in_background: 1 }, 'Bash');
+        expect(yes.input).toEqual({ command: 'npm test', description: 'd', run_in_background: true });
+
         const bash3 = healToolInput(bashSchema, '{"command": "npm test", "description": "d", "timeout": "60"}', 'Bash');
         expect(bash3.input).toEqual({ command: 'npm test', description: 'd', timeout_ms: 60_000 });
 

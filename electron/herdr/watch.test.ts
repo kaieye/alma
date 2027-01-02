@@ -168,6 +168,20 @@ describe('herdr task watches', () => {
         expect(answerSteps(blind, { option: 2 })).toEqual([{ text: '2' }]);
         expect(answerSteps(blind, { submit: true })).toMatch(/no Submit/);
     });
+
+    it("writes the user's own words into Codex's open question", () => {
+        const p = (...rows: string[]) => parsePrompt(['• Queued follow-up inputs', '', ...rows, '', '  enter submit   ⌃] skip   ⇧→ main prompt'].join('\n'))!;
+        const choices = p('  Which one?', '', '  › 1. Left', '    2. Other');
+        expect(answerSteps(choices, { option: 1 })).toEqual([{ keys: ['enter'] }]);
+        expect(answerSteps(choices, { option: 2 })).toBe('option 2 takes your own words: pass --text');
+        expect(answerSteps(choices, { option: 2, text: 'both' })).toEqual([{ keys: ['down'] }, { text: 'both' }, { keys: ['enter'] }]);
+        expect(answerSteps(p('  Its name?', '', '  Type your answer'), { option: 1, text: 'main' })).toEqual([{ text: 'main' }, { keys: ['enter'] }]);
+        expect(answerSteps(p('  Its name?', '', '  ab'), { option: 1, text: 'main' })).toEqual([
+            { keys: ['backspace', 'backspace'] },
+            { text: 'main' },
+            { keys: ['enter'] },
+        ]);
+    });
 });
 
 describe('followed chats for the running-tasks list', () => {

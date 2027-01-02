@@ -403,6 +403,9 @@ struct BotRoom: Identifiable, Equatable, Sendable {
     /// a room's members think at once. nil from a Mac before that, which
     /// only says who is speaking.
     var thinkingBotIds: [String]?
+    /// Those of them whose conversation is being compacted before they
+    /// answer (`runtime.compactingBotIds`).
+    var compactingBotIds: [String]
     var budgetUsd: Double?
     var spentUsd: Double
     var paused: Bool
@@ -422,6 +425,7 @@ struct BotRoom: Identifiable, Equatable, Sendable {
         consecutiveBotTurns = j["runtime"]?["consecutiveBotTurns"]?.int ?? j["consecutiveBotTurns"]?.int ?? 0
         queuedBotIds = (j["runtime"]?["queuedBotIds"]?.array ?? []).compactMap(\.string).filter { !$0.isEmpty }
         thinkingBotIds = j["runtime"]?["thinkingBotIds"]?.array.map { $0.compactMap(\.string).filter { !$0.isEmpty } }
+        compactingBotIds = (j["runtime"]?["compactingBotIds"]?.array ?? []).compactMap(\.string)
         budgetUsd = j["budgetUsd"]?.double
         spentUsd = j["spentUsd"]?.double ?? 0
         paused = j["paused"]?.bool ?? false

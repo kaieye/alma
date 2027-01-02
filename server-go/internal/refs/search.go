@@ -18,6 +18,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/uilang"
 )
 
 // searchCtx is one search: the provider options and the ReferenceContext.
@@ -134,6 +135,9 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	if t, has := qstr(v, "lang"); has {
 		c.lang = pickerLang(t)
+	}
+	if c.lang == "" {
+		c.lang = uilang.UI(s.db())
 	}
 
 	requested := kinds

@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,15 +66,20 @@ func (r *boardAutopilotRunner) StartTrack(ctx context.Context, req autopilot.Sta
 	branch := ""
 	useHerdrWorktree := req.Worktree
 	if req.Worktree && req.Cwd != "" && req.ComputerID == "" {
-		wtBaseDir := filepath.Join(os.TempDir(), "alma-autopilot-wt", req.BoardID)
+		// Every track has a folder of its own. Not under "worktrees": up to
+		// 0.4.3287 that was one worktree all the cards of a board took from
+		// each other, and one may still be there.
+		trees := filepath.Join(os.TempDir(), "alma-autopilot-wt", req.BoardID, "tracks")
 		if r.s.filesDir != "" {
-			wtBaseDir = filepath.Join(r.s.filesDir, req.BoardID, "worktrees")
+			trees = filepath.Join(r.s.filesDir, req.BoardID, "tracks")
 		}
-		brName := "alma/" + req.CardID + "-" + req.TrackID
-		if wtPath, werr := autopilot.CreateTrackWorktree(ctx, req.Cwd, wtBaseDir, brName, req.WorktreeBase); werr == nil {
+		name := req.CardID + "-" + req.TrackID
+		if wtPath, brName, werr := autopilot.CreateTrackWorktree(ctx, req.Cwd, filepath.Join(trees, name), "alma/"+name, req.WorktreeBase); werr == nil {
 			worktreePath = wtPath
 			branch = brName
 			useHerdrWorktree = false
+		} else {
+			log.Printf("[board] a folder for %s: %v", name, werr)
 		}
 	}
 

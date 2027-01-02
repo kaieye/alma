@@ -5,6 +5,7 @@ package app
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -53,7 +54,7 @@ func (a *App) msgInterrupted(c *ui.Context, p *theme.Palette, ts *threadState, m
 	if text == "" {
 		return
 	}
-	a.msgInterruptedRow(c, p, ts, text).Margin(chatBlock, 0, 0, chatInset)
+	a.msgInterruptedRow(c, p, ts, m, text).Margin(chatBlock, 0, 0, chatInset)
 }
 
 // botIMInterrupted is the same notice under a messenger stream. The stream
@@ -61,20 +62,39 @@ func (a *App) msgInterrupted(c *ui.Context, p *theme.Palette, ts *threadState, m
 // the person's message with nothing under it, as if nobody had read it
 // (postmortem/882).
 func (a *App) botIMInterrupted(c *ui.Context, p *theme.Palette, ts *threadState) {
-	if a.generating[ts.id] || ts.data == nil || ts.lastError != "" || a.redoOf(ts) != nil || msgCutAt(ts.data.Messages) < 0 {
+	if a.generating[ts.id] || ts.data == nil || ts.lastError != "" || a.redoOf(ts) != nil {
+		return
+	}
+	i := msgCutAt(ts.data.Messages)
+	if i < 0 {
 		return
 	}
 	el, er := a.botIMExtra(ts.id)
-	a.msgInterruptedRow(c, p, ts, i18n.T("chat.replyInterrupted", "Reply interrupted")).Margin(0, botIMPadX+er, 9.75, botIMPadX+el)
+	a.msgInterruptedRow(c, p, ts, &ts.data.Messages[i], i18n.T("chat.replyInterrupted", "Reply interrupted")).Margin(0, botIMPadX+er, 9.75, botIMPadX+el)
 }
 
-// msgInterruptedRow is the notice: what happened, and the button that runs
-// the turn again.
-func (a *App) msgInterruptedRow(c *ui.Context, p *theme.Palette, ts *threadState, text string) ui.Element {
+// msgInterruptedRow is the notice: what happened, why when the reply kept it
+// (errorReason), and the button that runs the turn again.
+func (a *App) msgInterruptedRow(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, text string) ui.Element {
+	title, why, more := cutReason(m, time.Now())
 	return ui.Row(c.Key("msg-interrupted")).Padding(8, 10).Gap(6).Radius(radiusMd).Role(ui.RoleStatus).
 		Background(p.Destructive.Alpha(.06)).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, luCircleAlert).Size(13, 13).TextColor(p.Destructive).Shrink(0)
-		ui.Text(c, text).FontSize(textSm).LineHeight(1.5).TextColor(p.Destructive).Grow(1).Shrink(1)
+		icon := ui.Icon(c, luCircleAlert).Size(13, 13).TextColor(p.Destructive).Shrink(0)
+		if title == "" && why == "" {
+			ui.Text(c, text).FontSize(textSm).LineHeight(1.5).TextColor(p.Destructive).Grow(1).Shrink(1)
+		} else {
+			icon.AlignSelf(ui.Start).Margin(3, 0, 0, 0) // beside what happened, not the middle of the block
+			ui.Column(c.Key("why")).Gap(1).Grow(1).Shrink(1).Children(func() {
+				head := i18n.T("chat.replyInterrupted", "Reply interrupted")
+				if title != "" {
+					head += " · " + title
+				}
+				ui.Text(c, head).FontSize(textSm).LineHeight(1.5).TextColor(p.Destructive)
+				if why != "" {
+					a.errorReason(c, p, ts, why, more)
+				}
+			})
+		}
 		switch a.retryTurnKind(ts.id) { // retry_key.go
 		case retryTurnAgain:
 			if a.a1ErrKeyed(c, p, "retry", i18n.T("chat.retryTurn", "Retry"), a.retryTurnKeys(ts.id, retryTurnAgain)) {

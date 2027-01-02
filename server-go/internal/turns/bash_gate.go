@@ -25,6 +25,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
+	"github.com/yetone/alma/server-go/internal/uilang"
 )
 
 // errBashGateNode: Node's gate decides this command.
@@ -93,30 +94,6 @@ func bashLocalAnalysis(command, root string, extra []string) (bashAnalysis, bool
 		return bashAnalysis{needsPermission: true, description: "Execute: " + trimmed, riskLevel: "medium", mightModifyFiles: bashMightModifyFiles(trimmed)}, true
 	}
 	return bashAnalysis{}, false
-}
-
-// bashLanguageNames is LANGUAGE_NAMES.
-var bashLanguageNames = map[string]string{"en": "English", "zh": "Chinese (Simplified)", "ja": "Japanese", "ko": "Korean"}
-
-// bashAnalysisLanguageName is LANGUAGE_NAMES[getUserLanguage()] || 'English'
-// for the settings' general.language.
-func bashAnalysisLanguageName(v any) (string, error) {
-	if !jsonx.Truthy(v) {
-		return "English", nil
-	}
-	switch x := v.(type) {
-	case string:
-		if jsObjectProtoKeys[x] { // LANGUAGE_NAMES[x] is Object.prototype's
-			return "", errBashGateNode
-		}
-		if n, ok := bashLanguageNames[x]; ok {
-			return n, nil
-		}
-		return "English", nil
-	case []any:
-		return "", errBashGateNode // String(array) could name a language
-	}
-	return "English", nil
 }
 
 // bashAnalysisPrompt is getBashAnalysisPrompt.
@@ -268,14 +245,7 @@ func (t *turn) bashAnalyze(ctx context.Context, command, root string) (bashAnaly
 	if !ok {
 		return bashDefaultAnalysis(command), nil
 	}
-	lang, err := toolmodel.Setting(db, "general", "language")
-	if err != nil {
-		return bashAnalysis{}, gateNodeBecause("language setting")
-	}
-	languageName, err := bashAnalysisLanguageName(lang)
-	if err != nil {
-		return bashAnalysis{}, gateNodeBecause("language name")
-	}
+	languageName := uilang.Name(uilang.UI(db))
 	// Only the timeout aborts the call, not the turn's stop.
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), toolmodel.CallTimeout(db, bashAnalysisTimeout))
 	defer cancel()

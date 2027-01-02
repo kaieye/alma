@@ -213,6 +213,9 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 		}
 	}
 	if method == "agent.prompt" {
+		if err := r.bangWithoutFolder(p); err != nil { // folder_gone.go
+			return nil, err
+		}
 		for _, takes := range []func(*jsonx.Object) (bool, error){r.opencodePrompt, r.dimPrompt} {
 			if done, err := takes(p); err != nil {
 				return nil, err

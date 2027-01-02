@@ -20,9 +20,25 @@ var bashTimeoutDigits = lazyre.New(`^[0-9]+(\.[0-9]+)?$`)
 // under, the ones that say their unit first.
 var bashTimeoutNames = []string{"timeoutSeconds", "timeout_seconds", "timeout"}
 
-// hasBashTimeoutAlias: the limit is written under one of bashTimeoutNames.
+// limitInBackground is the limit in the place of the yes or no beside it:
+// some models write `run_in_background: 30000` and mean the 30 seconds
+// (#1836). 0 and 1 are a yes or no.
+func limitInBackground(in *jsjson.Object) (float64, bool) {
+	v, _ := in.Get("run_in_background")
+	if s, ok := v.(string); ok && bashTimeoutDigits.MatchString(s) {
+		if n, err := strconv.ParseFloat(s, 64); err == nil {
+			v = n
+		}
+	}
+	n, ok := v.(float64)
+	return n, ok && n != 0 && n != 1
+}
+
+// hasBashTimeoutAlias: the limit is written in one of the other places
+// bashInput reads.
 func hasBashTimeoutAlias(in *jsjson.Object) bool {
-	return slices.ContainsFunc(bashTimeoutNames, in.Has)
+	_, misplaced := limitInBackground(in)
+	return misplaced || slices.ContainsFunc(bashTimeoutNames, in.Has)
 }
 
 // bashInput is bashInput.ts's: Bash's input with a `timeout`, the limit's old
@@ -30,7 +46,8 @@ func hasBashTimeoutAlias(in *jsjson.Object) bool {
 // size does: under 1000 is seconds (at most the ten minutes a command may
 // have), the rest is milliseconds (postmortem 491). `timeoutSeconds` and
 // `timeout_seconds`, other harnesses' names (#1629), are seconds whatever
-// their size. An explicit `timeout_ms` wins.
+// their size. A number in `run_in_background` is read as a `timeout` too. An
+// explicit `timeout_ms` wins.
 func bashInput(v any) any {
 	in, ok := v.(*jsjson.Object)
 	if !ok || in == nil || !hasBashTimeoutAlias(in) {
@@ -49,6 +66,12 @@ func bashInput(v any) any {
 		if x, _ := in.Get(k); x != nil && !jsjson.IsUndefined(x) {
 			name, timeout = k, x
 			break
+		}
+	}
+	if n, misplaced := limitInBackground(out); misplaced {
+		out.Delete("run_in_background")
+		if name == "" && n > 0 {
+			name, timeout = "timeout", n
 		}
 	}
 	if out.Has("timeout_ms") || name == "" {

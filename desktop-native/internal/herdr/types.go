@@ -153,6 +153,9 @@ type Pane struct {
 	UsageLimit *PaneUsageLimit
 	// Disconnected is set when the agent exited to a bare shell with a resume hint.
 	Disconnected *PaneDisconnected
+	// FolderGone is the chat's folder when it isn't there any more
+	// (folder_gone), "" otherwise.
+	FolderGone string
 	// ScheduledResume is set when an auto-resume "Continue" send is armed on the server.
 	ScheduledResume *PaneScheduledResume
 	// ScheduledSend is the message the server sends by itself at a time
@@ -406,6 +409,7 @@ func ParseSnapshot(v any) Snapshot {
 			BlockedKind: jstr(p, "blocked_kind"), UsageLimit: usageLimit, Disconnected: disc, ScheduledResume: schedResume,
 			ScheduledSend:  ParseScheduledSend(p["scheduled_send"]),
 			PermissionMode: jstr(p, "permission_mode"),
+			FolderGone:     jstr(p, "folder_gone"),
 			Account:        parseAccount(p["account"]),
 			MachineID:      jstr(p, "machine_id"), TerminalID: jstr(p, "terminal_id"),
 		})

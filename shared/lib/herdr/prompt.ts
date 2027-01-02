@@ -11,6 +11,8 @@ export interface PromptOption {
     checked: boolean | null;
     /** Keys that answer this option in place of its number or cursor movement (strict/drafting omp approval). */
     keys?: string[][];
+    /** The row takes the user's own words, sent with Enter: how many characters are in it now, to be erased first. */
+    erase?: number;
 }
 
 /** What the question is about, from the panel above it. */
@@ -61,7 +63,7 @@ export const isWriteIn = (label: string): boolean => label === 'Write-in...' || 
 /** Whether the option takes the user's own words: Claude Code's "Type something" row, agy's "Write-in...". */
 export function isFreeText(p: PendingPrompt, i: number): boolean {
     const option = p.options[i];
-    if (option.label.startsWith('Type something') || isWriteIn(option.label)) return true;
+    if (option.erase !== undefined || option.label.startsWith('Type something') || isWriteIn(option.label)) return true;
     if (!p.submit || option.checked === null) return false;
     let last = -1;
     p.options.forEach((o, k) => o.checked !== null && (last = k));
@@ -138,6 +140,8 @@ export function parsePrompt(screen: string): PendingPrompt | null {
     let whole = blankHcNotes(screen.split('\n'));
     const omp = ompApproval(whole);
     if (omp) return omp;
+    const codexQueued = codexQueuedPrompt(whole);
+    if (codexQueued) return codexQueued;
     const off = Math.max(0, whole.length - 40);
     let raw = whole.slice(off);
     // A panel beside the prompt (Claude Code's diff view) shares its rows: keep only what is left of the divider.
@@ -568,6 +572,151 @@ export function ompApproval(lines: string[]): PendingPrompt | null {
     return parseOmpApproval(lines)?.prompt ?? null;
 }
 
+const CODEX_QUEUED_COUNT = /^(?:[•●·]\s*)?\?\s+(\d+)\s+questions?\b/i;
+const CODEX_QUEUED_HINT = /(?:⇧←|shift\+(?:←|left))\s+to\s+answer\b/i;
+
+/**
+ * Codex CLI 0.180+ queues non-blocking request_user_input_async questions
+ * collapsed at the bottom of the TUI ("? N question(s)" + "⇧← to answer").
+ * Returns the row of the hint and queued question count, or null.
+ */
+export function codexQueuedInfo(lines: string[]): { row: number; count: number } | null {
+    const start = Math.max(0, lines.length - 25);
+    for (let i = lines.length - 1; i >= start; i--) {
+        const t = lines[i].replace(FRAME, '');
+        if (!CODEX_QUEUED_HINT.test(t)) continue;
+        for (let j = i - 1, seen = 0; j >= start && seen < 2; j--) {
+            const prev = lines[j].replace(FRAME, '');
+            if (!prev) continue;
+            seen++;
+            const m = CODEX_QUEUED_COUNT.exec(prev);
+            if (m) {
+                const count = parseInt(m[1], 10);
+                if (count > 0) return { row: i, count };
+            }
+        }
+    }
+    return null;
+}
+
+/** Where Codex asks the user something, in the input box's place or over it; -1 for nowhere. */
+export function codexQueuedRow(lines: string[]): number {
+    return codexPanel(lines)?.row ?? codexQueuedInfo(lines)?.row ?? -1;
+}
+
+// The question Codex opens takes the input box's place and ends the screen with its own keys: "enter submit   ⌃] skip   ⇧→ main prompt".
+const PANEL_HEAD = /^(?:[•●·]\s*)?Queued follow-up inputs$/;
+const PANEL_KEYS = /(?:⌃|\^|ctrl\s?\+\s?)\]\s+skip\b/i;
+const PANEL_TIPS = /^(?:option \d+\/\d+|\S+\s+(?:submit|accept)|option \d+\/\d+\s+\S+\s+(?:submit|accept))$/;
+const PANEL_ALL = /\boption \d+\/(\d+)\b/;
+const PANEL_OF = /^(\d+) of (\d+)$/;
+const PANEL_ROW = /^(›\s+)?(\d+)\.\s+(.*)$/;
+
+/**
+ * The open question of Codex's queue: its choices, the last of them for the
+ * user's own words, or a field alone. The row of its keys, and the question.
+ * As desktop-native's codexPanel.
+ */
+function codexPanel(lines: string[]): { row: number; prompt: PendingPrompt } | null {
+    const at = (i: number) => lines[i].replace(FRAME, '');
+    let foot = -1;
+    for (let i = lines.length - 1, under = 0; i >= Math.max(0, lines.length - 25) && under <= 3; i--) {
+        if (PANEL_KEYS.test(at(i))) {
+            foot = i;
+            break;
+        }
+        if (at(i)) under++;
+    }
+    if (foot < 0) return null;
+    let head = foot - 1;
+    while (head >= Math.max(0, foot - 60) && !PANEL_HEAD.test(at(head))) head--;
+    if (head < Math.max(0, foot - 60)) return null;
+    // A narrow pane puts the first keys on rows of their own.
+    let end = foot;
+    while (end > head + 1 && PANEL_TIPS.test(at(end - 1))) end--;
+    const hints = lines
+        .slice(end)
+        .map(l => l.replace(FRAME, ''))
+        .filter(Boolean)
+        .join('   ');
+
+    // Blank rows part the messages that wait, the question and its answer.
+    const parts: string[][] = [[]];
+    for (let i = head + 1; i < end; i++) {
+        const t = at(i);
+        if (t) parts[parts.length - 1].push(t);
+        else if (parts[parts.length - 1].length) parts.push([]);
+    }
+    if (!parts[parts.length - 1].length) parts.pop();
+    while (parts.length && parts[0][0].startsWith('↳')) parts.shift();
+    if (parts.length && PANEL_OF.test(parts[0][0])) {
+        parts[0].shift();
+        if (!parts[0].length) parts.shift();
+    }
+    const answer = parts.pop();
+    if (!answer) return null;
+
+    const all = Number(PANEL_ALL.exec(hints)?.[1] ?? 0);
+    const first = answer.findIndex(l => PANEL_ROW.test(l));
+    let options: PromptOption[];
+    let cursor: number | null = 0;
+    if (first >= 0 && (all > 0 || answer.some(l => PANEL_ROW.exec(l)?.[1]))) {
+        if (first > 0) parts.push(answer.slice(0, first));
+        options = codexPanelChoices(answer.slice(first), all);
+        cursor = options.findIndex(o => o.selected);
+        if (cursor < 0) cursor = null;
+    } else {
+        const words = answer.reduce(promptJoin, '');
+        const empty = words === 'Type your answer';
+        const erase = empty ? 0 : [...words].length + answer.length - 1;
+        options = [{ number: '1', label: empty ? 'Type something' : words, selected: true, checked: null, erase }];
+    }
+    const question = parts.map(part => part.reduce(promptJoin, '')).join('\n');
+    return { row: foot, prompt: { question: question || null, options, context: null, submit: null, cursor, hints } };
+}
+
+/** The numbered rows; `all` is how many there are when some are off the screen, 0 when every one shows. */
+function codexPanelChoices(rows: string[], all: number): PromptOption[] {
+    const options: PromptOption[] = [];
+    let wraps = 0;
+    for (const l of rows) {
+        const m = PANEL_ROW.exec(l);
+        const last = options[options.length - 1];
+        if (m && (!last || Number(m[2]) === Number(last.number) + 1)) {
+            options.push({ number: m[2], label: m[3], selected: !!m[1], checked: null });
+            wraps = 0;
+        } else {
+            last.label = promptJoin(last.label, l);
+            wraps++;
+        }
+    }
+    const own = options[options.length - 1];
+    if (all > 0 && Number(own.number) !== all) return options;
+    own.erase = [...own.label].length + wraps;
+    if (own.label === 'Other' || own.label === 'Other (write an answer)') {
+        own.label = 'Type something';
+        own.erase = 0;
+    }
+    return options;
+}
+
+export function codexQueuedPrompt(lines: string[]): PendingPrompt | null {
+    const open = codexPanel(lines);
+    if (open) return open.prompt;
+    const info = codexQueuedInfo(lines);
+    if (!info) return null;
+    const question = info.count > 1 ? `${info.count} questions waiting` : '1 question waiting';
+    const label = info.count > 1 ? 'Answer questions (⇧←)' : 'Answer question (⇧←)';
+    return {
+        question,
+        options: [{ number: '1', label, selected: false, checked: null, keys: [['shift+left']] }],
+        context: null,
+        submit: null,
+        cursor: null,
+        hints: '⇧← to answer',
+    };
+}
+
 /**
  * agy's footer when it gives no keys: "? for shortcuts", "Press up to edit queued messages" while a message waits, or what
  * waits for a look and the command that opens it, "1 artifact · /artifact to review".
@@ -582,7 +731,7 @@ const AGY_FOOTER = /^(\? for shortcuts|[Pp]ress \S+ to edit queued messages|[0-9
  */
 export function inputBoxShows(screen: string): boolean {
     const lines = blankHcNotes(screen.split(/\r?\n/));
-    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return false;
+    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || codexQueuedRow(lines) >= 0) return false;
     let h = hintRow(lines);
     if (h < 0) {
         for (let i = lines.length - 1; i >= 0; i--) {
@@ -601,7 +750,7 @@ export function inputBoxShows(screen: string): boolean {
  */
 export function dialogShows(screen: string): boolean {
     const lines = blankHcNotes(screen.split(/\r?\n/));
-    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0) return true;
+    if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || codexQueuedRow(lines) >= 0) return true;
     const h = hintRow(lines);
     return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h);
 }

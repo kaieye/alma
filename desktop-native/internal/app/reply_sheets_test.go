@@ -131,7 +131,7 @@ func TestReplySheetsShelf(t *testing.T) {
 		if gap, next := d.X-r.X-r.W, q.X-d.X-d.W; max(gap-next, next-gap) > .5 {
 			t.Errorf("%d wide: gaps of %v and %v", w, gap, next)
 		}
-		if d.W <= r.W || z.Y < r.Y+r.H || z.X != 20-replyRowOut || z.H != replyRowH {
+		if d.W <= r.W || z.Y < r.Y+r.H || z.X != 20 || z.H != replyRowH {
 			t.Errorf("%d wide: slide %+v by page %+v, archive %+v", w, d, r, z)
 		}
 		n1, _ := tt.Find("report")

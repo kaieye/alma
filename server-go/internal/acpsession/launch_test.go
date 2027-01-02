@@ -163,6 +163,29 @@ func TestResolveAcpLaunch(t *testing.T) {
 	}
 }
 
+// A Mac whose only Codex is the one ChatGPT.app comes with finds that one,
+// after any the person installed (GitHub: alma-releases#1189).
+func TestCodexOfChatGPTsApp(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX PATH shapes")
+	}
+	h := fakeHost(t, map[string]string{"PATH": "/usr/bin"})
+	h.GOOS = "darwin"
+	app := filepath.Join(h.Home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin")
+	os.MkdirAll(app, 0o755)
+	if _, v := h.AugmentedAcpPath(); strings.Contains(v, app) {
+		t.Errorf("an app without a Codex: %q", v)
+	}
+	os.WriteFile(filepath.Join(app, "codex"), []byte("x"), 0o755)
+	if _, v := h.AugmentedAcpPath(); !strings.HasSuffix(v, ":/usr/bin:"+app) && v != "/usr/bin:"+app {
+		t.Errorf("PATH %q, want it to end in %q", v, app)
+	}
+	h.GOOS = "linux"
+	if _, v := h.AugmentedAcpPath(); strings.Contains(v, app) {
+		t.Errorf("on Linux: %q", v)
+	}
+}
+
 func TestBuildAcpEnv(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX PATH shapes")
@@ -181,7 +204,7 @@ func TestBuildAcpEnv(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"PATH":             strings.Join(append(dirs, "/usr/bin"), ":"),
+		"PATH":             strings.Join(append(append(dirs, "/usr/bin"), h.codexAppDirs()...), ":"),
 		"npm_config_cache": cache, "NPM_CONFIG_CACHE": cache,
 		"CLAUDECODE": "", "ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": "tok",
 	}

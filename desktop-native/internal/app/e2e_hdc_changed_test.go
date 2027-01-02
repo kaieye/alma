@@ -107,7 +107,7 @@ func TestE2EHdcChangedFiles(t *testing.T) {
 			shot(t, tt, "hdc-changed-"+scheme)
 			r = e.find(t, "Chat.tsx")
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			e.idle(300 * time.Millisecond)
+			e.idle(700 * time.Millisecond) // the fold has shut
 			if _, ok := tt.Find("B"); ok {
 				t.Errorf("Chat.tsx's diff stayed open")
 			}
@@ -120,7 +120,7 @@ func TestE2EHdcChangedFiles(t *testing.T) {
 			// The stat hides the files again.
 			r = e.find(t, "+44")
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			e.idle(300 * time.Millisecond)
+			e.idle(700 * time.Millisecond) // the fold has shut
 			if tt.HasText("threadStateLedger.ts") {
 				t.Fatal("the files stayed shown")
 			}

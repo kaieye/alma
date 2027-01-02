@@ -151,8 +151,8 @@ func (a *App) cmpWsSelection(key string) cmpWsSel {
 			if w.homeID != nil {
 				s.id = *w.homeID
 			}
-		} else if v, ok := a.settingAt("general.defaultWorkspaceId").(string); ok {
-			s.id = v
+		} else if general, ok := a.swTree()["general"].(map[string]any); ok { // the computer the chat runs on
+			s.id, _ = general["defaultWorkspaceId"].(string)
 		}
 		s.tree, s.artifacts = w.homeTree, w.homeArtifs
 		return s

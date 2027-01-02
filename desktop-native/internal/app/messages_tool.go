@@ -397,6 +397,9 @@ func (a *App) msgResult(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		if json.Unmarshal(pt.Output, &str) == nil {
 			return str
 		}
+		if text, ok := mcpResultText(pt.Output); ok { // mcp_result.go
+			return text
+		}
 		return prettyJSON(pt.Output)
 	})
 	if a.w6Result(c, p, pt, out) { // w6_tooloutput.go: Skill Markdown, large outputs

@@ -797,9 +797,9 @@ func consolidateSingletons(clusters []*cluster) ([]*cluster, error) {
 
 // ---- skeleton -----------------------------------------------------------
 
-func clusterHeading(c *cluster) (string, error) {
+func clusterHeading(c *cluster, w *reportWords) (string, error) {
 	if c.key == "misc" {
-		return "其他零碎", nil
+		return w.misc, nil
 	}
 	if c.project != nil {
 		return *c.project, nil
@@ -812,7 +812,7 @@ func clusterHeading(c *cluster) (string, error) {
 		return "", errDefer
 	}
 	if t == "" {
-		return "未命名主题", nil
+		return w.untitled, nil
 	}
 	return t, nil
 }
@@ -824,7 +824,7 @@ func refSpan(r entityRef) string {
 	return r.label
 }
 
-func renderEntityBlock(e *entities) string {
+func renderEntityBlock(e *entities, w *reportWords) string {
 	var lines []string
 	refs := func(name string, rs []entityRef) {
 		if len(rs) == 0 {
@@ -834,7 +834,7 @@ func renderEntityBlock(e *entities) string {
 		for i, r := range rs {
 			parts[i] = refSpan(r)
 		}
-		lines = append(lines, "- **"+name+"**: "+strings.Join(parts, "、"))
+		lines = append(lines, "- **"+name+"**: "+strings.Join(parts, w.sep))
 	}
 	refs("PRs", e.prs)
 	refs("Issues", e.issues)
@@ -848,27 +848,27 @@ func renderEntityBlock(e *entities) string {
 				parts[i] = p.handle
 			}
 		}
-		lines = append(lines, "- **人**: "+strings.Join(parts, "、"))
+		lines = append(lines, "- **"+w.people+"**: "+strings.Join(parts, w.sep))
 	}
 	code := func(xs []string) string {
 		parts := make([]string, len(xs))
 		for i, x := range xs {
 			parts[i] = "`" + x + "`"
 		}
-		return strings.Join(parts, "、")
+		return strings.Join(parts, w.sep)
 	}
 	if len(e.versions) > 0 {
-		lines = append(lines, "- **版本**: "+code(e.versions))
+		lines = append(lines, "- **"+w.versions+"**: "+code(e.versions))
 	}
 	if len(e.identifiers) > 0 {
 		ids := e.identifiers
 		if len(ids) > 12 {
 			ids = ids[:12]
 		}
-		lines = append(lines, "- **关键标识**: "+code(ids))
+		lines = append(lines, "- **"+w.identifiers+"**: "+code(ids))
 	}
 	if len(e.decisions) > 0 {
-		lines = append(lines, "- **决定/产出**:\n  - "+strings.Join(e.decisions, "\n  - "))
+		lines = append(lines, "- **"+w.decisions+"**:\n  - "+strings.Join(e.decisions, "\n  - "))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -910,8 +910,6 @@ func (st reportStats) object() *jsonx.Object {
 	return o
 }
 
-var weekdayZh = []string{"日", "一", "二", "三", "四", "五", "六"}
-
 // reportDateKey is new Date(y, m - 1, d) local, for the YYYY-MM-DD keys the
 // route lets through; ok is false for a year under 100 (JS maps it to 19xx).
 func reportDateKey(k string) (time.Time, bool) {
@@ -924,21 +922,12 @@ func reportDateKey(k string) (time.Time, bool) {
 	return time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.Local), true
 }
 
-func renderSkeleton(clusters []*cluster, dateKey string, st reportStats) (string, error) {
+func renderSkeleton(clusters []*cluster, dateKey string, st reportStats, w *reportWords) (string, error) {
 	date, ok := reportDateKey(dateKey)
 	if !ok {
 		return "", errDefer
 	}
-	lines := []string{"# " + dateKey + " 周" + weekdayZh[date.Weekday()] + " 打工日记", ""}
-	head := "活跃 " + num(st.totalActiveMinutes) + " 分钟，共 " + num(st.sessionCount) + " 个 session（已分析 " + num(st.analyzedCount) + "），分到 " + num(st.clusterCount) + " 个主题。"
-	if len(st.topApps) > 0 {
-		parts := make([]string, len(st.topApps))
-		for i, a := range st.topApps {
-			parts[i] = a.app + " (" + num(a.minutes) + "m)"
-		}
-		head += " 主用：" + strings.Join(parts, "、") + "。"
-	}
-	lines = append(lines, head, "")
+	lines := []string{"# " + w.heading(dateKey, date.Weekday()), "", w.activeLine(st), ""}
 	sorted := append([]*cluster{}, clusters...)
 	cite := func(c *cluster) int { return len(c.ents.prs) + len(c.ents.issues) }
 	sort.SliceStable(sorted, func(i, j int) bool {
@@ -949,17 +938,17 @@ func renderSkeleton(clusters []*cluster, dateKey string, st reportStats) (string
 		return b.totalMs < a.totalMs
 	})
 	for _, c := range sorted {
-		heading, err := clusterHeading(c)
+		heading, err := clusterHeading(c, w)
 		if err != nil {
 			return "", err
 		}
-		lines = append(lines, "## "+heading, "_"+num(jsRound(c.totalMs/60_000))+" 分钟 · "+strconv.Itoa(len(c.sessions))+" 个 session_", "")
+		lines = append(lines, "## "+heading, w.themeLine(jsRound(c.totalMs/60_000), len(c.sessions)), "")
 		var highlights []string
 		for _, s := range c.sessions {
 			addTopics(&highlights, s.highlights)
 		}
 		if len(highlights) > 0 {
-			lines = append(lines, "**做了什么：**")
+			lines = append(lines, w.block(w.did))
 			if len(highlights) > 6 {
 				highlights = highlights[:6]
 			}
@@ -968,10 +957,10 @@ func renderSkeleton(clusters []*cluster, dateKey string, st reportStats) (string
 			}
 			lines = append(lines, "")
 		}
-		if block := renderEntityBlock(&c.ents); block != "" {
-			lines = append(lines, "**关键信息：**", block, "")
+		if block := renderEntityBlock(&c.ents, w); block != "" {
+			lines = append(lines, w.block(w.key), block, "")
 		}
-		lines = append(lines, "**时间线：**")
+		lines = append(lines, w.block(w.timeline))
 		for _, s := range c.sessions {
 			t, err := localClock(s.startedAt)
 			if err != nil {
@@ -997,13 +986,13 @@ func renderSkeleton(clusters []*cluster, dateKey string, st reportStats) (string
 const reportNarrativeSystem = `You are writing a first-person work journal for the user, based on a structured activity skeleton they give you.
 
 Hard rules:
-- Write in the same language the skeleton is in (日本語 / 中文 / English). Mirror the user's voice — terse, concrete, a little wry. Do not add greetings or meta commentary.
+- Write in {language}. Mirror the user's voice — terse, concrete, a little wry. Do not add greetings or meta commentary.
 - NEVER invent facts. Every PR number, person handle, version, identifier, URL, and decision in your output must come verbatim from the skeleton. If something isn't in the skeleton, do not add it.
 - Keep the markdown structure: one top-level "# " heading, one "## " per theme, bullets for artifacts. But feel free to tighten wording, merge redundant bullets, and add 1-2 sentences of connective prose under each heading.
 - Preserve every markdown link and code-span the skeleton provides — do not rewrite [label](url) as plain text.
 - Prefer "shipped / decided / discussed / reviewed" over "looked at / browsed / opened". If the skeleton only has vague activity with no PR/decision/version, keep it a single short line — don't pad.
-- Drop the "时间线" / "Timeline" bullets in your output unless they add information the theme-level summary loses. The journal is about what got done, not what minute it happened.
-- Order themes by importance (PRs/issues/decisions first, detours last). Keep "其他零碎" / "Misc" at the end.
+- Drop the "{timeline}" bullets in your output unless they add information the theme-level summary loses. The journal is about what got done, not what minute it happened.
+- Order themes by importance (PRs/issues/decisions first, detours last). Keep "{misc}" at the end.
 - Total length budget: ~500-900 words for a normal day. Don't pad.`
 
 // toolModelString is (await getEffectiveToolModel()).model: "" when falsy;
@@ -1139,10 +1128,12 @@ func (s *Service) generateReport(ctx context.Context, db *sql.DB, dateKey string
 		}
 		return result(md, model, float64(s.now().UnixMilli()), st.object()), nil
 	}
+	lang := reportLanguage(db, enriched)
+	words := reportWordsOf(lang)
 	if len(clusters) == 0 {
-		return write("# "+dateKey+" 打工日记\n\n今天没有可分析的活动记录。", nil)
+		return write("# "+words.heading(dateKey, date.Weekday())+"\n\n"+words.empty, nil)
 	}
-	skeleton, err := renderSkeleton(clusters, dateKey, st)
+	skeleton, err := renderSkeleton(clusters, dateKey, st, words)
 	if err != nil {
 		return nil, err
 	}
@@ -1160,7 +1151,7 @@ func (s *Service) generateReport(ctx context.Context, db *sql.DB, dateKey string
 	var narrative string
 	var modelUsed any
 	if p, m, ok := embeddings.ParseModelString(model); ok {
-		text, ok, err := s.toolText(ctx, p, m, reportNarrativeSystem, "Here is the structured skeleton. Rewrite it into the final journal, following all rules.\n\n"+skeleton)
+		text, ok, err := s.toolText(ctx, p, m, reportNarrative(lang), "Here is the structured skeleton. Rewrite it into the final journal, following all rules.\n\n"+skeleton)
 		switch {
 		case errors.Is(err, errDefer):
 			return nil, err

@@ -244,7 +244,14 @@
     "sendFailed": "Mesaj gönderilemiyor",
     "errorDetails": {
       "show": "Detaylar ▸",
-      "hide": "Detayları Gizle ▾"
+      "hide": "Detayları Gizle ▾",
+      "rateLimit": "Çok fazla istek gönderildi. Biraz sonra yeniden deneyin.",
+      "overloaded": "Model sağlayıcısı geçici olarak aşırı yüklü.",
+      "badKey": "Kimlik doğrulanamadı. API anahtarınızı kontrol edin.",
+      "tooLong": "Sohbet, modelin bağlam sınırını aştı.",
+      "timedOut": "Sunucu yanıt vermeden istek zaman aşımına uğradı.",
+      "refused": "Sunucuya ulaşılamadı (bağlantı reddedildi).",
+      "unavailable": "Model sağlayıcısı geçici olarak kullanılamıyor."
     },
     "notConnectedYet": "Henüz Alma sunucusuna bağlı değil",
     "startedInBackground": "Arka planda başlatıldı",
@@ -2795,6 +2802,9 @@
       "badExpr": "Bir cron ifadesi beş alandan oluşur: dakika saat gün ay haftanın günü",
       "dailyAt": "Her gün {{time}}'de",
       "weekdaysAt": "Hafta içi {{time}}'de",
+      "weekendsAt": "Hafta sonu {{time}}'de",
+      "daysAt": "{{days}} {{time}}'de",
+      "monthlyAt": "Her ayın {{day}}. günü {{time}}'de",
       "model": "Model",
       "auto": "Otomatik",
       "modelAuto": "Otomatik sohbetin modelini veya yoksa varsayılan modeli kullanır",
@@ -6915,6 +6925,8 @@
       "cancelResume": "Otomatik devam etme",
       "resumeScheduled": "{{time}}'de devam edecek",
       "dismiss": "Elle yönet",
+      "folderGone": "{{name}} klasörü artık yok",
+      "folderOther": "Başka Klasör Seç",
       "disconnectedTitle": "{{name}} bağlantısı kesildi",
       "resume": "{{name}}'yi devam ettir",
       "resumeAndSend": "Devam Et & Gönder",
@@ -7239,7 +7251,13 @@
       "showAll": "Tüm {{count}} satırı göster",
       "showLess": "Daha az göster",
       "cancel": "İptal (Esc)",
-      "submit": "Gönder"
+      "submit": "Gönder",
+      "questionOf": "Soru {{n}}/{{total}}",
+      "oneWaiting": "1 soru yanıt bekliyor",
+      "manyWaiting": "{{count}} soru yanıt bekliyor",
+      "answerOne": "Soruyu yanıtla (⇧←)",
+      "answerMany": "Soruları yanıtla (⇧←)",
+      "next": "Sonraki: {{question}}"
     },
     "screen": {
       "loading": "Ekran okunuyor…",
@@ -8200,6 +8218,7 @@
     },
     "responding": "{{name}} yanıt veriyor…",
     "thinking": "{{name}} düşünüyor",
+    "compacting": "{{name}} konuşmayı özetliyor",
     "thinkingTwo": "{{a}} ve {{b}} düşünüyor",
     "thinkingMore": "{{a}} ve {{n}} daha düşünüyor",
     "errOpenDM": "Bot DM'si açılamadı: {{error}}",

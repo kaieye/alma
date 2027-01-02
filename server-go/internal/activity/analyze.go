@@ -368,11 +368,10 @@ func analyzerPrompt(db *sql.DB, sess asession) (string, error) {
 	return b.String(), nil
 }
 
-var tokenSplit = lazyre.New(`[^a-z0-9\x{4e00}-\x{9fff}]+`)
+var tokenSplit = lazyre.New(`[^\p{L}\p{M}\p{N}]+`)
 
-// tokenize is s.toLowerCase().split(/[^a-z0-9一-鿿]+/).filter(Boolean).
-// Only a-z, 0-9 and CJK survive the split, so the case mappings where JS
-// and Go differ (İ, final Σ) only ever produce separators.
+// tokenize is the words of s, lowercased, in any script: it used to keep only
+// a-z, 0-9 and Chinese, so two Russian titles never looked alike (GitHub: #1805).
 func tokenize(s string) []string {
 	parts := tokenSplit.Split(strings.Map(unicode.ToLower, s), -1)
 	out := parts[:0]

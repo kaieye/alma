@@ -42,6 +42,8 @@ private struct ChatThreadFields: Sendable, Equatable {
     /// session (`metadata.sideChat`, SideChat.swift), or a routine's run you
     /// never wrote in. `AppModel.threads` never holds one (postmortem/450).
     var isHidden: Bool
+    /// The room a hidden thread is thought in for (`metadata.botLane`).
+    var laneRoom: String? { raw["metadata"]?["botLane"]?["roomThreadId"]?.string.flatMap { $0.isEmpty || $0 == id ? nil : $0 } }
     /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
     var botDmId: String?
     /// The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox,
@@ -172,6 +174,7 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var id: String { _read { yield box.fields.id } }
     var isBackgroundRun: Bool { _read { yield box.fields.isBackgroundRun } }
     var isHidden: Bool { _read { yield box.fields.isHidden } }
+    var laneRoom: String? { box.fields.laneRoom }
     var botDmId: String? { _read { yield box.fields.botDmId } }
     var gtdStatus: String { _read { yield box.fields.gtdStatus } }
     var labelIds: [String] { _read { yield box.fields.labelIds } }

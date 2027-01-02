@@ -183,13 +183,24 @@ struct LiveLang: Hashable, Sendable {
         .init(code: "zh-Hans", name: "简体中文"), .init(code: "zh-Hant", name: "繁體中文"), .init(code: "ja", name: "日本語"),
         .init(code: "ko", name: "한국어"), .init(code: "en", name: "English"), .init(code: "fr", name: "Français"),
         .init(code: "de", name: "Deutsch"), .init(code: "es", name: "Español"),
+        .init(code: "ru", name: "Русский"), .init(code: "vi", name: "Tiếng Việt"), .init(code: "tr", name: "Türkçe"),
     ]
     static var sources: [LiveLang] {
         [.init(code: auto, name: String(localized: "Auto-detect"))] + [
             .init(code: "en", name: "English"), .init(code: "zh-Hans", name: "简体中文"), .init(code: "zh-Hant", name: "繁體中文"),
             .init(code: "ja", name: "日本語"), .init(code: "ko", name: "한국어"), .init(code: "es", name: "Español"),
             .init(code: "fr", name: "Français"), .init(code: "de", name: "Deutsch"),
+            .init(code: "ru", name: "Русский"), .init(code: "vi", name: "Tiếng Việt"), .init(code: "tr", name: "Türkçe"),
         ]
+    }
+
+    /// The phone's language as a target, English where there is no such one.
+    static func own(_ preferred: [String] = Locale.preferredLanguages) -> String {
+        let first = preferred.first ?? ""
+        if HoldToTalkWords.isTraditional(first) { return "zh-Hant" }
+        if first.hasPrefix("zh") { return "zh-Hans" }
+        let code = String(first.prefix { $0 != "-" && $0 != "_" })
+        return targets.contains { $0.code == code } ? code : "en"
     }
 
     /// The source is the target: nothing to translate, the feature is off.
@@ -295,10 +306,19 @@ final class LiveTranslator {
     @ObservationIgnored private var unsupported = false
 
     private init() {
-        mode = LiveMode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "") ?? .original
+        let mode = LiveMode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "") ?? .original
+        self.mode = mode
         translationFirst = UserDefaults.standard.string(forKey: Self.emphasisKey) == "translation"
         source = UserDefaults.standard.string(forKey: Self.sourceKey) ?? LiveLang.auto
-        target = UserDefaults.standard.string(forKey: Self.targetKey) ?? "zh-Hans"
+        if let t = UserDefaults.standard.string(forKey: Self.targetKey) {
+            target = t
+        } else {
+            // Never picked: the phone's language, kept from here on. Whoever
+            // already reads translations got 简体中文 until now and keeps it.
+            let own = mode == .original ? LiveLang.own() : "zh-Hans"
+            target = own
+            UserDefaults.standard.set(own, forKey: Self.targetKey)
+        }
     }
 
     func attach(_ backend: (any Backend)?) {

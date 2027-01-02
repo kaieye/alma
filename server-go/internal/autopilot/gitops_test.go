@@ -101,3 +101,40 @@ func TestWorktreeBootstrapSymlinks(t *testing.T) {
 		t.Fatalf("expected copied .env.local: %q err=%v", string(raw), err)
 	}
 }
+
+// What is in a track's folder is somebody's work: a folder or a branch of
+// that name only moves the new one on (GitHub: #1821).
+func TestCreateTrackWorktreeKeepsWhatIsThere(t *testing.T) {
+	ctx, repo := context.Background(), initTestRepo(t)
+	dir := filepath.Join(t.TempDir(), "tracks", "card-t1")
+	first, branch, err := CreateTrackWorktree(ctx, repo, dir, "alma/card-t1", "")
+	if err != nil || first != dir || branch != "alma/card-t1" {
+		t.Fatalf("first: %s %s %v", first, branch, err)
+	}
+	draft := filepath.Join(first, "draft.txt")
+	if err := os.WriteFile(draft, []byte("not committed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	second, branch2, err := CreateTrackWorktree(ctx, repo, dir, "alma/card-t1", "")
+	if err != nil || second != dir+"-2" || branch2 != "alma/card-t1-2" {
+		t.Fatalf("second: %s %s %v", second, branch2, err)
+	}
+	if b, err := os.ReadFile(draft); err != nil || string(b) != "not committed" {
+		t.Fatalf("the first run's draft: %q %v", b, err)
+	}
+	// The folder is gone, its branch is kept for review.
+	if err := RemoveTrackWorktree(ctx, repo, second); err != nil {
+		t.Fatal(err)
+	}
+	third, branch3, err := CreateTrackWorktree(ctx, repo, dir, "alma/card-t1", "")
+	if err != nil || third != dir+"-3" || branch3 != "alma/card-t1-3" {
+		t.Fatalf("third: %s %s %v", third, branch3, err)
+	}
+	// Another repository's card at the same path leaves it alone too.
+	if d, _, err := CreateTrackWorktree(ctx, initTestRepo(t), dir, "alma/card-t1", ""); err != nil || d == first {
+		t.Fatalf("other repository: %s %v", d, err)
+	}
+	if _, err := os.Stat(draft); err != nil {
+		t.Fatal(err)
+	}
+}

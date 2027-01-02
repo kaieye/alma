@@ -1390,6 +1390,8 @@ private struct AgentChatView: View {
     @State private var askedReplies = AskedTurn()
     /// An error agy printed only in its terminal, after the last message sent.
     @State private var failure: ScreenFailure?
+    /// The missing folder whose line was closed (AgentFolderGone.swift).
+    @State private var folderGoneClosed: String?
     /// The prompt a Stop gave back, on its way to the message field.
     /// The goal and loop sheet (AgentGoal.swift), and a command it sends.
     @State private var goalSheet: GoalSheetRequest?
@@ -1897,6 +1899,13 @@ private struct AgentChatView: View {
                             .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.24), value: hintDue && !bubblesOpened && !keyboardCrowds && GamesHint.shows(off: gamesHintOff, snoozedUntil: gamesHintSnoozedUntil))
                         }
                         .transition(.floatUp)
+                    } else if !asking, pane.agentStatus != .blocked, let path = pane.folderGone, FolderGoneStrip.shows(pane, closed: folderGoneClosed) {
+                        FolderGoneStrip(path: path, archive: agents.archivedCount != nil && HerdrArchivedChat.canArchive(pane.agent)
+                            ? { try await agents.archiveChat(pane) } : nil) {
+                            withAnimation(Motion.settle) { folderGoneClosed = path }
+                        }
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .transition(.floatUp)
                     }
                     // What the computer will type in, and when (AgentScheduledSend.swift).
                     if let send = pane.scheduledSend {
@@ -1932,6 +1941,7 @@ private struct AgentChatView: View {
                 .animation(Lead.enter, value: lead.showsStrip)
                 .animation(Lead.enter, value: legion.shows)
                 .animation(Lead.enter, value: pane.scheduledSend)
+                .animation(Motion.settle, value: pane.folderGone)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
                 // Reading back takes the room again; the pill stays.
                 .onChange(of: following) { _, now in
@@ -2461,7 +2471,13 @@ private struct AgentChatView: View {
     /// ask_user_question) still unanswered in the transcript: it waits on
     /// the person even when herdr calls it done. pi's went unseen on the
     /// phone while the desktop showed it (GitHub: alma-releases#566).
-    private var asksPerson: Bool { pendingCalls.contains { Part.questionToolNames.contains($0.name) } }
+    /// Codex panes are excluded: the server already reports both blocking
+    /// request_user_input and queued request_user_input_async as blocked,
+    /// and an async question dismissed with Esc stays `done: false` in the
+    /// transcript.
+    private var asksPerson: Bool {
+        pane.agent != "codex" && pendingCalls.contains { Part.questionToolNames.contains($0.name) }
+    }
     /// The prompt card's entrance: the card alone, eased out.
     private var promptEntrance: AnyTransition {
         let curve = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.3)
@@ -3698,7 +3714,7 @@ private struct PromptContextView: View {
                     .foregroundStyle(Theme.Text.secondary)
             }
             ForEach(Array(context.detail.enumerated()), id: \.offset) { _, line in
-                Text(line).font(.footnote).foregroundStyle(Theme.Text.primary)
+                Text(PendingPrompt.shownDetail(line)).font(.footnote).foregroundStyle(Theme.Text.primary)
             }
             if let command = context.command {
                 PromptCommandView(command: command, clipped: context.clipped && !context.fromCall, showScreen: showAll)
@@ -3992,12 +4008,12 @@ private struct AgentPromptBanner: View {
                     if let prompt, prompt.tabs.count > 1, let tab = prompt.tab {
                         PromptTabs(tabs: prompt.tabs, current: tab) { go(to: $0, from: tab, in: prompt) }
                     } else if let header = prompt?.header, !header.isEmpty {
-                        Text(header)
+                        Text(PendingPrompt.shownWords(header))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Theme.Text.secondary)
                             .lineLimit(1)
                     }
-                    Text(prompt?.question ?? String(localized: "Waiting for you"))
+                    Text(prompt?.question.map(PendingPrompt.shownWords) ?? String(localized: "Waiting for you"))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(3)
                         .contentTransition(.interpolate)
@@ -4089,7 +4105,7 @@ private struct AgentPromptBanner: View {
                                             .accessibilityIdentifier("prompt-draft")
                                     } else {
                                         VStack(alignment: .leading, spacing: 3) {
-                                            Text(option.label).foregroundStyle(Theme.Text.primary)
+                                            Text(PendingPrompt.shownWords(option.label)).foregroundStyle(Theme.Text.primary)
                                             if let detail = option.detail {
                                                 Text(detail)
                                                     .font(.caption)
@@ -4949,11 +4965,12 @@ struct AgentComposer: View, Equatable {
     /// A list over the field is open: "/" commands or mentions.
     private var listShown: Bool { slashQuery != nil || mentionQuery != nil }
 
-    /// An empty composer offers the microphone where Send would be.
+    /// An empty composer offers the microphone where Send would be, unless
+    /// voice input is hidden (Features to Show; GitHub: #1813).
     private var showsMic: Bool {
         // A held mic stays under the finger, or the touch is lost.
         if micHeld { return true }
-        return dictation.state == .idle && !sending && attachments.isEmpty
+        return app?.settings.shows(.voiceInput) != false && dictation.state == .idle && !sending && attachments.isEmpty
             && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 

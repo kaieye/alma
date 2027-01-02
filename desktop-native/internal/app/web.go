@@ -19,6 +19,9 @@ func webDownloadURL(u, filename string) {
 	}
 }
 
+// webReload loads the page again (web_js.go).
+func webReload() {}
+
 // webPrefRead and webPrefWrite keep a prefs file in the page's
 // localStorage (web_js.go); the desktop app keeps it on disk instead.
 func webPrefRead(name string) ([]byte, bool) { return nil, false }

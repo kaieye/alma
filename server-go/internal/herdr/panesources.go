@@ -269,6 +269,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		SessionTitle:    s.Readers.SessionTitle,
 		LastActive:      s.Active.Minute,
 		RemoteAddress:   s.RemoteAddress,
+		FolderGone:      NewFolderGone(redecorate).Look,
 		PaneHealth:        s.Readers.PaneHealth,
 		PaneAccountError:  s.Readers.PaneAccountError,
 		StaleBlocked:      s.Readers.StaleBlocked,

@@ -24,8 +24,8 @@ user-select:none;-webkit-user-select:none;cursor:default;outline:none}
 .mygo-menu-item.on>.accel{opacity:.8}
 .mygo-menu-item[aria-disabled=true]{opacity:.35}
 .mygo-menu-separator{height:1px;margin:5px 10px;background:rgba(0,0,0,.12)}
-@media (prefers-color-scheme:dark){.mygo-menu{color:#f5f5f7;background:rgba(40,40,42,.96);box-shadow:0 0 0 .5px rgba(255,255,255,.18),0 8px 24px rgba(0,0,0,.4)}
-.mygo-menu-separator{background:rgba(255,255,255,.14)}}
+.mygo-menu.dark{color:#f5f5f7;background:rgba(40,40,42,.96);box-shadow:0 0 0 .5px rgba(255,255,255,.18),0 8px 24px rgba(0,0,0,.4)}
+.mygo-menu.dark>.mygo-menu-separator{background:rgba(255,255,255,.14)}
 `
 
 var menuStyled bool
@@ -146,7 +146,11 @@ func (p *popup) open(m *platform.Menu, x, y float64, level int, choose func(int)
 	}
 	doc := js.Global().Get("document")
 	el := doc.Call("createElement", "div")
-	el.Set("className", "mygo-menu")
+	class := "mygo-menu"
+	if (theme{p.b}).IsDark() { // the app's own choice, which need not be the browser's
+		class += " dark"
+	}
+	el.Set("className", class)
 	el.Call("setAttribute", "role", "menu")
 	if p.rtl {
 		el.Call("setAttribute", "dir", "rtl")

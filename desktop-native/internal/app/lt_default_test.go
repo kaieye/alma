@@ -5,7 +5,7 @@ import "testing"
 // Live translation's target, never set, follows the text selection's
 // "Translate into", or else the UI language (Discord: humorce).
 func TestLiveTranslateTargetFollowsTranslateInto(t *testing.T) {
-	for in, want := range map[string]string{"zh-CN": "zh-Hans", "zh-TW": "zh-Hant", "zh": "zh-Hans", "en": "en", "ja": "ja", "ko": "ko", "xx": "zh-Hans"} {
+	for in, want := range map[string]string{"zh-CN": "zh-Hans", "zh-TW": "zh-Hant", "zh": "zh-Hans", "en": "en", "ja": "ja", "ko": "ko", "ru": "ru", "vi": "vi", "tr": "tr", "xx": "zh-Hans"} {
 		if got := ltDefaultTarget(in); got != want {
 			t.Errorf("ltDefaultTarget(%q) = %q, want %q", in, got, want)
 		}

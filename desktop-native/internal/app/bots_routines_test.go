@@ -29,7 +29,8 @@ func TestBotRoutineSchedule(t *testing.T) {
 		{"every", "1h30m", "Every 1h30m"},
 		{"cron", "0 9 * * *", "Every day at 09:00"},
 		{"cron", "30 18 * * 1-5", "Weekdays at 18:30"},
-		{"cron", "0 9 * * 1", "0 9 * * 1"},
+		{"cron", "0 9 * * 1", "Mon at 09:00"},
+		{"cron", "0 9 1 1 *", "0 9 1 1 *"},
 	}
 	for _, c := range cases {
 		if got := botRoutineSchedule(api.CronJob{ScheduleType: c.typ, Schedule: c.sch}); got != c.want {

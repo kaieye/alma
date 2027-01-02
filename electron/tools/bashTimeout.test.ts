@@ -30,10 +30,19 @@ describe("Bash's time limit", () => {
         [{ timeout_seconds: 1.5 }, 1_500],
         [{ timeoutSeconds: 1_200 }, 600_000],
         [{ timeoutSeconds: 90, timeout_ms: 5_000 }, 5_000],
+        // The limit in the place of the yes or no beside it (#1836).
+        [{ run_in_background: 30_000 }, 30_000],
+        [{ run_in_background: '30000' }, 30_000],
+        [{ run_in_background: 30 }, 30_000],
+        [{ run_in_background: 30_000, timeout_ms: 5_000 }, 5_000],
+        [{ run_in_background: 30_000, timeout: 5 }, 5_000],
+        [{ run_in_background: -1 }, undefined],
+        [{ run_in_background: 'false' }, undefined],
     ])('%j is %s ms', async (input, ms) => {
         const r = await read(input);
         expect(r.success && (r.value as Record<string, unknown>).timeout_ms).toBe(ms);
         for (const name of ['timeout', 'timeoutSeconds', 'timeout_seconds']) expect(r.success && Object.keys(r.value as object)).not.toContain(name);
+        expect(r.success && (r.value as Record<string, unknown>).run_in_background).toBe(false);
     });
 
     it.each([{ timeout_ms: 60 }, { timeout_ms: 999 }, { timeout_ms: 600_001 }, { timeout: 0 }, { timeout: 600_001 }, { timeout: true }])(

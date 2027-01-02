@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
+	"github.com/yetone/alma/server-go/internal/uilang"
 )
 
 // B87b: GET /api/activity-recorder/suggestions — the new-chat hero's
@@ -121,33 +122,12 @@ func (s *Service) getSuggestions(ctx context.Context, force bool, lang string) (
 	return list, nil
 }
 
-// suggestionLanguageName is activitySuggestionsPrompt.ts
-// suggestionLanguageName: the model-facing name of a UI language tag (the
+// suggestionLanguageName is the model-facing name of a UI language tag (the
 // client's ?lang=, else general.language); "" when unknown, and then the
 // suggestions follow the activity log's language.
 func suggestionLanguageName(tag any) string {
-	str, ok := tag.(string)
-	if !ok {
-		return ""
-	}
-	l := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(str)), "_", "-")
-	is := func(p string) bool { return l == p || strings.HasPrefix(l, p+"-") }
-	switch {
-	case is("zh"):
-		for _, p := range []string{"zh-hant", "zh-tw", "zh-hk", "zh-mo"} {
-			if strings.HasPrefix(l, p) {
-				return "Traditional Chinese"
-			}
-		}
-		return "Simplified Chinese"
-	case is("ja"):
-		return "Japanese"
-	case is("ko"):
-		return "Korean"
-	case is("en"):
-		return "English"
-	}
-	return ""
+	str, _ := tag.(string)
+	return uilang.Name(uilang.Key(str))
 }
 
 // suggestionsSystem is buildSuggestionsSystemPrompt.

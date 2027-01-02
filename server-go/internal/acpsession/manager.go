@@ -317,6 +317,7 @@ var stoppedPromptWait = 3 * time.Second
 // reused unless its cwd, API-provider env or Ephemeral changed.
 func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*Session, error) {
 	key := SessionKey(threadID, providerID)
+	cfg = m.d.Host.found(cfg)
 	m.mu.Lock()
 	pre := m.sessions[key]
 	m.mu.Unlock()

@@ -52,38 +52,58 @@ func rcAboutErrText(err error) string {
 // rcAboutPoll is how often a download under way is read again.
 var rcAboutPoll = 1500 * time.Millisecond
 
-func (a *App) rcAbout(c *ui.Context, p *theme.Palette) {
+// rcAboutPageState is the page's state, its first read asked for.
+func (a *App) rcAboutPageState() *rcAboutPage {
 	st := pageState[rcAboutPage](&a.sw, "rc-about")
 	if st.upd == nil && !st.loading && (st.asked.IsZero() || time.Since(st.asked) > 10*time.Second) {
 		a.rcAboutLoad(st)
 	}
-	u := st.upd
+	return st
+}
+
+func (a *App) rcAbout(c *ui.Context, p *theme.Palette) {
+	st := a.rcAboutPageState()
 	sgStack(c.Key("rc-about-page"), func() {
-		sGroup(c.Key("rc-about"), p, "", func() {
-			v := "…"
-			if u != nil && u.Version != "" {
-				v = u.Version
-			}
-			aboutVersionRow(c, p, v, nil)
-			spec := sRowSpec{title: rcAboutStatus(st), desc: st.msg}
-			if u != nil {
-				if spec.desc == "" {
-					spec.desc = u.Status.Detail
-				}
-				if u.Supported {
-					spec.control = func() { a.rcAboutButtons(c, p, st) }
-				}
-				if u.Status.Status == "downloading" {
-					spec.below = func() {
-						aboutProgress(c, p, &aboutUpdate{status: "downloading", transferred: u.Status.Transferred, total: u.Status.Total, bps: u.Status.BPS})
-					}
-				}
-			}
-			sRowOf(c.Key("update"), p, spec)
-		})
+		sGroup(c.Key("rc-about"), p, "", func() { a.rcAboutRows(c, p, st) })
 	})
 	aboutRestartConfirm(c, p, "rc-about-restart", &st.restart, &st.restartP, func() { a.rcAboutInstall(st) })
 }
+
+// rcAboutRows is that Alma's version and its update.
+func (a *App) rcAboutRows(c *ui.Context, p *theme.Palette, st *rcAboutPage) {
+	u, v := st.upd, "…"
+	if u != nil && u.Version != "" {
+		v = u.Version
+	}
+	aboutVersionRow(c, p, v, nil)
+	spec := sRowSpec{title: rcAboutStatus(st), desc: st.msg}
+	if u != nil {
+		if spec.desc == "" {
+			spec.desc = u.Status.Detail
+		}
+		if u.Supported {
+			spec.control = func() { a.rcAboutButtons(c, p, st) }
+		}
+		if u.Status.Status == "downloading" {
+			spec.below = func() {
+				aboutProgress(c, p, &aboutUpdate{status: "downloading", transferred: u.Status.Transferred, total: u.Status.Total, bps: u.Status.BPS})
+			}
+		}
+	}
+	sRowOf(c.Key("update"), p, spec)
+}
+
+// aboutOfServer: the About page of a browser tab is about the server the tab
+// came from, whose updater moves that server on. The tab has no updater of
+// its own, and said "updates unsupported" of a server that can
+// (GitHub: #1840).
+var aboutOfServer = webBuild
+
+func (a *App) aboutIsServers() bool { return aboutOfServer && a.rc.parent == nil }
+
+// rcAboutReload loads the tab again, for the app of the version its server
+// was restarted into.
+var rcAboutReload = webReload
 
 // rcAboutStatus is the status line: the updater's state and version, or
 // why it could not be read.
@@ -159,6 +179,9 @@ func (a *App) rcAboutLoad(st *rcAboutPage) {
 					// waiting so the page doesn't snap back to the old version.
 					st.asked = time.Now()
 					return
+				}
+				if a.aboutIsServers() && st.restartFrom != "" && u.Version != st.restartFrom {
+					rcAboutReload()
 				}
 				st.restarting, st.restartFrom = false, ""
 				st.msg, st.msgIsErr = "", false
@@ -262,7 +285,9 @@ func (a *App) rcAboutInstall(st *rcAboutPage) {
 				st.msg, st.msgIsErr = rcAboutErrText(err), true
 			case status == "installing":
 				now := time.Now()
-				st.msg = i18n.T("settings.about.remoteRestarting", "Alma on that computer is restarting into the update.")
+				if !a.aboutIsServers() {
+					st.msg = i18n.T("settings.about.remoteRestarting", "Alma on that computer is restarting into the update.")
+				}
 				st.msgIsErr = false
 				st.upd, st.loadErr = nil, ""
 				// Don't immediately re-poll on the next frame (the host waits

@@ -35,8 +35,11 @@ type BotRoomMemberView struct {
 // SpeakingBotIDs is the same list, and SpeakingBotID its first entry, for
 // clients from before concurrent rooms. QueuedBotIDs is always empty.
 type BotRoomRuntime struct {
-	SpeakingBotID       *string  `json:"speakingBotId,omitempty"`
-	ThinkingBotIDs      []string `json:"thinkingBotIds"`
+	SpeakingBotID  *string  `json:"speakingBotId,omitempty"`
+	ThinkingBotIDs []string `json:"thinkingBotIds"`
+	// CompactingBotIDs are those of ThinkingBotIDs whose conversation is
+	// being summed up before they answer, which can take minutes.
+	CompactingBotIDs    []string `json:"compactingBotIds"`
 	SpeakingBotIDs      []string `json:"speakingBotIds"`
 	QueuedBotIDs        []string `json:"queuedBotIds"`
 	ConsecutiveBotTurns int      `json:"consecutiveBotTurns"`
@@ -249,7 +252,8 @@ func (o *Orchestrator) getHost() RoomHost {
 func (o *Orchestrator) emitRoomChanged(ctx context.Context, threadID string) {
 	if h := o.getHost(); h != nil {
 		if threadID != "" {
-			h.Broadcast(ctx, "room_state_changed", map[string]any{"threadId": threadID, "thinkingBotIds": o.roomRuntime(threadID).ThinkingBotIDs})
+			rt := o.roomRuntime(threadID)
+			h.Broadcast(ctx, "room_state_changed", map[string]any{"threadId": threadID, "thinkingBotIds": rt.ThinkingBotIDs, "compactingBotIds": rt.CompactingBotIDs})
 		} else {
 			h.Broadcast(ctx, "room_state_changed", map[string]any{})
 		}
@@ -1106,6 +1110,7 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 	}
 	if typ != "generation_completed" && typ != "generation_stopped" && typ != "generation_error" {
 		o.laneAlive(top)
+		o.laneCompacting(typ, top)
 		return
 	}
 	data, ok := jsonx.AsObject(top.Val("data"))

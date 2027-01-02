@@ -94,7 +94,7 @@ func (a *App) artExplorer(c *ui.Context, p *theme.Palette, s *artState) {
 				a.artLoadTreeRefresh(s)
 			}
 			if btn.build(c.Key("ex-fold"), p, artFIPanelLeftClose, i18n.T("fileExplorer.collapse", "Collapse explorer")).Clicked() {
-				a.artSetExplorerCollapsed(s, true)
+				a.artFoldByHand(s, true)
 			}
 		})
 	})

@@ -26,9 +26,9 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
+import { resolveSpawnableCommand, windowsNodeDirs, type SpawnableCommand } from './windows-spawn-utils';
 
-function commandCandidatesOnPath(command: string, pathValue: string = process.env.PATH || ''): string[] {
+function commandCandidatesOnPath(command: string, pathValue: string = [process.env.PATH || '', ...windowsNodeDirs()].join(path.delimiter)): string[] {
     const hasExtension = /\.[a-z0-9]+$/i.test(command);
     const extensions = process.platform === 'win32' && !hasExtension ? (process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';') : [''];
     const candidates: string[] = [];
@@ -457,6 +457,24 @@ function acpExtraPathDirs(): string[] {
     ];
 }
 
+/**
+ * Where OpenAI's Mac app keeps the Codex it comes with, for a Mac whose only
+ * Codex that is (GitHub: alma-releases#1189). It goes last on the PATH: one
+ * the person installed comes first.
+ */
+function codexAppDirs(): string[] {
+    if (process.platform !== 'darwin') return [];
+    for (const apps of [path.join(os.homedir(), 'Applications'), '/Applications']) {
+        for (const app of ['ChatGPT.app', 'Codex.app']) {
+            for (const sub of ['codex-cli/bin', '']) {
+                const dir = path.join(apps, app, 'Contents', 'Resources', sub);
+                if (existsSync(path.join(dir, 'codex'))) return [dir];
+            }
+        }
+    }
+    return [];
+}
+
 /** Case-correct PATH key (Windows uses `Path`; env access is case-insensitive but object keys are not). */
 function pathEnvKey(): string {
     if (process.platform !== 'win32') {
@@ -600,7 +618,10 @@ export function augmentedAcpPath(): { key: string; value: string } {
     const currentPath = process.env[key] || '';
     const parts = currentPath.split(path.delimiter);
     const toAdd = acpExtraPathDirs().filter(dir => existsSync(dir) && !parts.includes(dir));
-    return { key, value: toAdd.length > 0 ? `${toAdd.join(path.delimiter)}${path.delimiter}${currentPath}` : currentPath };
+    const sameDir = (a: string, b: string) =>
+        process.platform === 'win32' ? a.replace(/\\+$/, '').toLowerCase() === b.replace(/\\+$/, '').toLowerCase() : a === b;
+    const last = [...codexAppDirs(), ...windowsNodeDirs()].filter(dir => !parts.some(p => sameDir(p, dir)));
+    return { key, value: [...toAdd, currentPath, ...last].join(path.delimiter) };
 }
 
 /**

@@ -214,11 +214,13 @@ fun BotSpeakingCapsule(
     speakers: List<BotAuthorMeta>,
     startedAt: Instant?,
     modifier: Modifier = Modifier,
+    /** The one speaker's conversation is being compacted first. */
+    compacting: Boolean = false,
 ) {
     val lead = speakers.firstOrNull() ?: return
     val tint = botReadableTint(lead.color)
     val label = when (speakers.size) {
-        1 -> "${lead.name} is thinking"
+        1 -> if (compacting) "${lead.name} is compacting the conversation" else "${lead.name} is thinking"
         2 -> "${lead.name} and ${speakers[1].name} are thinking"
         else -> "${lead.name} and ${speakers.size - 1} more are thinking"
     }
@@ -872,13 +874,13 @@ fun BotsDirectorySheet(
     /** New Room alone, [withBot] in it already, with no directory under it. */
     newRoom: Boolean = false,
     withBot: String? = null,
-    /** The directory with New Bot open over it. */
+    /** New Bot alone: closed, it is back in the list it was asked from. */
     newBot: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val sheet = rememberSheetState()
     val scope = rememberCoroutineScope()
-    val path = rememberNavPath { if (newBot) listOf(BotsNavPage.NEW_BOT) else emptyList() }
+    val path = rememberNavPath()
     val edits = remember { BotEdits(app) }
 
     fun dismiss() {
@@ -894,7 +896,17 @@ fun BotsDirectorySheet(
                     path,
                     background = Theme.Surface.grouped,
                     root = {
-                        if (newRoom) CreateRoomPage(
+                        if (newBot) CreateBotPage(
+                            app = app,
+                            onBack = ::dismiss,
+                            onCreated = { bot ->
+                                app.openBotChat(bot) { tid ->
+                                    app.requestedPush = true
+                                    app.requestedThreadId = tid
+                                }
+                            },
+                            closes = true,
+                        ) else if (newRoom) CreateRoomPage(
                             app = app,
                             onBack = ::dismiss,
                             onCreated = { tid ->

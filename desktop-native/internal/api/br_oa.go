@@ -239,10 +239,21 @@ type QuotaAccount struct {
 }
 
 // QuotaReply is the answer to GET /api/quotas. Pending is that some are
-// still being read.
+// still being read. Arranged is that they come in the order a person put
+// them in; nil from a server that can't keep one.
 type QuotaReply struct {
 	Accounts []QuotaAccount `json:"accounts"`
 	Pending  bool           `json:"pending"`
+	Arranged *bool          `json:"arranged"`
+}
+
+// QuotaOrderPath keeps the accounts in the order of its ids ({"ids": […]});
+// none goes back to the usual one.
+const QuotaOrderPath = "/api/quotas/order"
+
+// OrderQuotas has the computer keep that order.
+func (c *Client) OrderQuotas(ctx context.Context, ids []string) error {
+	return c.do(ctx, http.MethodPut, QuotaOrderPath, map[string]any{"ids": append([]string{}, ids...)}, nil)
 }
 
 // QuotaPath is the route of the accounts' allowances; refresh asks the

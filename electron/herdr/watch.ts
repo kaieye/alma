@@ -536,6 +536,11 @@ export function answerSteps(p: PendingPrompt, choice: { option?: number; text?: 
             if (option.label.startsWith(WRITE_IN_OPEN)) return typed;
             return [steps === null ? { text: option.number } : { keys: [...moveKeys(steps), 'enter'] }, { until: WRITE_IN_OPEN }, ...typed];
         }
+        if (option.erase !== undefined) {
+            const keys = [...moveKeys(steps ?? 0), ...Array<string>(option.erase).fill('backspace')];
+            const open: AnswerStep[] = steps === null ? [{ text: option.number }] : [];
+            return [...open, ...(keys.length ? [{ keys }] : []), { text: words }, { keys: ['enter'] }];
+        }
         if (steps === null) return "can't see the cursor on the screen";
         const erase = option.label.startsWith('Type something') ? 0 : [...option.label].length;
         return [{ keys: [...moveKeys(steps), ...Array<string>(erase).fill('backspace')] }, { text: words }, ...(p.submit ? [] : [{ keys: ['enter'] }])];

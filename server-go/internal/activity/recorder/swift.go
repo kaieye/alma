@@ -33,6 +33,9 @@ let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
 request.recognitionLanguages = languages
 request.usesLanguageCorrection = true
+// Without this Vision reads only the script of the first language: a list that
+// starts with en-US got nothing at all from a Chinese, Japanese or Korean page.
+if #available(macOS 13.0, *) { request.automaticallyDetectsLanguage = true }
 
 let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
 do {

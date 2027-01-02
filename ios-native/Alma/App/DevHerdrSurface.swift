@@ -47,6 +47,7 @@ import SwiftUI
 /// four times a second, and its screen is the last rows of them, pushed
 /// over /ws/herdr/screen: 60 rows, or the rows the phone asks for while its
 /// keyboard is up, as a Mac's pane resized (DevScrollingPane).
+/// ALMA_DEV_HERDR_FOLDERGONE=1: p3's folder was taken away (AgentFolderGone.swift).
 /// ALMA_DEV_HERDR_SCHEDSEND=<pane>: a scheduled send waits in that chat,
 /// two hours on; =<pane>:sheet: and its sheet opens. The stand-in keeps
 /// what PUT/DELETE /api/herdr/scheduled-send set, in the snapshot.
@@ -241,6 +242,7 @@ enum DevHerdrFixture {
                                           "agent_session": ["agent": .string(agent), "kind": "id", "value": .string("s-" + id)]]
             if let kind { p["blocked_kind"] = .string(kind) }
             if asleep { p["sleeping"] = true }
+            if id == "p3", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_FOLDERGONE"] == "1" { p["folder_gone"] = "/Users/me/wt/alma-fix" }
             if let minutesAgo { p["last_active"] = .number((Date.now.timeIntervalSince1970 - minutesAgo * 60) * 1000) }
             return .object(p)
         }

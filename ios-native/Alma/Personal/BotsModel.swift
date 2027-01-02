@@ -32,6 +32,8 @@ final class BotsModel {
     /// said, and when: they light up at once, and a refresh that began
     /// before it cannot put back an older set.
     private(set) var thinkingByRoom: [String: [String]] = [:]
+    /// Those of `thinkingByRoom` whose conversation is being compacted.
+    private(set) var compactingByRoom: [String: [String]] = [:]
     private var thinkingAt: [String: Date] = [:]
     /// The bot of each open chat with one, the main chats too: BotTopics.swift.
     private(set) var chatBot: [String: String] = [:]
@@ -200,12 +202,21 @@ final class BotsModel {
         }
     }
 
+    /// Whether a room's thinking bot waits for its own conversation to be
+    /// compacted, which can take minutes.
+    func isCompacting(_ who: BotAuthorMeta, in threadId: String) -> Bool {
+        let ids = thinkingByRoom[threadId] != nil ? compactingByRoom[threadId] : room(for: threadId)?.compactingBotIds
+        return ids?.contains(who.botId) == true
+    }
+
     /// A room's change, as the Mac sends it: who is thinking comes with it.
     func handleRoomChanged(_ data: JSONValue) {
         guard let id = data["threadId"]?.string, !id.isEmpty,
               let list = data["thinkingBotIds"]?.array else { return }
         let ids = list.compactMap(\.string).filter { !$0.isEmpty }
         if thinkingByRoom[id] != ids { thinkingByRoom[id] = ids }
+        let compacting = (data["compactingBotIds"]?.array ?? []).compactMap(\.string)
+        if compactingByRoom[id] ?? [] != compacting { compactingByRoom[id] = compacting }
         thinkingAt[id] = Date()
     }
 
@@ -326,6 +337,7 @@ final class BotsModel {
                 for (id, at) in thinkingAt where at < started {
                     thinkingAt.removeValue(forKey: id)
                     thinkingByRoom.removeValue(forKey: id)
+                    compactingByRoom.removeValue(forKey: id)
                 }
                 keep((overview.raw, fetchedRooms.raw, overview.arranged))
             }
@@ -439,6 +451,7 @@ final class BotsModel {
         channelBindings = []
         speakingByThread = [:]
         thinkingByRoom = [:]
+        compactingByRoom = [:]
         thinkingAt = [:]
         loaded = false
         lastError = nil

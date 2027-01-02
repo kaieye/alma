@@ -185,6 +185,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/turnrefs"
 	"github.com/yetone/alma/server-go/internal/turns"
 	"github.com/yetone/alma/server-go/internal/turntools"
+	"github.com/yetone/alma/server-go/internal/uilang"
 	"github.com/yetone/alma/server-go/internal/updatehost"
 	"github.com/yetone/alma/server-go/internal/usage"
 	"github.com/yetone/alma/server-go/internal/userquestion"
@@ -1275,6 +1276,7 @@ func New(cfg Config) *Server {
 			tr.FixStuck = ths.FixStuckToolStates                   // G25
 			tr.DiscardFailed = ths.DiscardFailedAssistant          // G25
 			tr.RollbackReplacement = ths.RollbackFailedReplacement // G26
+			tr.MessageMetadata = ths.UpdateMessageMetadataWith     // turnerror.go
 			if turnprep.Enabled() {                                // G7c
 				tr.Prepare = func(p *nodebridge.TurnPrepareResponse) {
 					q := s.prepReqs.Take(p.GoPrepare.ID)
@@ -3294,6 +3296,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if originguard.Refuse(w, r) {
 		return // a web page, not a program of this computer
 	}
+	uilang.Hear(r)
 	originguard.Seal(w.Header(), r)
 	if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
 		idempotent.Default.Serve(w, r, http.HandlerFunc(s.serve))

@@ -362,6 +362,9 @@ func coerceValue(value any, prop any) (any, bool) {
 		}
 		return maybeFixEnumCase(value, po)
 	}
+	if n, ok := value.(float64); ok && types["boolean"] && (n == 0 || n == 1) {
+		return n == 1, true
+	}
 	if types["string"] {
 		switch x := value.(type) {
 		case float64:

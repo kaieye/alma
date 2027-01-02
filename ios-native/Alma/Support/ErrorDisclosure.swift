@@ -15,12 +15,14 @@ enum ErrorDisclosure {
         let detail: String?
     }
 
-    static func split(_ raw: String) -> Split {
+    /// `plain`: the words as they are, for a row whose title already says
+    /// what kind of failure it was.
+    static func split(_ raw: String, plain: Bool = false) -> Split {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return Split(headline: "", detail: nil) }
 
         // 1. Structured JSON provider payload embedded in error text.
-        if let idx = s.firstIndex(of: "{"),
+        if !plain, let idx = s.firstIndex(of: "{"),
            let parsed = extractJSONError(String(s[idx...])) {
             let prefix = String(s[..<idx])
                 .trimmingCharacters(in: CharacterSet(charactersIn: " :-"))
@@ -31,7 +33,7 @@ enum ErrorDisclosure {
         }
 
         // 2. Well-known HTTP / transport failures.
-        if let friendly = knownHeadline(s), friendly != s {
+        if !plain, let friendly = knownHeadline(s), friendly != s {
             return Split(headline: friendly, detail: s)
         }
 

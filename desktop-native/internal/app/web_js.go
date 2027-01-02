@@ -11,6 +11,9 @@ var webFileUI = webBuild
 
 var webDownloadURLHook func(url, filename string)
 
+// webReload loads the page again.
+func webReload() { js.Global().Get("location").Call("reload") }
+
 // webDownloadURL triggers a browser download of u as filename via a hidden
 // <a href="..." download="..."> click so the browser streams the response
 // straight to disk without buffering the file in WebAssembly memory.

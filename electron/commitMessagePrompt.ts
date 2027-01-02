@@ -11,6 +11,9 @@ export const COMMIT_MESSAGE_LANGUAGES: Record<string, string> = {
     'zh-TW': 'Traditional Chinese',
     ja: 'Japanese',
     ko: 'Korean',
+    ru: 'Russian',
+    vi: 'Vietnamese',
+    tr: 'Turkish',
 };
 
 /** The language commit messages are written in; English when unset or unknown. */

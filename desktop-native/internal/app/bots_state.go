@@ -47,6 +47,7 @@ type botsState struct {
 	// set.
 	thinking      map[string][]string
 	thinkingAt    map[string]time.Time
+	compacting    map[string][]string // those of thinking whose conversation is being compacted
 	goalCollapsed map[string]bool
 	// roomMemberAddOpen is the room whose members popover is open, and
 	// roomMembersFor the one it was last opened for, which plays its exit
@@ -82,6 +83,7 @@ func (a *App) botsEnsureMaps() {
 	if a.bots.thinking == nil {
 		a.bots.thinking = map[string][]string{}
 		a.bots.thinkingAt = map[string]time.Time{}
+		a.bots.compacting = map[string][]string{}
 	}
 	if a.bots.goalCollapsed == nil {
 		a.bots.goalCollapsed = map[string]bool{}
@@ -138,6 +140,7 @@ func (a *App) botsRefresh() {
 				for id, at := range a.bots.thinkingAt {
 					if at.Before(started) {
 						delete(a.bots.thinking, id)
+						delete(a.bots.compacting, id)
 						delete(a.bots.thinkingAt, id)
 					}
 				}
@@ -180,11 +183,13 @@ func (a *App) botsOnEvent(ev api.Event) {
 	switch ev.Type {
 	case "bot_state_changed", "room_state_changed":
 		var d struct {
-			ThreadID       string    `json:"threadId"`
-			ThinkingBotIDs *[]string `json:"thinkingBotIds"`
+			ThreadID         string    `json:"threadId"`
+			ThinkingBotIDs   *[]string `json:"thinkingBotIds"`
+			CompactingBotIDs []string  `json:"compactingBotIds"`
 		}
 		if ev.Type == "room_state_changed" && json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" && d.ThinkingBotIDs != nil {
 			a.bots.thinking[d.ThreadID] = *d.ThinkingBotIDs
+			a.bots.compacting[d.ThreadID] = d.CompactingBotIDs
 			a.bots.thinkingAt[d.ThreadID] = time.Now()
 		}
 		a.bots.dirty = true

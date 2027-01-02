@@ -295,6 +295,8 @@ const coerceValue = (value: unknown, prop: JsonSchemaLike | undefined): unknown 
         return maybeFixEnumCase(value, prop);
     }
 
+    if (types.has('boolean') && (value === 0 || value === 1)) return value === 1;
+
     if (types.has('string') && (typeof value === 'number' || typeof value === 'boolean')) {
         return String(value);
     }

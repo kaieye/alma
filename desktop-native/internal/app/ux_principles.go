@@ -24,6 +24,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -342,19 +343,19 @@ func uxKnownErrorHeadline(s string) string {
 	lo := strings.ToLower(s)
 	switch {
 	case strings.Contains(lo, "rate_limit") || strings.Contains(lo, "rate limit") || strings.Contains(lo, "429"):
-		return "Rate limit reached — try again in a moment."
+		return i18n.T("chat.errorDetails.rateLimit", "Rate limit reached — try again in a moment.")
 	case strings.Contains(lo, "overloaded") || strings.Contains(lo, "529"):
-		return "The model provider is temporarily overloaded."
+		return i18n.T("chat.errorDetails.overloaded", "The model provider is temporarily overloaded.")
 	case strings.Contains(lo, "invalid_api_key") || strings.Contains(lo, "invalid x-api-key") || strings.Contains(lo, "unauthorized") || strings.Contains(lo, "status 401") || strings.Contains(lo, "http 401"):
-		return "Authentication failed — check your API key."
+		return i18n.T("chat.errorDetails.badKey", "Authentication failed — check your API key.")
 	case strings.Contains(lo, "context_length_exceeded") || strings.Contains(lo, "maximum context length") || strings.Contains(lo, "prompt is too long"):
-		return "Conversation exceeded the model's context limit."
+		return i18n.T("chat.errorDetails.tooLong", "Conversation exceeded the model's context limit.")
 	case strings.Contains(lo, "context deadline exceeded") || strings.Contains(lo, "timed out") || strings.Contains(lo, "timeout"):
-		return "The request timed out before the server answered."
+		return i18n.T("chat.errorDetails.timedOut", "The request timed out before the server answered.")
 	case strings.Contains(lo, "connection refused") || strings.Contains(lo, "econnrefused"):
-		return "Could not reach the server (connection refused)."
+		return i18n.T("chat.errorDetails.refused", "Could not reach the server (connection refused).")
 	case strings.Contains(lo, "502 bad gateway") || strings.Contains(lo, "503 service unavailable") || strings.Contains(lo, "504 gateway"):
-		return "The upstream provider is temporarily unavailable."
+		return i18n.T("chat.errorDetails.unavailable", "The upstream provider is temporarily unavailable.")
 	}
 	return ""
 }

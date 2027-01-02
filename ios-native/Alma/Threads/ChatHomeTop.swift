@@ -221,7 +221,9 @@ struct FaceAdd<Items: View>: View {
 struct LayoutTitles<Trailing: View>: View {
     @Binding var selection: ThreadsLayout
     @ViewBuilder let trailing: () -> Trailing
+    @AppEnvironment private var app
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 15
+    private var shown: [ThreadsLayout] { ThreadsLayout.shown(app.settings) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -238,11 +240,15 @@ struct LayoutTitles<Trailing: View>: View {
             ZStack(alignment: .trailing) { trailing() }.frame(width: 44, height: 32)
         }
         .frame(minHeight: 32)
+        // The tab it stands on was hidden: back to the first.
+        .onChange(of: shown, initial: true) { _, now in
+            if !now.contains(selection) { selection = .recents }
+        }
     }
 
     private func titles(_ size: CGFloat, gap: CGFloat) -> some View {
         HStack(spacing: gap) {
-            ForEach(ThreadsLayout.allCases, id: \.self) { l in
+            ForEach(shown, id: \.self) { l in
                 let on = l == selection
                 Button {
                     guard !on else { return }

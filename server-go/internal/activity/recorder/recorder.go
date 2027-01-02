@@ -123,6 +123,8 @@ type Options struct {
 	// OCRFunc overrides platform OCR (tests). When set it runs in place of
 	// the macOS Swift helper and the Windows WinRT OcrEngine.
 	OCRFunc func(ctx context.Context, imagePath, langs string) (string, error)
+	// Language is the person's language (a uilang key); nil when unknown.
+	Language func() string
 	// PrebuiltDir is the packaged helpers (resources/activity-helpers,
 	// cmd/activity-helpers): NAME beside the NAME.swift it was built from,
 	// used while that source is this one, so a Mac without swiftc (no
@@ -1133,7 +1135,11 @@ func (r *Recorder) capture(trigger string, compareFirst bool, ts float64) (err e
 		text, err = ocrFn(ctx, filePath, langs)
 		cancel()
 	case ocrBin != "":
-		text, err = r.runOcr(ocrBin, filePath, langs)
+		own := ""
+		if r.opt.Language != nil {
+			own = r.opt.Language()
+		}
+		text, err = r.runOcr(ocrBin, filePath, ownLanguageFirst(langs, own))
 	case winOcr != nil:
 		ctx, cancel := context.WithTimeout(r.ctx, ocrTimeout)
 		text, err = winOcr.Recognize(ctx, img, filePath, langs)

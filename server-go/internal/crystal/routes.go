@@ -723,20 +723,6 @@ func normalizePrefillTag(raw string, valid map[string]bool, bare map[string]stri
 	return ""
 }
 
-// prefillFieldLabel extracts the Chinese label prefix from fieldHints[field]
-// (e.g. "definition" -> "定义"), used as a fallback if the model replies with
-// localized keys instead of English canonical keys.
-func prefillFieldLabel(field string) string {
-	h := fieldHints[field]
-	if h == "" {
-		return ""
-	}
-	if i := strings.Index(h, "——"); i > 0 {
-		return strings.TrimSpace(h[:i])
-	}
-	return strings.TrimSpace(h)
-}
-
 // unwrapPrefillObject handles models that wrap fields inside {"checklist": {...}}
 // or {"fields": {...}}.
 func unwrapPrefillObject(parsed *jsonx.Object, empty []string) *jsonx.Object {
@@ -758,18 +744,18 @@ func unwrapPrefillObject(parsed *jsonx.Object, empty []string) *jsonx.Object {
 }
 
 // lookupPrefillEntry finds field f in parsed: exact key first, then
-// case-insensitive, Chinese field label, or "<field>（...）" / "<field>(...)".
+// case-insensitive, the field's label in the prompt, or "<field>（...）" / "<field>(...)".
 func lookupPrefillEntry(parsed *jsonx.Object, f string) *jsonx.Object {
 	if eo, ok := jsonx.AsObject(parsed.Val(f)); ok && eo != nil {
 		return eo
 	}
 	wantLower := strings.ToLower(f)
-	wantLabel := prefillFieldLabel(f)
+	zh, en := fieldLabel(fieldHints, f), strings.ToLower(fieldLabel(fieldHintsEn, f))
 	for _, k := range parsed.Keys() {
 		kt := strings.TrimSpace(k)
 		kl := strings.ToLower(kt)
 		matched := kl == wantLower ||
-			(wantLabel != "" && kt == wantLabel) ||
+			(zh != "" && (kt == zh || kl == en)) ||
 			strings.HasPrefix(kl, wantLower+"（") ||
 			strings.HasPrefix(kl, wantLower+"(") ||
 			strings.HasPrefix(kl, wantLower+"：") ||
@@ -797,17 +783,9 @@ func localStamp(iso string) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-// recordedAt is a material's line prefix: "（记录于 2026-12-01 14:03）".
-func recordedAt(iso string) string {
-	if t := localStamp(iso); t != "" {
-		return "（记录于 " + t + "）"
-	}
-	return ""
-}
-
 // timeSpan is the 时间 field drawn from the materials: their day, or first
 // to last day.
-func timeSpan(sources []source) string {
+func timeSpan(lang string, sources []source) string {
 	var days []string
 	for _, s := range sources {
 		if t := localStamp(s.at); t != "" {
@@ -821,11 +799,11 @@ func timeSpan(sources []source) string {
 	if days[0] == days[len(days)-1] {
 		return days[0]
 	}
-	return days[0] + " 至 " + days[len(days)-1]
+	return daysBetween(lang, days[0], days[len(days)-1])
 }
 
-// sourceSummary is the 来源 field drawn from the materials: "2 段对话、1 条笔记".
-func sourceSummary(sources []source) string {
+// sourceSummary is the 来源 field drawn from the materials.
+func sourceSummary(lang string, sources []source) string {
 	turns, notes := 0, 0
 	for _, s := range sources {
 		switch {
@@ -835,14 +813,7 @@ func sourceSummary(sources []source) string {
 			notes++
 		}
 	}
-	var parts []string
-	if turns > 0 {
-		parts = append(parts, strconv.Itoa(turns)+" 段对话")
-	}
-	if notes > 0 {
-		parts = append(parts, strconv.Itoa(notes)+" 条笔记")
-	}
-	return "来自 " + strings.Join(parts, "、")
+	return drawnFrom(lang, turns, notes)
 }
 
 func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -918,7 +889,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		return httpx.ErrDefer
 	}
 	var empty []string
-	var existing []string
+	var existing [][2]string
 	for _, f := range fields {
 		e, _ := entryOf(clv, f)
 		if e == nil {
@@ -933,11 +904,7 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		if trimmed == "" {
 			empty = append(empty, f)
 		} else {
-			label := f
-			if lbl := prefillFieldLabel(f); lbl != "" {
-				label += "（" + lbl + "）"
-			}
-			existing = append(existing, "- "+label+"："+slice16(trimmed, 300))
+			existing = append(existing, [2]string{f, slice16(trimmed, 300)})
 		}
 	}
 	if len(empty) == 0 {
@@ -951,24 +918,9 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	if !isObj || s.Bridge == nil {
 		return httpx.ErrDefer
 	}
-	system := "你是一个资料整理员。根据来源材料，为对象「" + c.Name + "」预填清单字段。\n" + prefillSystemTail
-	lines := []string{"待填字段:"}
-	for _, f := range empty {
-		if h := fieldHints[f]; h != "" {
-			lines = append(lines, "- "+f+"："+h)
-		} else {
-			lines = append(lines, "- "+f)
-		}
-	}
-	if len(existing) > 0 {
-		lines = append(lines, "", "已填字段（供参考，勿重复输出）:")
-		lines = append(lines, existing...)
-	}
-	lines = append(lines, "", "材料:")
-	for _, src := range sources {
-		lines = append(lines, "["+src.tag+"]"+recordedAt(src.at)+" "+src.text)
-	}
-	raw, got, err := s.Bridge.CrystalSmallText(ctx, system, strings.Join(lines, "\n"))
+	lang, asks := prefillLang(db, c.Name, sources)
+	system := prefillSystem(lang, asks, c.Name)
+	raw, got, err := s.Bridge.CrystalSmallText(ctx, system, prefillQuestion(lang, empty, existing, sources))
 	if err != nil || !got || raw == "" {
 		return plain(w, r, 503, "no model available for prefill")
 	}
@@ -1042,12 +994,12 @@ func (s *Service) prefill(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		for i, src := range sources {
 			tags[i] = src.tag
 		}
-		cl.Set("source", event("value", sourceSummary(sources), "sources", tags))
+		cl.Set("source", event("value", sourceSummary(lang, sources), "sources", tags))
 		filled = append(filled, "source")
 	}
 	// 时间 likewise: when the materials were said or written.
 	if slices.Contains(empty, "time") && !slices.Contains(filled, any("time")) {
-		if span := timeSpan(sources); span != "" {
+		if span := timeSpan(lang, sources); span != "" {
 			tags := make([]any, len(sources))
 			for i, src := range sources {
 				tags[i] = src.tag

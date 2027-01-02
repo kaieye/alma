@@ -78,6 +78,7 @@ actor DemoComputer {
     private var tasks: [String: Task<Void, Never>] = [:]
 
     private var settings = DemoData.settings
+    private var quotaOrder: [String] = []
     private var threads: [String: JSONValue] = [:]
     private var messages: [String: [JSONValue]] = [:]
 
@@ -183,11 +184,23 @@ actor DemoComputer {
         case "cron": answerRoutines(method, rest, body)
         case "memories": answerMemories(method, rest, query)
         case "alma": rest == ["vitals"] ? ["level": "awake", "mood": .number(0.7), "energy": .number(0.8), "fatigue": .number(0.2), "valence": .number(0.6)] : nil
-        case "quotas": DemoData.quotas
+        case "quotas": answerQuotas(rest, body)
         case "usage": rest == ["stats"] ? DemoData.usage(period: query["period"] ?? "month") : nil
         default: nil
         }
         return json.map { Answer(json: $0) } ?? Answer(status: 404)
+    }
+
+    private func answerQuotas(_ rest: [String], _ body: JSONValue?) -> JSONValue? {
+        if rest == ["order"] {
+            quotaOrder = body?["ids"]?.array?.compactMap(\.string) ?? []
+            return ["success": true]
+        }
+        var all = DemoData.quotas.object ?? [:]
+        let accounts = all["accounts"]?.array ?? []
+        all["accounts"] = .array(quotaOrder.compactMap { id in accounts.first { $0["id"]?.string == id } } + accounts.filter { !quotaOrder.contains($0["id"]?.string ?? "") })
+        all["arranged"] = .bool(!quotaOrder.isEmpty)
+        return .object(all)
     }
 
     /// A patch, group by group, as the computer merges one.

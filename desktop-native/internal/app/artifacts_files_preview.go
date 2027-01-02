@@ -31,7 +31,7 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 				BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				if (artFIBtn{size: 19.5, radius: radiusSm, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}).
 					build(c.Key("pv-open-ex"), p, artFIPanelLeftOpen, i18n.T("artifactsUi.showExplorer", "Show explorer")).Clicked() {
-					a.artSetExplorerCollapsed(s, false)
+					a.artFoldByHand(s, false)
 				}
 			})
 		}
@@ -174,7 +174,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 		Background(a.c1ArtHeadBg(p, v)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Clip().Children(func() {
 		if s.explorerCollapsed {
 			if btn.build(c.Key("pv-open-ex"), p, artFIPanelLeftOpen, i18n.T("artifactsUi.showExplorer", "Show explorer")).Clicked() {
-				a.artSetExplorerCollapsed(s, false)
+				a.artFoldByHand(s, false)
 			}
 		}
 		ui.Text(c, c1ArtShowPath(v.path)).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).

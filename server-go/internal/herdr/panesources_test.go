@@ -203,6 +203,7 @@ func runPaneSourcesCase(t *testing.T, c *jsonx.Object, dir string) any {
 			return func() { *stopped = true }
 		},
 	})
+	src.extras.FolderGone = nil // not in Node, and these folders are names only
 	state.PaneExtras = src.Extras
 
 	write := func(files *jsonx.Object, ago float64) {

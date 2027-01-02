@@ -207,7 +207,10 @@ type BotRoom struct {
 		// ThinkingBotIDs: every member thinking now, longest first (the
 		// members think at once). nil from a server before concurrent
 		// rooms, which only has SpeakingBotID.
-		ThinkingBotIDs      []string `json:"thinkingBotIds"`
+		ThinkingBotIDs []string `json:"thinkingBotIds"`
+		// CompactingBotIDs: those of them whose conversation is being
+		// summed up before they answer.
+		CompactingBotIDs    []string `json:"compactingBotIds"`
 		SpeakingBotIDs      []string `json:"speakingBotIds"`
 		ConsecutiveBotTurns int      `json:"consecutiveBotTurns"`
 	} `json:"runtime"`

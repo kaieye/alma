@@ -1,0 +1,158 @@
+[
+  {
+    "name": "text and the rest of the fields",
+    "output": {
+      "content": [
+        {
+          "type": "text",
+          "text": "113320 a.txt\nD:\\files\\b.txt"
+        }
+      ],
+      "structuredContent": {
+        "ok": true,
+        "schema_version": 1,
+        "status": "success",
+        "summary": "\n113320 a.txt\n"
+      }
+    },
+    "text": "113320 a.txt\nD:\\files\\b.txt\n\nok: true\nschema_version: 1\nstatus: success"
+  },
+  {
+    "name": "text only",
+    "output": {
+      "content": [
+        {
+          "type": "text",
+          "text": "one\n"
+        },
+        {
+          "type": "text",
+          "text": "two"
+        }
+      ],
+      "isError": false
+    },
+    "text": "one\ntwo"
+  },
+  {
+    "name": "the structured content again as JSON text",
+    "output": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"b\":1,\"a\":\"<x> & y\"}"
+        }
+      ],
+      "structuredContent": {
+        "a": "<x> & y",
+        "b": 1
+      }
+    },
+    "text": "{\n  \"a\": \"<x> & y\",\n  \"b\": 1\n}"
+  },
+  {
+    "name": "structured content alone",
+    "output": {
+      "content": [],
+      "structuredContent": {
+        "count": 2,
+        "rows": [
+          {
+            "id": 1
+          }
+        ],
+        "note": "first\nsecond",
+        "none": null
+      }
+    },
+    "text": "count: 2\nnote:\nfirst\nsecond\nrows: [{\"id\":1}]"
+  },
+  {
+    "name": "a bare list of blocks",
+    "output": [
+      {
+        "type": "text",
+        "text": "hello"
+      }
+    ],
+    "text": "hello"
+  },
+  {
+    "name": "a picture, a link, a resource",
+    "output": {
+      "content": [
+        {
+          "type": "image",
+          "data": "AAAA",
+          "mimeType": "image/png"
+        },
+        {
+          "type": "resource_link",
+          "uri": "file:///a.md",
+          "name": "a"
+        },
+        {
+          "type": "resource",
+          "resource": {
+            "uri": "file:///b.md",
+            "text": "# B"
+          }
+        }
+      ]
+    },
+    "text": "[image/png]\nfile:///a.md\n# B"
+  },
+  {
+    "name": "nothing said",
+    "output": {
+      "content": []
+    },
+    "text": ""
+  },
+  {
+    "name": "a tool's own object",
+    "output": {
+      "content": [
+        {
+          "type": "text",
+          "text": "x"
+        }
+      ],
+      "path": "/a"
+    },
+    "text": null
+  },
+  {
+    "name": "blocks of another kind",
+    "output": {
+      "content": [
+        {
+          "type": "diff",
+          "path": "/a"
+        }
+      ]
+    },
+    "text": null
+  },
+  {
+    "name": "a document",
+    "output": {
+      "content": "words"
+    },
+    "text": null
+  },
+  {
+    "name": "a plain list",
+    "output": [
+      {
+        "id": 1
+      }
+    ],
+    "text": null
+  },
+  {
+    "name": "a string",
+    "output": "words",
+    "text": null
+  }
+]

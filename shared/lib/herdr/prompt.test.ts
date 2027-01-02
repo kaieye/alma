@@ -5,6 +5,14 @@ import { inputBoxShows, isFreeText, parsePrompt } from './prompt';
 
 // Real agy screens, shared with every client (see its README).
 const AGY = path.join(__dirname, '..', '..', '..', 'desktop-native', 'internal', 'herdr', 'testdata', 'agy-screens');
+const CODEX_PANELS: {
+    name: string;
+    screen: string[];
+    question: string;
+    options: { number: string; label: string; erase: number }[];
+    cursor: number;
+    hints: string;
+}[] = JSON.parse(fs.readFileSync(path.join(AGY, '..', 'codex-question-panels.json'), 'utf8'));
 const agy = (name: string) => fs.readFileSync(path.join(AGY, name), 'utf8');
 
 describe('a numbered list the agent wrote is no question', () => {
@@ -102,6 +110,38 @@ describe('a numbered list the agent wrote is no question', () => {
         ].join('\n');
         expect(inputBoxShows(screen)).toBe(true);
         expect(parsePrompt(screen)).toBeNull();
+    });
+
+    it('detects Codex queued follow-up async questions and ignores plain queued messages', () => {
+        const queued = '• Queued follow-up inputs\n  ? 2 questions\n    ⇧← to answer\n\n› \n  ? for shortcuts\n';
+        expect(parsePrompt(queued)).toEqual({
+            question: '2 questions waiting',
+            options: [{ number: '1', label: 'Answer questions (⇧←)', selected: false, checked: null, keys: [['shift+left']] }],
+            context: null,
+            submit: null,
+            cursor: null,
+            hints: '⇧← to answer',
+        });
+        expect(inputBoxShows(queued)).toBe(false);
+        expect(parsePrompt('• Queued follow-up inputs\n  fix lint\n  ↑ to edit last queued message\n')).toBeNull();
+    });
+
+    // The same screens as desktop-native, server-go and the phones (X: @Puremilk_chun).
+    it.each(CODEX_PANELS.map(c => [c.name, c] as const))("reads Codex's open question: %s", (_, c) => {
+        const screen = c.screen.join('\n');
+        const p = parsePrompt(screen)!;
+        expect({ question: p.question, cursor: p.cursor, hints: p.hints }).toEqual({ question: c.question, cursor: c.cursor, hints: c.hints });
+        expect(p.options).toEqual(
+            c.options.map((o, i) => ({
+                number: o.number,
+                label: o.label,
+                selected: i === c.cursor,
+                checked: null,
+                ...(o.erase >= 0 ? { erase: o.erase } : {}),
+            }))
+        );
+        expect(p.options.map((_, i) => isFreeText(p, i))).toEqual(c.options.map(o => o.erase >= 0));
+        expect(inputBoxShows(screen)).toBe(false);
     });
 });
 

@@ -298,6 +298,8 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// What a blocked agent waits for: "ask", an answer to its question,
     /// or "approve", leave to go on. An older Mac doesn't say.
     var blockedKind: String?
+    /// The chat's folder when it isn't there any more (folder_gone).
+    var folderGone: String?
     /// The agent that left this pane mid-turn (crashed, killed), and when.
     var exitedAgent: String?
     var exitedAt: Double?
@@ -350,6 +352,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         sessionKind = j["agent_session"]?["kind"]?.string
         sessionID = j["agent_session"]?["value"]?.string
         blockedKind = j["blocked_kind"]?.string
+        folderGone = j["folder_gone"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         exitedAgent = j["agent_exited"]?["agent"]?.string
         exitedAt = j["agent_exited"]?["at"]?.double
         lastActive = j["last_active"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) }

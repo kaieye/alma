@@ -247,7 +247,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			}
 			// Named by the model from what the chat says, beside Rename
 			// rather than under More (Discord: lxcontract).
-			if !sbIsCron(t) && !botNamed && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
+			if !sbIsCron(t) && !a.persThread(t.ID) && !botNamed && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
 				close()
 			}

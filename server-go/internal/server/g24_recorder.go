@@ -44,6 +44,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
+	"github.com/yetone/alma/server-go/internal/uilang"
 )
 
 // recorderEnv tells the Node child the recorder is Go's.
@@ -168,6 +169,7 @@ func (s *Server) goRecorder(ctx context.Context) (*recorder.Recorder, error) {
 				return err
 			}
 		},
+		Language: func() string { return uilang.UI(s.DB()) },
 		// Contract tests stand fakes in for the compiled Swift helpers.
 		OCRBinary:          os.Getenv("ALMA_TEST_ACTIVITY_OCR_HELPER"),
 		InputMonitorBinary: os.Getenv("ALMA_TEST_ACTIVITY_INPUT_MONITOR"),

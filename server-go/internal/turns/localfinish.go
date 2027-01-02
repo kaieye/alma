@@ -249,6 +249,7 @@ func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnEr
 	if e == nil || e.Name == "AbortError" {
 		return resp
 	}
+	t.keepCutReason(ctx, t.storageID, e)
 	g, pub := t.localErrorPayload(e)
 	resp.GenerationError = jsonx.Marshal(g)
 	if src := t.localSource(); isAutomatedFailureNoticeSource(src) {

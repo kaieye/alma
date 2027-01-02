@@ -86,6 +86,31 @@ func isASCIIDigits(s string) bool {
 	return len(s) > 0
 }
 
+// defaultOCRLanguages is the list nobody has changed (activity.DefaultConfig).
+const defaultOCRLanguages = "en-US,zh-Hans,zh-Hant,ja"
+
+// ownLanguageFirst puts the person's language (a uilang key) in front of the
+// untouched default list: on a line that mixes scripts, Vision goes by the
+// first one, and "修复 login.tsx 里的 bug" came out as "1E login.tsx E bug".
+// A list somebody wrote stays as they wrote it, and Russian, Vietnamese and
+// Turkish are read either way.
+func ownLanguageFirst(langs, own string) string {
+	if langs != defaultOCRLanguages {
+		return langs
+	}
+	switch own {
+	case "zh":
+		return "zh-Hans,zh-Hant,en-US,ja"
+	case "zh-TW":
+		return "zh-Hant,zh-Hans,en-US,ja"
+	case "ja":
+		return "ja,en-US,zh-Hans,zh-Hant"
+	case "ko":
+		return "ko-KR,en-US,zh-Hans,zh-Hant,ja"
+	}
+	return langs
+}
+
 // parseOCRLanguages splits a comma-separated ocrLanguages string into
 // trimmed, non-empty BCP-47 tags.
 func parseOCRLanguages(raw string) []string {

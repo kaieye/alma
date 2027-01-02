@@ -78,6 +78,24 @@ type updatesRig struct {
 
 func (r *updatesRig) lock(f func()) { r.mu.Lock(); defer r.mu.Unlock(); f() }
 
+// The Codex inside ChatGPT.app comes with its version and no update: the app
+// brings the newer one, and the CLI's own updater can't write there.
+func TestNoUpdateForAnAppsOwnCodex(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.179.0"}, nil)
+	r.latest["codex"] = "0.180.0"
+	line := func() AgentLine { return r.u.Lines(context.Background(), true)[0] }
+	if l := line(); l.Version != "0.179.0" || !l.Update {
+		t.Fatalf("installed by itself: %+v", l)
+	}
+	bin := filepath.Join(t.TempDir(), "ChatGPT.app", "Contents", "Resources", "codex-cli", "bin")
+	offPathProgram(t, filepath.Join(bin, "codex"), "x")
+	r.u.o.Env = func(context.Context) []string { return []string{"PATH=" + bin} }
+	r.now = r.now.Add(time.Hour)
+	if l := line(); l.Version != "0.179.0" || l.Update {
+		t.Fatalf("inside the app: %+v", l)
+	}
+}
+
 func newUpdatesRig(t *testing.T, version map[string]string, setup *AgentSetup) *updatesRig {
 	t.Helper()
 	bin := t.TempDir()

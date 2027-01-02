@@ -160,6 +160,8 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 				a.hdcUsageLimitBar(c.Key("usage-limit"), p, s, ps)
 			case shown == "snoozed":
 				a.hdcSnoozedBar(c.Key("snoozed"), p, s, ps)
+			case shown == "folder_gone":
+				a.hdcFolderGoneBar(c.Key("folder-gone"), p, ps)
 			case shown == "prompt":
 				a.hdcPromptBanner(c.Key("prompt"), p, ps, func() { ps.focusComposer = true })
 			case shown == "working":
@@ -1042,12 +1044,12 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(0, 4.875, 0, 9.75).Children(func() {
 			q := i18n.T("herdr.prompt.waiting", "Waiting for you")
 			if prompt != nil && prompt.Question != nil {
-				q = *prompt.Question
+				q = hdcPromptWords(*prompt.Question)
 			}
 			// The header (an AskUserQuestion's) over the question it tags.
 			ui.Column(c.Key("q")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
 				if prompt != nil && prompt.Header != nil {
-					ui.Text(c.Key("header"), *prompt.Header).FontSize(12).FontWeight(600).LineHeight(1.4).
+					ui.Text(c.Key("header"), hdcPromptWords(*prompt.Header)).FontSize(12).FontWeight(600).LineHeight(1.4).
 						TextColor(p.MutedForeground).SingleLine().Ellipsis("…").TextAlign(ui.Start)
 				}
 				ui.Text(c.Key("text"), q).FontSize(13.5).LineHeight(1.4).TextColor(p.Foreground).FillWidth().TextAlign(ui.Start)
@@ -1140,7 +1142,7 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 		return
 	}
 	editing := pr.editing == o.Number
-	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(o.Label)
+	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(hdcPromptWords(o.Label))
 	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
 	at := hdcPromptKbRow(pr) == index
 	if at && pr.kbScroll {
@@ -1185,7 +1187,7 @@ func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, pr
 		} else {
 			// What the choice means, under it, from the transcript.
 			ui.Column(c.Key("label")).Grow(1).MinWidth(0).Gap(1.625).Children(func() {
-				ui.Text(c.Key("l"), o.Label).FontSize(13.5).TextColor(fg).FillWidth().TextAlign(ui.Start)
+				ui.Text(c.Key("l"), hdcPromptWords(o.Label)).FontSize(13.5).TextColor(fg).FillWidth().TextAlign(ui.Start)
 				if o.Detail != "" {
 					ui.Text(c.Key("d"), o.Detail).FontSize(12).LineHeight(1.4).MaxLines(4).Ellipsis("…").
 						TextColor(p.MutedForeground).FillWidth().TextAlign(ui.Start)
@@ -1304,7 +1306,7 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 			}
 		}
 		for i, line := range ctx.Detail {
-			ui.Text(c.Key(i), line).FontSize(12.5).LineHeight(1.4).TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start)
+			ui.Text(c.Key(i), hdcPromptDetail(line)).FontSize(12.5).LineHeight(1.4).TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start)
 		}
 		if ctx.Command != nil {
 			cmd := *ctx.Command

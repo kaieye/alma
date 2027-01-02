@@ -356,22 +356,34 @@ func sanitizeRefPart(s string) string {
 	return b.String()
 }
 
-// CreateTrackWorktree creates a fresh git worktree & branch for an additional track.
-func CreateTrackWorktree(ctx context.Context, repoRoot, baseDir, branch, startRef string) (string, error) {
+// CreateTrackWorktree makes a new worktree at dir on a new branch, and says
+// where they ended up. What is there already is somebody's work, maybe not
+// committed yet and with an agent still in it, so it stays: a folder or a
+// branch of that name only sends this one to the next free number
+// (GitHub: #1821).
+func CreateTrackWorktree(ctx context.Context, repoRoot, dir, branch, startRef string) (string, string, error) {
 	if startRef == "" {
 		startRef = "HEAD"
 	}
-	if err := os.MkdirAll(filepath.Dir(baseDir), 0o755); err != nil {
-		return "", err
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return "", "", err
 	}
-	if _, err := os.Stat(baseDir); err == nil {
-		_, _ = gitRun(ctx, repoRoot, "worktree", "remove", "--force", baseDir)
-		_ = os.RemoveAll(baseDir)
+	d, b := dir, branch
+	for n := 2; ; n++ {
+		_, statErr := os.Lstat(d)
+		_, refErr := gitRun(ctx, repoRoot, "show-ref", "--verify", "--quiet", "refs/heads/"+b)
+		if os.IsNotExist(statErr) && refErr != nil {
+			break
+		}
+		if n > 999 {
+			return "", "", fmt.Errorf("no free folder beside %s", dir)
+		}
+		d, b = fmt.Sprintf("%s-%d", dir, n), fmt.Sprintf("%s-%d", branch, n)
 	}
-	if _, err := gitRun(ctx, repoRoot, "worktree", "add", "-B", branch, baseDir, startRef); err != nil {
-		return "", err
+	if _, err := gitRun(ctx, repoRoot, "worktree", "add", "-b", b, d, startRef); err != nil {
+		return "", "", err
 	}
-	return baseDir, nil
+	return d, b, nil
 }
 
 // RemoveTrackWorktree safely removes a track's worktree while keeping its branch for review.

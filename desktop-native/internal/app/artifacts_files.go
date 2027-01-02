@@ -696,19 +696,38 @@ func (a *App) artExplorerHandle(c *ui.Context, p *theme.Palette, s *artState) {
 	h.Transition(colorFade(hoverDuration))
 }
 
-// artSetExplorerCollapsed folds the explorer away or back. The fold is not
+// artSetExplorerCollapsed folds the explorer away or back. This fold is not
 // kept: a file opened from a chat folds it for its preview, and Files opened
 // again from the dock shows the explorer (artUnfoldOnFiles).
 func (a *App) artSetExplorerCollapsed(s *artState, v bool) {
 	s.explorerCollapsed = v
 }
 
+// artFoldByHand is the fold's own buttons. The user's choice is kept, as
+// the explorer's width is, for every chat and the next start (GitHub: #1843).
+func (a *App) artFoldByHand(s *artState, v bool) {
+	a.artSetExplorerCollapsed(s, v)
+	artPrefSet(artExplorerFoldedPref, v)
+}
+
+const artExplorerFoldedPref = "alma:explorer-folded"
+
+// artFoldKept: the user folded the explorer away themselves, and hasn't
+// brought it back since.
+func artFoldKept() bool {
+	folded := false
+	return artPrefGet(artExplorerFoldedPref, &folded) && folded
+}
+
 // artUnfoldOnFiles unfolds the explorer when the user brings up the Files
-// tab: a tab, the rail, the tab menu, or ⌘⌥B onto Files.
+// tab: a tab, the rail, the tab menu, or ⌘⌥B onto Files. One they folded
+// themselves stays folded beside a file; with no file open the tree is all
+// there is to show.
 func (a *App) artUnfoldOnFiles(s *artState, tab string) {
 	if tab == artTabFiles {
-		a.artSetExplorerCollapsed(s, false)
-		s.files.pendingFolded = false
+		folded := artFoldKept() && (s.files.selected != "" || s.files.pending != "")
+		a.artSetExplorerCollapsed(s, folded)
+		s.files.pendingFolded = folded
 	}
 }
 

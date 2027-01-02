@@ -99,10 +99,18 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		u.status, u.detail = "idle", ""
 	}
 
+	var server *rcAboutPage
+	if aboutOfServer { // a browser tab (rc_about.go)
+		server, supported = a.rcAboutPageState(), false
+	}
 	sgStack(c.Key("about-page"), func() {
 		// This Alma: its version, its update, and when updates come
 		// (upd_schedule.go).
 		sGroup(c.Key("about"), p, "", func() {
+			if aboutOfServer {
+				a.rcAboutRows(c, p, server)
+				return
+			}
 			aboutVersionRow(c, p, aboutVersion(), func() { a.ux24CopyVersion(c, p, st) }) // ux24_version.go
 			a.aboutUpdateRow(c, p, st, u, supported)
 			if supported {
@@ -139,6 +147,9 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 	})
 	a.supportDialog(c, p, &st.supportOpen, &st.sup)
 	a.aboutRestartDialog(c, p, st, u)
+	if server != nil {
+		aboutRestartConfirm(c, p, "about-server-restart", &server.restart, &server.restartP, func() { a.rcAboutInstall(server) })
+	}
 }
 
 // aboutDesc is a line of small grey text.

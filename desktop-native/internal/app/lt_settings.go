@@ -14,6 +14,7 @@ import (
 var ltTargets = []selOpt{
 	{"zh-Hans", "简体中文"}, {"zh-Hant", "繁體中文"}, {"ja", "日本語"}, {"ko", "한국어"},
 	{"en", "English"}, {"fr", "Français"}, {"de", "Deutsch"}, {"es", "Español"},
+	{"ru", "Русский"}, {"vi", "Tiếng Việt"}, {"tr", "Türkçe"},
 }
 
 // ltSources are the languages it reads (electron/live-translate.ts
@@ -21,7 +22,8 @@ var ltTargets = []selOpt{
 func ltSources() []selOpt {
 	return append([]selOpt{{ltAuto, i18n.T("liveTranslate.auto", "Auto-detect")}},
 		selOpt{"en", "English"}, selOpt{"zh-Hans", "简体中文"}, selOpt{"zh-Hant", "繁體中文"}, selOpt{"ja", "日本語"},
-		selOpt{"ko", "한국어"}, selOpt{"es", "Español"}, selOpt{"fr", "Français"}, selOpt{"de", "Deutsch"})
+		selOpt{"ko", "한국어"}, selOpt{"es", "Español"}, selOpt{"fr", "Français"}, selOpt{"de", "Deutsch"},
+		selOpt{"ru", "Русский"}, selOpt{"vi", "Tiếng Việt"}, selOpt{"tr", "Türkçe"})
 }
 
 // chatLiveTranslate is Chat → Live translation: Original (off),

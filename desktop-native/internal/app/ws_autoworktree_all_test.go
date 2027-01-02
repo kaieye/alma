@@ -80,3 +80,32 @@ func TestAutoWorktreeAllShot(t *testing.T) {
 		}
 	}
 }
+
+// On another computer's page the switches are that computer's: they turn at
+// the click, and this computer's stay as they are (GitHub: #1838).
+func TestWorktreeSwitchesOfAnotherComputer(t *testing.T) {
+	r := New()
+	r.settingsTree = map[string]any{"general": map[string]any{"autoWorktreeAll": true}}
+	k := New()
+	k.rc.parent = r
+	k.rcSync()
+	k.rcAdoptSettings(map[string]any{"general": map[string]any{"language": "en"}})
+	k.sw.begin(k.swTree())
+	if k.wsAutoWorktreeAll() {
+		t.Fatal("this computer's switch shows on the other one's page")
+	}
+	k.wsSaveGeneral("autoWorktreeAll", true)
+	k.wsSaveGeneral("autoCleanupWorktrees", true)
+	k.rcSync() // every frame
+	if !k.wsAutoWorktreeAll() || !k.wsAutoCleanupWorktrees() {
+		t.Fatal("the switches did not turn")
+	}
+	if r.wsAutoCleanupWorktrees() {
+		t.Fatal("this computer's switch turned as well")
+	}
+	k.wsSaveGeneral("autoWorktreeAll", false)
+	k.rcSync()
+	if k.wsAutoWorktreeAll() || !r.wsAutoWorktreeAll() {
+		t.Fatal("switching it off went to the wrong computer")
+	}
+}

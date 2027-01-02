@@ -2564,6 +2564,7 @@ struct ToolDetailSheet: View {
     private var outputText: String {
         if let s = part.output.string { return s }
         if part.output.isNull { return "" }
+        if let s = MCPResult.text(part.output) { return s }
         // A tool that returns a document (WebFetch's `markdown`) reads as that
         // document. Pretty JSON put it on one escaped line tens of thousands of
         // characters wide, which drew nothing (Discord report: an empty Output).

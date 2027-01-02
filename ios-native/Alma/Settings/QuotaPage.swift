@@ -74,6 +74,8 @@ struct QuotaAccount: Identifiable, Equatable, Sendable {
         return order.count < 2 ? all : order.flatMap { g in all.filter { $0.group == g } }
     }
 
+    var who: String { [login, plan].filter { !$0.isEmpty }.joined(separator: " · ") }
+
     /// Percent left for work: the tightest window's. One model's own window
     /// counts only where there is no other, and of several groups the one
     /// with the most left, since work can move there.
@@ -104,10 +106,14 @@ struct QuotaAccount: Identifiable, Equatable, Sendable {
     /// each vendor's together; an id once.
     static func sorted(_ list: [QuotaAccount]) -> [QuotaAccount] {
         var order = ["claude", "codex", "agy"]
-        var seen = Set<String>()
-        let list = list.filter { seen.insert($0.id).inserted }
+        let list = once(list)
         for a in list where !order.contains(a.vendor) { order.append(a.vendor) }
         return order.flatMap { v in list.filter { $0.vendor == v } }
+    }
+
+    static func once(_ list: [QuotaAccount]) -> [QuotaAccount] {
+        var seen = Set<String>()
+        return list.filter { seen.insert($0.id).inserted }
     }
 }
 
@@ -144,10 +150,17 @@ extension QuotaAccount.Window {
 
 extension AlmaAPI {
     /// What the computer's logins have left. `refresh` has it ask the
-    /// vendors now. `pending`: some are still being asked.
-    func quotas(refresh: Bool = false) async throws -> (accounts: [QuotaAccount], pending: Bool) {
+    /// vendors now. `pending`: some are still being asked. `arranged`: they
+    /// come in a person's order; nil where the computer can't keep one.
+    func quotas(refresh: Bool = false) async throws -> (accounts: [QuotaAccount], pending: Bool, arranged: Bool?) {
         let r = try check(refresh ? await backend.post("/api/quotas/refresh", json: [:]) : await backend.get("/api/quotas"))
-        return (QuotaAccount.sorted((r.json?["accounts"]?.array ?? []).compactMap(QuotaAccount.init)), r.json?["pending"]?.bool ?? false)
+        let all = (r.json?["accounts"]?.array ?? []).compactMap(QuotaAccount.init), arranged = r.json?["arranged"]?.bool
+        return (arranged == true ? QuotaAccount.once(all) : QuotaAccount.sorted(all), r.json?["pending"]?.bool ?? false, arranged)
+    }
+
+    /// Has the computer keep this order of the logins; none is the usual one.
+    func orderQuotas(_ ids: [String]) async throws {
+        _ = try check(await backend.put("/api/quotas/order", json: ["ids": .array(ids.map { .string($0) })]))
     }
 }
 
@@ -158,14 +171,21 @@ final class QuotaModel {
     private(set) var state = State.loading
     private(set) var accounts: [QuotaAccount] = []
     private(set) var pending = false
+    private(set) var arranged: Bool?
+    /// Orders made here: an answer asked for before one of them has the
+    /// logins as they were.
+    @ObservationIgnored private var turn = 0
     @ObservationIgnored var every = Duration.seconds(2)
     /// The figures move slowly: once a minute while the page is open.
     @ObservationIgnored var rest = Duration.seconds(60)
 
     func load(_ api: AlmaAPI?, refresh: Bool = false) async {
         guard let api else { return }
+        let turn = turn
         do {
             let r = try await api.quotas(refresh: refresh)
+            guard turn == self.turn else { return }
+            if arranged != r.arranged { arranged = r.arranged }
             if accounts != r.accounts { accounts = r.accounts }
             if pending != r.pending { pending = r.pending }
             if state != .ready { state = .ready }
@@ -177,6 +197,27 @@ final class QuotaModel {
                 state = .failed(error.localizedDescription)
             }
         }
+    }
+
+    /// Puts the logins in the order given, on every device: here at once, and
+    /// as they were if the computer can't keep it. Returns why not. No ids:
+    /// each vendor's together again.
+    func order(_ ids: [String], _ api: AlmaAPI?) async -> String? {
+        let before = (accounts, arranged)
+        turn += 1
+        let mine = turn
+        accounts = ids.isEmpty ? QuotaAccount.sorted(accounts)
+            : ids.compactMap { id in accounts.first { $0.id == id } } + accounts.filter { !ids.contains($0.id) }
+        arranged = !ids.isEmpty
+        var why: String?
+        if let api {
+            do { try await api.orderQuotas(ids) } catch { why = error.localizedDescription }
+        }
+        guard mine == turn else { return nil } // another drag has its own
+        turn += 1
+        if why != nil { (accounts, arranged) = before }
+        await load(api)
+        return why
     }
 
     /// Asks again until the page is left: soon while the computer still
@@ -195,6 +236,7 @@ struct QuotaPage: View {
     var computer: String?
     @AppEnvironment private var app
     @State private var model = QuotaModel()
+    @State private var arranging = false
 
     private var api: AlmaAPI? { app.api(on: computer) }
 
@@ -227,6 +269,15 @@ struct QuotaPage: View {
         .listSectionSpacing(.compact)
         .navigationTitle("Quota left")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.arranged != nil, model.accounts.count > 1 {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { arranging = true } label: { Label("Arrange Accounts", systemImage: "arrow.up.arrow.down") }
+                        .accessibilityIdentifier("quota.arrange")
+                }
+            }
+        }
+        .sheet(isPresented: $arranging) { QuotaOrderView(model: model, api: api) }
         .task {
             await model.load(api)
             await model.follow { api }
@@ -251,20 +302,96 @@ struct QuotaSheet: View {
     }
 }
 
+/// Arrange the logins, as the bots are (BotsOrderView): the computer keeps the
+/// order, and its sidebar and every phone show the same.
+struct QuotaOrderView: View {
+    let model: QuotaModel
+    let api: AlmaAPI?
+    @Environment(\.dismiss) private var dismiss
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(model.accounts) { a in
+                        HStack(spacing: SettingsGrid.rowGapX) {
+                            QuotaIcon(account: a)
+                            VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
+                                Text(verbatim: a.name).foregroundStyle(Theme.Text.primary).lineLimit(1)
+                                if !a.who.isEmpty {
+                                    Text(verbatim: a.who).font(.footnote).foregroundStyle(Theme.Text.secondary).lineLimit(1).truncationMode(.middle)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .listRowBackground(Theme.Surface.cell)
+                    }
+                    .onMove { from, to in
+                        var ids = model.accounts.map(\.id)
+                        ids.move(fromOffsets: from, toOffset: to)
+                        if ids != model.accounts.map(\.id) { order(ids) }
+                    }
+                } footer: {
+                    if let errorText { Text(errorText).foregroundStyle(Theme.Text.destructive) }
+                }
+                Section {
+                    Button("Restore Default Order") { order([]) }
+                        .disabled(model.arranged != true)
+                        .listRowBackground(Theme.Surface.cell)
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .scrollContentBackground(.hidden)
+            .background(Theme.Surface.grouped)
+            .navigationTitle("Arrange Accounts")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .tint(Theme.accent)
+    }
+
+    private func order(_ ids: [String]) {
+        Haptics.selection()
+        errorText = nil
+        Task {
+            let why = await model.order(ids, api)
+            withAnimation(Motion.snappy) { errorText = why }
+        }
+    }
+}
+
+private struct QuotaIcon: View {
+    let account: QuotaAccount
+
+    var body: some View {
+        Group {
+            if AgentKind(rawValue: account.vendor) != nil {
+                AgentGlyph(agent: account.vendor, base: 20)
+            } else {
+                Image(systemName: "sparkle").font(.system(size: 17))
+            }
+        }
+        .foregroundStyle(Theme.Text.primary).frame(width: SettingsGrid.iconWidth)
+        .accessibilityHidden(true)
+    }
+}
+
 /// A login: who it is, then a line for each of its windows.
 private struct QuotaAccountRows: View {
     let account: QuotaAccount
 
-    private var who: String { [account.login, account.plan].filter { !$0.isEmpty }.joined(separator: " · ") }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: SettingsGrid.rowGapX) {
-                icon.foregroundStyle(Theme.Text.primary).frame(width: SettingsGrid.iconWidth)
+                QuotaIcon(account: account)
                 VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
                     Text(verbatim: account.name).foregroundStyle(Theme.Text.primary).lineLimit(1)
-                    if !who.isEmpty {
-                        Text(verbatim: who).font(.footnote).foregroundStyle(Theme.Text.secondary).lineLimit(1).truncationMode(.middle)
+                    if !account.who.isEmpty {
+                        Text(verbatim: account.who).font(.footnote).foregroundStyle(Theme.Text.secondary).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Spacer(minLength: SettingsGrid.trailingMinX)
@@ -287,14 +414,6 @@ private struct QuotaAccountRows: View {
         }
         .padding(.vertical, 6)
         .accessibilityIdentifier("quota.\(account.id)")
-    }
-
-    @ViewBuilder private var icon: some View {
-        if AgentKind(rawValue: account.vendor) != nil {
-            AgentGlyph(agent: account.vendor, base: 20).accessibilityHidden(true)
-        } else {
-            Image(systemName: "sparkle").font(.system(size: 17)).accessibilityHidden(true)
-        }
     }
 }
 

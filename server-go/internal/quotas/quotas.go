@@ -113,9 +113,14 @@ type Service struct {
 	// Off says the person has the figures hidden: then nobody is asked, not
 	// even for a phone that shows them.
 	Off func() bool
+	// OrderFile keeps the order a person puts the accounts in; "" keeps none.
+	OrderFile string
 
 	mu   sync.Mutex
 	kept map[string]*kept
+
+	orderMu sync.Mutex
+	ordered []string // nil until read
 }
 
 func (s *Service) now() time.Time {
@@ -129,12 +134,21 @@ func (s *Service) now() time.Time {
 func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodGet, "/api/quotas", Group, false, s.serve)
 	r.Handle(http.MethodPost, "/api/quotas/refresh", Group, false, s.serve)
+	if s.OrderFile != "" {
+		r.Handle(http.MethodPut, "/api/quotas/order", Group, true, s.serveOrder)
+	}
 }
 
-// serve is GET /api/quotas and POST /api/quotas/refresh: {accounts, pending},
-// pending while a read is still under way.
+// serve is GET /api/quotas and POST /api/quotas/refresh: {accounts, pending,
+// arranged}, pending while a read is still under way. arranged says whether a
+// person put them in this order; without it there is no order to keep here.
 func (s *Service) serve(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	accounts, pending := s.Accounts(r.Context(), r.Method == http.MethodPost)
+	var order []string
+	if s.OrderFile != "" {
+		order = s.order()
+		accounts = inOrder(accounts, order)
+	}
 	list := make([]any, 0, len(accounts))
 	for _, a := range accounts {
 		list = append(list, a.object())
@@ -143,6 +157,9 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	o.Set("accounts", list)
 	if pending {
 		o.Set("pending", true)
+	}
+	if s.OrderFile != "" {
+		o.Set("arranged", len(order) > 0)
 	}
 	httpx.JSON(w, r, http.StatusOK, o)
 	return nil

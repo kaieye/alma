@@ -191,6 +191,9 @@ func cronSchedule(j api.CronJob) string {
 		} else if f.kind == "weekdays" {
 			return g4T("settings.cron.weekdaysAt", "Weekdays at {{time}}", "time", f.clock)
 		}
+		if w := cronWords(s); w != "" {
+			return w
+		}
 	}
 	return s
 }

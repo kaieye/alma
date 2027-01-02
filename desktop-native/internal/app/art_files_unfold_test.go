@@ -41,3 +41,39 @@ func TestArtFilesTabUnfoldsExplorer(t *testing.T) {
 		t.Fatalf("⌘⌥B: open %v, explorer folded %v", s.open, s.explorerCollapsed)
 	}
 }
+
+// The explorer folded with its own button stays folded beside a file when
+// Files is brought up again, here and in another chat; its button, or no
+// file to show, brings the tree back (GitHub: #1843).
+func TestArtExplorerFoldIsKept(t *testing.T) {
+	a, _ := liveApp()
+	t.Cleanup(func() { artPrefSet(artExplorerFoldedPref, false) })
+	s := a.artS()
+	s.wsID, s.threadID = "ws1", "t1"
+	s.files.selected = "a.go"
+	a.artFoldByHand(s, true)
+
+	a.artUnfoldOnFiles(s, artTabDiff)
+	a.artUnfoldOnFiles(s, artTabFiles)
+	if !s.explorerCollapsed {
+		t.Fatal("Files brought up again unfolded the explorer the user folded")
+	}
+	other := "b.go"
+	a.c1ArtResumeFile(s, &c1ArtDockSession{SelectedFilePath: &other})
+	if !s.files.pendingFolded {
+		t.Fatal("another chat's file brings the explorer back")
+	}
+	s.files.pending = ""
+	a.c1ArtResumeFile(s, &c1ArtDockSession{})
+	if s.explorerCollapsed {
+		t.Fatal("no file open and no tree either: an empty pane")
+	}
+
+	s.files.selected = "a.go"
+	a.artFoldByHand(s, false)
+	a.artSetExplorerCollapsed(s, true) // a chat's file folds it for its preview
+	a.artUnfoldOnFiles(s, artTabFiles)
+	if s.explorerCollapsed {
+		t.Fatal("a fold of the preview's own was kept")
+	}
+}

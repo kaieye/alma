@@ -1730,6 +1730,154 @@ final class OmpApprovalTests: XCTestCase {
         XCTAssertTrue(raw.contains("Command:\n  ✓ step 1 (allowed: rule)"))
     }
 
+    /// The question Codex opens in the input box's place: the screens every
+    /// client reads the same way (X: @Puremilk_chun).
+    func testCodexOpenQuestion() throws {
+        struct Case: Decodable {
+            struct Choice: Decodable { var number: String; var label: String; var keys: [[String]]; var erase: Int }
+            var name: String
+            var screen: [String]
+            var question: String
+            var header: String
+            var options: [Choice]
+            var cursor: Int
+            var hints: String
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("desktop-native/internal/herdr/testdata/codex-question-panels.json")
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases {
+            let screen = c.screen.joined(separator: "\n")
+            XCTAssertTrue(PendingPrompt.screenDialog(screen), c.name)
+            XCTAssertFalse(PendingPrompt.inputBoxShows(screen), c.name)
+            let p = try XCTUnwrap(PendingPrompt.parse(screen), c.name)
+            XCTAssertEqual(p.question, c.question, c.name)
+            XCTAssertEqual(p.header ?? "", c.header, c.name)
+            XCTAssertEqual(p.cursor, c.cursor, c.name)
+            XCTAssertEqual(p.hints, c.hints, c.name)
+            XCTAssertEqual(p.options.map(\.number), c.options.map(\.number), c.name)
+            XCTAssertEqual(p.options.map(\.label), c.options.map(\.label), c.name)
+            XCTAssertEqual(p.options.map { $0.keys ?? [] }, c.options.map(\.keys), c.name)
+            XCTAssertEqual(p.options.map { $0.write?.erase ?? -1 }, c.options.map(\.erase), c.name)
+            XCTAssertEqual(p.options.map(\.selected), c.options.indices.map { $0 == c.cursor }, c.name)
+            XCTAssertEqual(p.options.indices.map(p.isFreeText), c.options.map { $0.erase >= 0 }, c.name)
+        }
+
+        // The tool call says it in the agent's words; which question it is stays.
+        let choice = { (l: String) in JSONValue.object(["label": .string(l), "description": .string("What \(l) does")]) }
+        let json: [String: JSONValue] = [
+            "id": .string("c1"), "name": .string("ask_user_question"), "done": .bool(false),
+            "input": .object(["questions": .array([
+                .object(["header": .string("Mode"), "question": .string("Which mode do you prefer?"), "options": .array([choice("Option A"), choice("Option B")])]),
+                .object(["question": .string("What should the branch be called?"), "options": .array([])]),
+            ])]),
+        ]
+        let call = try XCTUnwrap(HerdrToolCall(.object(json)))
+        let p = try XCTUnwrap(PendingPrompt.parse(cases[0].screen.joined(separator: "\n"))).aligned(with: [call])
+        XCTAssertEqual(p.header, "Mode · Question 1/2")
+        XCTAssertEqual(p.options[0].detail, "What Option A does")
+        XCTAssertEqual(p.options[2].label, "Type something")
+        XCTAssertTrue(p.isFreeText(2))
+        let field = try XCTUnwrap(PendingPrompt.parse(cases[3].screen.joined(separator: "\n"))).aligned(with: [call])
+        XCTAssertEqual(field.question, "What should the branch be called?")
+        XCTAssertEqual(field.header, "Question 2/2")
+        XCTAssertEqual(field.options.count, 1)
+        XCTAssertTrue(field.isFreeText(0))
+
+        // What the card says of its own shows in the app's language; the
+        // agent's words stay.
+        XCTAssertEqual(PendingPrompt.shownWords("Mode · Question 1/2"), "Mode · " + String(localized: "Question \("1")/\("2")"))
+        XCTAssertEqual(PendingPrompt.shownWords("12 questions waiting"), String(localized: "\("12") questions waiting"))
+        XCTAssertEqual(PendingPrompt.shownWords("Question 1/2 is hard"), "Question 1/2 is hard")
+        XCTAssertEqual(PendingPrompt.shownDetail("• Option A"), "• Option A")
+    }
+
+    func testCodexQueuedQuestionsAndAlign() throws {
+        let single = [
+            "• Working on deployment…",
+            "",
+            "• Queued follow-up inputs",
+            "  ? 1 question",
+            "    ⇧← to answer",
+            "",
+            "› ",
+            "  ? for shortcuts",
+        ].joined(separator: "\n")
+        XCTAssertTrue(PendingPrompt.screenDialog(single))
+        XCTAssertTrue(PendingPrompt.screenAsks(single))
+        XCTAssertFalse(PendingPrompt.inputBoxShows(single))
+        let p = try XCTUnwrap(PendingPrompt.parse(single))
+        XCTAssertEqual(p.question, "1 question waiting")
+        XCTAssertEqual(p.options.map(\.label), ["Answer question (⇧←)"])
+        XCTAssertEqual(p.keys(of: "1"), [["shift+left"]])
+        XCTAssertEqual(p.hints, "⇧← to answer")
+
+        // A numbered list in Codex's reply above the collapsed indicator must
+        // not be mistaken for the prompt.
+        let withNumberedReply = [
+            "Here are the next steps:",
+            "1. Build the project",
+            "2. Run the unit tests",
+            "",
+            "• Queued follow-up inputs",
+            "  ? 2 questions",
+            "    ⇧← to answer",
+            "",
+            "› ",
+            "  ? for shortcuts",
+        ].joined(separator: "\n")
+        XCTAssertTrue(PendingPrompt.screenDialog(withNumberedReply))
+        XCTAssertFalse(PendingPrompt.inputBoxShows(withNumberedReply))
+        let pm = try XCTUnwrap(PendingPrompt.parse(withNumberedReply))
+        XCTAssertEqual(pm.question, "2 questions waiting")
+        XCTAssertEqual(pm.options.map(\.label), ["Answer questions (⇧←)"])
+        XCTAssertEqual(pm.keys(of: "1"), [["shift+left"]])
+
+        // Normal queued user message without "? N question" / "⇧← to answer"
+        // must not parse as a prompt.
+        let plainQueued = [
+            "• Queued follow-up inputs",
+            "  fix the lint error next",
+            "  ↑ to edit last queued message",
+        ].joined(separator: "\n")
+        XCTAssertNil(PendingPrompt.parse(plainQueued))
+
+        // Aligning with a multi-question ask_user_question surfaces the first
+        // unanswered question and advances after a partial reply.
+        let q1 = "Which mode do you prefer?"
+        let q2 = "Enter a verification word."
+        let callJSON: [String: JSONValue] = [
+            "id": .string("call_async_1"),
+            "name": .string("ask_user_question"),
+            "done": .bool(false),
+            "input": .object([
+                "questions": .array([
+                    .object([
+                        "question": .string(q1),
+                        "options": .array([.object(["label": .string("Option A")]), .object(["label": .string("Option B")])]),
+                    ]),
+                    .object([
+                        "question": .string(q2),
+                        "options": .array([]),
+                    ]),
+                ]),
+            ]),
+        ]
+        let call1 = try XCTUnwrap(HerdrToolCall(.object(callJSON)))
+        let a1 = pm.aligned(with: [call1])
+        XCTAssertEqual(a1.question, q1)
+        XCTAssertEqual(a1.header, "Question 1/2")
+        XCTAssertEqual(a1.context?.detail, ["• Option A", "• Option B", "Next: \(q2)"])
+
+        var partialJSON = callJSON
+        partialJSON["result"] = .string(#"Your questions have been answered: "Which mode do you prefer?"="Option A". You can now continue with these answers in mind."#)
+        let call2 = try XCTUnwrap(HerdrToolCall(.object(partialJSON)))
+        let a2 = pm.aligned(with: [call2])
+        XCTAssertEqual(a2.question, q2)
+        XCTAssertEqual(a2.header, "Question 2/2")
+    }
+
     /// Claude Code opens a panel with a row of ▔ now (the user, 2027-01-01).
     /// It was no rule to the reader, so the chat over the usage-limit menu
     /// read as what the menu was about.

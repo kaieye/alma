@@ -222,6 +222,14 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 	if speaks(update) {
 		s.worked(m.d.Now())
 	}
+	if raw, ok := SlimToolOutput(update["rawOutput"]); ok {
+		next := make(map[string]any, len(update))
+		for k, v := range update {
+			next[k] = v
+		}
+		next["rawOutput"] = raw
+		update, plain["update"], changed = next, next, true
+	}
 	s.noteContextUsed(update) // for compacting at the set window (g_compactguard.go)
 	// The patched client.sessionUpdate: compaction status, then parentage.
 	if c := CompactionStatusOf(update); c != nil {

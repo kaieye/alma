@@ -14,7 +14,9 @@ import (
 // file's own first page, a picture (reply_sheets.go). A thing without one is
 // told in a quiet line of the conversation: its mark, its name, and after the
 // name where it is and how it stands. No box holds a line, because nothing in
-// it needs holding; the pointer on it is what shows how far it reaches. The
+// it needs holding, and the pointer on it darkens what it says and fills
+// nothing: a fill needs room around the mark, so its edge was out of line with
+// the text and with the boxes above and under it. The
 // herdr chats a reply handed work to (n3a_herdrcards.go), files without a face
 // and pages (w5_resources.go, hdc_filecards.go), an agent's background jobs,
 // its subagents and the messages of its teammates (hdc_items.go,
@@ -22,7 +24,6 @@ import (
 
 const (
 	replyRowH   = 32 // a line on its own, and as much room as a click wants
-	replyRowOut = 8  // how far its fill reaches past the text's edges
 	replyMark   = 16 // the agent's mark or the file's icon, bare
 	replyRowGap = 10
 	replyRowIn  = replyMark + replyRowGap // where names start, from the text's edge
@@ -31,10 +32,10 @@ const (
 	replyAct    = 24   // a line's own button
 )
 
-// replyList is the column a group of lines stands in. Their marks are at the
-// edge of the text around them, their fills a little outside it.
+// replyList is the column a group of lines stands in, its edges those of the
+// text around it.
 func replyList(c *ui.Context) ui.Element {
-	return ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0).Margin(0, -replyRowOut)
+	return ui.Column(c).AlignSelf(ui.Stretch).MinWidth(0)
 }
 
 // replyRows is n lines, one under another.
@@ -77,7 +78,7 @@ type replyAction struct {
 // line, not on its button.
 func replyRowView(c *ui.Context, p *theme.Palette, it replyItem) bool {
 	b := ui.ButtonBase(c).AlignSelf(ui.Start).MaxWidthPercent(100).MinWidth(0).MinHeight(replyRowH).
-		Padding((replyRowH-replyLineH)/2, replyRowOut).Gap(replyRowGap).Radius(radiusMd).
+		Padding((replyRowH-replyLineH)/2, 0).Gap(replyRowGap).Radius(radiusMd).
 		AlignItems(ui.Start).Justify(ui.Start).Label(it.label).Disabled(it.closed)
 	if it.about != "" {
 		b.Description(it.about)
@@ -90,22 +91,17 @@ func replyRowView(c *ui.Context, p *theme.Palette, it replyItem) bool {
 	}
 	// Or the keyboard is on it, or on its button.
 	on := !it.closed && !it.still && (b.Hovered() || b.FocusVisible() || b.FocusWithin() && !b.Focused())
-	bg := p.Foreground.Alpha(0)
 	switch {
 	case it.closed:
 		b.Opacity(.5).M3DisabledUndimmed()
 	case it.still:
 		b.Cursor(ui.CursorDefault)
-	case b.Pressed():
-		bg = p.Foreground.Alpha(.07)
-	case b.Hovered():
-		bg = p.Foreground.Alpha(.04)
 	}
-	b.Background(bg).Transition(colorFade(hoverDuration))
 	fg, weight := p.Foreground, 500
-	if it.quiet && it.fault == "" {
+	if it.quiet && it.fault == "" && !on {
 		fg = p.Foreground.Alpha(.72)
 	}
+	fg = fadeColor(b, "fg", fg, hoverDuration)
 	if it.quiet {
 		weight = 400
 	}
@@ -184,8 +180,8 @@ func replyFold(c *ui.Context, p *theme.Palette, open bool, body func()) {
 }
 
 func replyFoldBody(c *ui.Context, p *theme.Palette, body func()) {
-	ui.Column(c).FillWidth().Padding(2, replyRowOut, 8, replyRowOut+replyRowIn).Children(func() {
-		ui.Box(c.Key("rule")).Absolute().Left(replyRowOut + replyMark/2 - .5).Top(2).Bottom(8).Width(1).Background(p.Border)
+	ui.Column(c).FillWidth().Padding(2, 0, 8, replyRowIn).Children(func() {
+		ui.Box(c.Key("rule")).Absolute().Left(replyMark/2 - .5).Top(2).Bottom(8).Width(1).Background(p.Border)
 		body()
 	})
 }
@@ -196,7 +192,7 @@ func replyFoldBody(c *ui.Context, p *theme.Palette, body func()) {
 func replyAside(c *ui.Context, p *theme.Palette, icon *ui.SVG, title string, body func()) {
 	replyList(c).Children(func() {
 		if title != "" {
-			ui.Row(c.Key("head")).Height(replyRowH).Padding(0, replyRowOut).Gap(replyRowGap).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("head")).Height(replyRowH).Gap(replyRowGap).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, icon).Size(replyMark, replyMark).Shrink(0).TextColor(p.MutedForeground)
 				ui.Text(c, title).FontSize(13.5).LineHeight(replyLineH / 13.5).TextColor(p.Foreground.Alpha(.72)).NoWrap()
 			})
@@ -233,11 +229,11 @@ func replyRowEnd(c *ui.Context, p *theme.Palette, b ui.Element, it replyItem, on
 		case it.act == nil:
 			ui.Icon(c, msgIcArrowUpRight).Size(12, 12).Shrink(0).TextColor(p.Foreground.Alpha(show))
 		default:
-			const out = (replyAct - replyLineH) / 2 // its box past the line's, its icon level with the other lines' ends
+			const out = (replyAct - replyLineH) / 2 // its box is higher than the line, and ends where the line does
 			// What else can be done with it comes with the pointer: the line
 			// at rest says only what it is.
 			show = fadeValue(b, "act", boolf(on)*.85, hoverDuration)
-			ar := ui.ButtonBase(c.Key("act")).Size(replyAct, replyAct).Margin(-out, -out, -out, -out-2).Radius(radiusMd - 2).
+			ar := ui.ButtonBase(c.Key("act")).Size(replyAct, replyAct).Margin(-out, 0, -out, -out).Radius(radiusMd - 2).
 				Justify(ui.Center).AlignItems(ui.Center).Label(it.act.label).Tooltip(it.act.label)
 			abg := p.Foreground.Alpha(0)
 			if ar.Hovered() {

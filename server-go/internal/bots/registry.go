@@ -23,7 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/personal"
-	"github.com/yetone/alma/server-go/internal/toolmodel"
+	"github.com/yetone/alma/server-go/internal/uilang"
 )
 
 // DefaultBotID is the built-in primary personal agent (backward-compatible 1:1
@@ -434,19 +434,13 @@ func (r *Registry) language(ctx context.Context) string {
 	r.mu.Lock()
 	fn := r.uiLang
 	r.mu.Unlock()
-	if fn != nil {
-		return fn(ctx)
+	if fn == nil {
+		return uilang.UI(r.getDB())
 	}
-	db := r.getDB()
-	if db == nil {
-		return ""
+	if k := uilang.Key(fn(ctx)); k != "" {
+		return k
 	}
-	v, err := toolmodel.Setting(db, "general", "language")
-	if err != nil {
-		return ""
-	}
-	s, _ := v.(string)
-	return s
+	return uilang.System()
 }
 
 // DefaultConfigDir returns ~/.config/alma (or ALMA_USER_DATA_DIR if set).

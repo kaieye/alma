@@ -50,6 +50,9 @@ const TARGETS: Record<string, string> = {
     es: 'Spanish',
     fr: 'French',
     de: 'German',
+    ru: 'Russian',
+    vi: 'Vietnamese',
+    tr: 'Turkish',
 };
 
 export function liveTargetName(code: string | undefined): string {
@@ -67,9 +70,9 @@ export function liveTargetName(code: string | undefined): string {
  * identifier, an error line). Latin text is English unless Spanish, French
  * or German function words outnumber English ones.
  */
-export type LiveLang = 'zh' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'en' | 'es' | 'fr' | 'de' | 'none';
+export type LiveLang = 'zh' | 'zh-Hans' | 'zh-Hant' | 'ja' | 'ko' | 'en' | 'es' | 'fr' | 'de' | 'ru' | 'vi' | 'tr' | 'none';
 
-export const SOURCES = ['auto', 'en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'es', 'fr', 'de'] as const;
+export const SOURCES = ['auto', 'en', 'zh-Hans', 'zh-Hant', 'ja', 'ko', 'es', 'fr', 'de', 'ru', 'vi', 'tr'] as const;
 
 // Simplified / Traditional pairs of common characters that differ.
 const ZH_PAIRS =
@@ -81,13 +84,14 @@ for (let i = 0; i + 1 < ZH_PAIRS.length; i += 2) {
     ZH_HANT.add(ZH_PAIRS[i + 1]);
 }
 
-const STOPWORDS: Record<'en' | 'es' | 'fr' | 'de', Set<string>> = {
+const STOPWORDS: Record<'en' | 'es' | 'fr' | 'de' | 'tr', Set<string>> = {
     en: new Set(
         'the a an and or of to in is are was were be it this that for with on as at by from not but if you we i can will so do does have has'.split(' ')
     ),
     es: new Set('el la los las y o de del que en es son un una por para con no se lo su al como más pero'.split(' ')),
     fr: new Set('le la les et ou de des du que en est sont un une pour avec ne pas se ce qui dans au aux sur mais'.split(' ')),
     de: new Set('der die das und oder zu ist sind ein eine nicht mit von den dem des auf für auch sich es im aber wenn'.split(' ')),
+    tr: new Set('ve bir bu için ile gibi daha çok olarak olan değil yok mı kadar sonra ise'.split(' ')),
 };
 
 const COMMAND =
@@ -130,6 +134,8 @@ export function detectLiveLang(block: string): LiveLang {
         kana = 0,
         hangul = 0,
         latin = 0,
+        cyrillic = 0,
+        vietnamese = 0,
         hans = 0,
         hant = 0;
     for (const ch of prose) {
@@ -139,26 +145,35 @@ export function detectLiveLang(block: string): LiveLang {
             else if (ZH_HANT.has(ch)) hant++;
         } else if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch) && ch !== 'ー' && ch !== '・') kana++;
         else if (/\p{Script=Hangul}/u.test(ch)) hangul++;
-        else if (/\p{Script=Latin}/u.test(ch)) latin++;
+        else if (/\p{Script=Cyrillic}/u.test(ch)) cyrillic++;
+        else if (/\p{Script=Latin}/u.test(ch)) {
+            latin++;
+            if (/[\u1EA0-\u1EF9đĐơƠưƯ]/u.test(ch)) vietnamese++; // letters only Vietnamese has
+        }
     }
     const cjk = han + kana + hangul;
     const words = (prose.toLowerCase().match(/\p{Script=Latin}{2,}|\bi\b|\ba\b/gu) ?? []) as string[];
-    if (cjk === 0 && words.length === 0) return 'none';
+    if (cjk === 0 && cyrillic < 2 && words.length === 0) return 'none';
 
     // About three Latin letters weigh as one CJK character (an English word
     // is ~5 letters, a Chinese one 1–2 characters).
-    if (cjk > 0 && cjk / (cjk + latin / 3) >= 0.5) {
+    if (cjk > 0 && cjk / (cjk + (latin + cyrillic) / 3) >= 0.5) {
         if (hangul >= cjk / 2) return 'ko';
         if (kana >= 2 && kana >= (han + kana) * 0.1) return 'ja';
         if (hans > hant) return 'zh-Hans';
         if (hant > hans) return 'zh-Hant';
         return kana > 0 ? 'ja' : 'zh';
     }
-    const score = { en: 0, es: 0, fr: 0, de: 0 };
-    for (const w of words) for (const k of ['en', 'es', 'fr', 'de'] as const) if (STOPWORDS[k].has(w)) score[k]++;
-    let best: 'en' | 'es' | 'fr' | 'de' = 'en';
-    for (const k of ['es', 'fr', 'de'] as const) if (score[k] > score[best]) best = k;
-    if (/[äöüß]/i.test(prose) && best !== 'de' && score.de >= score[best] - 1) best = 'de';
+    // Names and tools in Latin letters stand in a Russian sentence, so
+    // Cyrillic counts double; one Vietnamese letter in four words is enough.
+    if (cyrillic > 1 && cyrillic * 2 >= latin) return 'ru';
+    if (vietnamese > 0 && vietnamese * 4 >= words.length) return 'vi';
+    const score = { en: 0, es: 0, fr: 0, de: 0, tr: 0 };
+    for (const w of words) for (const k of ['en', 'es', 'fr', 'de', 'tr'] as const) if (STOPWORDS[k].has(w)) score[k]++;
+    let best: 'en' | 'es' | 'fr' | 'de' | 'tr' = 'en';
+    for (const k of ['es', 'fr', 'de', 'tr'] as const) if (score[k] > score[best]) best = k;
+    if (/[ığşİĞŞ]/.test(prose) && score.tr >= score[best] - 1) best = 'tr';
+    if (/[äöüß]/i.test(prose) && best !== 'de' && best !== 'tr' && score.de >= score[best] - 1) best = 'de';
     return best;
 }
 

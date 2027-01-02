@@ -8,14 +8,11 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// fa5ModelPlaceholder is the model combobox's placeholder: QuickChat.tsx
-// passes i18n.t('quickChat.selectModel'); the main composer keeps the
-// combobox's untranslated default ("Select model...").
-func (a *App) fa5ModelPlaceholder(def string) string {
-	if a.qw.quick {
-		return i18n.T("quickChat.selectModel", def)
-	}
-	return def
+// cmpModelPlaceholder is what the composer's model button reads before a model
+// is picked. In the main window it stayed English in every language, the first
+// words a newcomer saw under the field.
+func cmpModelPlaceholder() string {
+	return i18n.T("quickChat.selectModel", "Select model...")
 }
 
 // fa5QcSubmitStatus is QuickChat's PromptInputSubmit status

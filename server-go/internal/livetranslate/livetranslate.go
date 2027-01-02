@@ -59,6 +59,9 @@ var targets = map[string]string{
 	"es":      "Spanish",
 	"fr":      "French",
 	"de":      "German",
+	"ru":      "Russian",
+	"vi":      "Vietnamese",
+	"tr":      "Turkish",
 }
 
 // protoKeys are the names TARGETS[code] finds on Object.prototype.
