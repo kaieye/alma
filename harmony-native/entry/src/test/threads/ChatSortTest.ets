@@ -36,6 +36,14 @@ export default function chatSortTest() {
       expect(ThreadsLayouts.all().length).assertEqual(3);
     });
 
+    it('removes GTD when its feature is hidden and falls back to Recents', 0, () => {
+      expect(ThreadsLayouts.shown([]).join(',')).assertEqual('0,1,2');
+      expect(ThreadsLayouts.shown(['gtd']).join(',')).assertEqual('0,1');
+      expect(ThreadsLayouts.resolve(['gtd'], ThreadsLayout.Gtd) === ThreadsLayout.Recents).assertTrue();
+      expect(ThreadsLayouts.resolve(['gtd'], ThreadsLayout.Projects) === ThreadsLayout.Projects).assertTrue();
+      expect(ThreadsLayouts.resolve([], ThreadsLayout.Gtd) === ThreadsLayout.Gtd).assertTrue();
+    });
+
     it('parses ISO timestamps', 0, () => {
       expect(ChatDays.isoToMs('2026-01-01T00:00:00Z')).assertEqual(1767225600000);
       expect(ChatDays.isoToMs('') === undefined).assertTrue();

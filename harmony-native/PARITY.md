@@ -299,6 +299,9 @@ healthy ≥5s session.
       (`features/threads/ListPrefs.ets`)
 - [x] Row content parity: title, `Working…` when generating, the ChatDays tail, favourite star, archived
       filter (header toggle), row long-press sheet adds Set Status (GTD statuses via `metadata.gtdStatus`)
+      The latest phone settings also allow hiding the GTD tab; Harmony filters
+      it through `ThreadsLayouts.shown` and falls back to Recents when the
+      current tab is hidden.
 - [x] Mobile home and launch parity (`app/AppShell.ets`, `features/threads/ThreadListView.ets`,
       `core/threads/ThreadHome.ets`, `ThreadHomeBots.ets`): layout titles, Bots and Rooms strip,
       recents grouped by local date, GTD Archived, Use and Open at Launch preferences, list scroll
@@ -491,6 +494,12 @@ healthy ≥5s session.
       tap-to-expand card per tool call (name · state, then Input / Output /
       Error panels in monospace), and message events parse through the same
       `ChatMessageDto.from` so live streamed tool parts reach the cards
+- [~] MCP tool-result text (`core/chat/McpResult.ets`, called by
+      `formatToolPayload`): reads MCP text, media labels, resource links and
+      structured fields, with recursively sorted JSON matching iOS, Android
+      and desktop. `McpResultTest.ets` pins the 12 shared fixture cases and
+      passes with 615/615 Hypium cases. Current-HAP chat-card rendering still
+      needs a paired chat; this API 24 emulator has no paired host.
 - [x] Attachment upload (`platform/ImagePicker.ets`, `AlmaApi.uploadImage`,
       `ThreadSocket.sendMessage` attachments): the composer has a 📎 button that
       opens HarmonyOS `photoAccessHelper.PhotoViewPicker` (images only, no
@@ -1106,6 +1115,18 @@ healthy ≥5s session.
             `POST /api/herdr/agents/update`, polling while busy), Recently
             Deleted (`RecentlyDeletedPage`: `GET /api/trash/threads`, restore,
             delete forever with the 30-day days-left label)
+      - [x] New phone-owned feature switches: `voiceInput` hides the chat
+            composer microphones, empty-field hold-to-talk, and launcher voice
+            shortcut; `gtd` removes the GTD layout tab and moves a saved GTD
+            selection back to Recents. Host cases are in
+            `test/settings/AppSettingsTest.ets` and
+            `test/threads/ChatSortTest.ets`. The signed HAP built, installed,
+            and launched on the API 24 emulator on 2026-01-02.
+      - [—] Smart layout is not ported. The latest phone feature switch also
+            controls a Smart classification tab, but Harmony has no smart
+            category API/model or UI flow; leaving the tab out avoids a
+            placeholder and the feature cannot be honestly toggled until the
+            client gets that backend contract.
       - [x] `Quota Left` is part of the Lists feature group and its Settings
             entry follows `general.hiddenFeatures.quota`, matching
             `ios-native/Alma/Settings/Features.swift` and
@@ -1553,7 +1574,14 @@ healthy ≥5s session.
       offer/ICE/answer flow, retry watchdogs, input acknowledgements and freeze
       recovery are ported from both phone clients. Device verification of the
       RTC path remains outstanding; Browser Tab still uses its JPEG/WebSocket
-      path as noted above.
+      path as noted above. On 2027-01-02 23:16 CST the signed current HAP
+      (`db0f0441b9ec390306964a4114abdf34b4135a9ca36f7b5522952d4a3d0eb4b8`)
+      installed and `EntryAbility` started on API 24 emulator `127.0.0.1:5555`,
+      but the app opened on the initial pairing screen with no paired host.
+      The Mac helper reported `loginwindow`; its screenshot capture failed.
+      Host `/api/health` returned 200 and `hdc fport ls` was empty. No Browser
+      or Screen session was available for live acceptance, and no remote input
+      was sent.
 - [x] The workspace watcher refreshes the file tree and open previews.
       The emulator verified a live text update, an added file appearing,
       and System Back from a file to its directory and then to the root.

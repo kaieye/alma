@@ -789,9 +789,16 @@ export struct ChatView {
     }
     this.handledVoiceRequest = token;
     this.onVoiceRequestHandled?.(token);
+    if (!this.voiceInputShown()) {
+      return;
+    }
     if (!this.dictating) {
       this.toggleDictation();
     }
+  }
+
+  private voiceInputShown(): boolean {
+    return Feature.shows(this.hostSettings.hiddenFeatures, Feature.VoiceInput.id);
   }
 
   /** A Today deep link can arrive after this chat has already loaded. */
@@ -2770,7 +2777,7 @@ export struct ChatView {
                 .backgroundColor(this.inputColor())
                 .onClick(() => { this.undoPromptOptimize(); })
             }
-            if (this.draft.length === 0 && SpeechPrefs.dictationEnabled()) {
+            if (this.draft.length === 0 && SpeechPrefs.dictationEnabled() && this.voiceInputShown()) {
               Button() {
                 SymbolGlyph(this.dictating ? $r('sys.symbol.stop_circle_fill') : $r('sys.symbol.mic'))
                   .fontSize(18)
@@ -2786,7 +2793,7 @@ export struct ChatView {
               .onTouch((event: TouchEvent) => { this.holdTouch(event, true); })
               .onClick(() => {
                 if (Date.now() < this.holdSuppressHistoryUntil) return;
-                if (this.dictating || (SpeechPrefs.dictationEnabled() && !this.sending)) this.toggleDictation();
+                if (this.dictating || (SpeechPrefs.dictationEnabled() && !this.sending && this.voiceInputShown())) this.toggleDictation();
               })
             }
           }
@@ -3311,25 +3318,27 @@ export struct ChatView {
             this.updateDraft(value);
           })
           .onTouch((event: TouchEvent) => { this.holdTouch(event); })
-        Button() {
-          SymbolGlyph(this.dictating ? $r('sys.symbol.stop_circle_fill') : $r('sys.symbol.mic'))
-            .fontSize(20)
-            .fontColor([this.dictating ? this.danger() : this.primaryFg()])
-        }
-        .width(36)
-        .height(36)
-        .borderRadius(18)
-        .backgroundColor(this.dictating ? this.inputColor() : this.accent())
-        .accessibilityText(this.resourceText(
-          this.dictating ? $r('app.string.chat_stop_dictation') : $r('app.string.chat_dictate'),
-          this.dictating ? 'Stop dictation' : 'Dictate'))
-        .onTouch((event: TouchEvent) => { this.holdTouch(event, true); })
-        .onClick(() => {
-          if (Date.now() < this.holdSuppressHistoryUntil) return;
-          if (this.dictating || (SpeechPrefs.dictationEnabled() && !this.sending && !this.personalCreating)) {
-            this.toggleDictation();
+        if (this.voiceInputShown()) {
+          Button() {
+            SymbolGlyph(this.dictating ? $r('sys.symbol.stop_circle_fill') : $r('sys.symbol.mic'))
+              .fontSize(20)
+              .fontColor([this.dictating ? this.danger() : this.primaryFg()])
           }
-        })
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.dictating ? this.inputColor() : this.accent())
+          .accessibilityText(this.resourceText(
+            this.dictating ? $r('app.string.chat_stop_dictation') : $r('app.string.chat_dictate'),
+            this.dictating ? 'Stop dictation' : 'Dictate'))
+          .onTouch((event: TouchEvent) => { this.holdTouch(event, true); })
+          .onClick(() => {
+            if (Date.now() < this.holdSuppressHistoryUntil) return;
+            if (this.dictating || (SpeechPrefs.dictationEnabled() && !this.sending && !this.personalCreating && this.voiceInputShown())) {
+              this.toggleDictation();
+            }
+          })
+        }
         if (this.generating) {
           Button('Stop')
             .fontSize(this.fs(Tokens.textCaption))
@@ -3781,6 +3790,7 @@ export struct ChatView {
   }
 
   private holdTouch(event: TouchEvent, fromMic: boolean = false): void {
+    if (!this.voiceInputShown()) return;
     if (event.type === TouchType.Down) {
       // A non-empty focused field keeps its native selection gestures. With
       // clipboard text, its native long press is Paste; the separate mic at

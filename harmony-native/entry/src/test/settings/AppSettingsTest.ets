@@ -167,14 +167,14 @@ export default function appSettingsTest() {
   });
 
   describe('Features', () => {
-    it('lists the fourteen features in the three groups', 0, () => {
-      expect(Feature.all().length).assertEqual(14);
+    it('lists the phone features including GTD and Voice input in the three groups', 0, () => {
+      expect(Feature.all().length).assertEqual(16);
       const groups = Feature.groups();
       expect(groups.length).assertEqual(3);
       expect(groups[0].title).assertEqual('Lists');
-      expect(groups[0].items.length).assertEqual(4);
+      expect(groups[0].items.length).assertEqual(5);
       expect(groups[1].title).assertEqual('Chat');
-      expect(groups[1].items.length).assertEqual(5);
+      expect(groups[1].items.length).assertEqual(6);
       expect(groups[2].title).assertEqual('Tools');
       expect(groups[2].items.length).assertEqual(5);
       expect(Feature.SideChat.id).assertEqual('sideChat');
@@ -182,6 +182,8 @@ export default function appSettingsTest() {
       expect(Feature.Legion.label).assertEqual('Legion');
       expect(Feature.ScheduledSend.id).assertEqual('scheduledSend');
       expect(Feature.ScheduledSend.label).assertEqual('Schedule a Send');
+      expect(Feature.Gtd.id).assertEqual('gtd');
+      expect(Feature.VoiceInput.id).assertEqual('voiceInput');
     });
 
     it('sets one feature shown or hidden without touching other ids', 0, () => {

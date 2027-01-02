@@ -382,6 +382,8 @@ export class Feature {
   static readonly PromptOptimize: FeatureInfo = new FeatureInfo('promptOptimize', 'Optimize prompt');
   static readonly SideChat: FeatureInfo = new FeatureInfo('sideChat', 'Side Chat');
   static readonly Ship: FeatureInfo = new FeatureInfo('ship', 'Ship');
+  static readonly VoiceInput: FeatureInfo = new FeatureInfo('voiceInput', 'Voice input');
+  static readonly Gtd: FeatureInfo = new FeatureInfo('gtd', 'GTD');
   static readonly Git: FeatureInfo = new FeatureInfo('git', 'Changes & Git');
   static readonly Terminal: FeatureInfo = new FeatureInfo('terminal', 'Terminal');
   static readonly Browser: FeatureInfo = new FeatureInfo('browser', 'Browser');
@@ -391,16 +393,17 @@ export class Feature {
   static all(): FeatureInfo[] {
     return [
       Feature.Bots, Feature.Boards, Feature.Legion, Feature.Quota,
-      Feature.Goals, Feature.ScheduledSend, Feature.PromptOptimize, Feature.SideChat, Feature.Ship,
+      Feature.Gtd, Feature.Goals, Feature.ScheduledSend, Feature.PromptOptimize, Feature.SideChat, Feature.Ship,
+      Feature.VoiceInput,
       Feature.Git, Feature.Terminal, Feature.Browser, Feature.Outputs, Feature.Simulator
     ];
   }
 
   static groups(): FeatureGroup[] {
     return [
-      new FeatureGroup('Lists', [Feature.Bots, Feature.Boards, Feature.Legion, Feature.Quota]),
+      new FeatureGroup('Lists', [Feature.Gtd, Feature.Bots, Feature.Boards, Feature.Legion, Feature.Quota]),
       new FeatureGroup('Chat', [Feature.Goals, Feature.ScheduledSend, Feature.PromptOptimize,
-        Feature.SideChat, Feature.Ship]),
+        Feature.SideChat, Feature.Ship, Feature.VoiceInput]),
       new FeatureGroup('Tools', [Feature.Git, Feature.Terminal, Feature.Browser, Feature.Outputs, Feature.Simulator])
     ];
   }

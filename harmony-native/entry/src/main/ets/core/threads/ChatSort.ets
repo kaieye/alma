@@ -41,6 +41,15 @@ export class ThreadsLayouts {
     return [ThreadsLayout.Recents, ThreadsLayout.Projects, ThreadsLayout.Gtd];
   }
 
+  /** Features to Show can remove GTD; Recents and Projects always stay. */
+  static shown(hidden: string[]): ThreadsLayout[] {
+    return ThreadsLayouts.all().filter((layout: ThreadsLayout) => layout !== ThreadsLayout.Gtd || hidden.indexOf('gtd') < 0);
+  }
+
+  static resolve(hidden: string[], requested: ThreadsLayout): ThreadsLayout {
+    return ThreadsLayouts.shown(hidden).indexOf(requested) >= 0 ? requested : ThreadsLayout.Recents;
+  }
+
   static of(key: string | undefined): ThreadsLayout {
     if (key === 'projects') {
       return ThreadsLayout.Projects;

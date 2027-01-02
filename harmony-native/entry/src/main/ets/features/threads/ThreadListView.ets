@@ -105,6 +105,7 @@ export struct ThreadListView {
   /** Plain property: ArkUI @Prop would deep-copy the client's methods. */
   botsClient: BotsClient | undefined = undefined;
   @Prop showBots: boolean = true;
+  @Prop @Watch('hiddenFeaturesChanged') hiddenFeatures: string[] = [];
   @Prop personalFace: boolean = false;
   @Prop personalThreadId: string = '';
   @Prop personalSelected: boolean = false;
@@ -179,7 +180,7 @@ export struct ThreadListView {
   private workingIdSet: Set<string> = new Set<string>();
 
   aboutToAppear(): void {
-    this.layout = ThreadsLayouts.of(this.initialLayout);
+    this.layout = ThreadsLayouts.resolve(this.hiddenFeatures, ThreadsLayouts.of(this.initialLayout));
     this.projectsSort = ChatListSorts.projects(this.initialProjectsSort, this.projectThreadSort);
     this.gtdSort = ChatListSorts.gtd(this.initialGtdSort);
     this.collapsed = this.initialCollapsed.slice();
@@ -187,6 +188,17 @@ export struct ThreadListView {
     this.waitingIdSet = new Set<string>(this.waitingThreadIds);
     this.unreadIdSet = new Set<string>(this.unreadThreadIds);
     this.gtdActivityChanged();
+  }
+
+  private shownLayouts(): ThreadsLayout[] {
+    return ThreadsLayouts.shown(this.hiddenFeatures);
+  }
+
+  private hiddenFeaturesChanged(): void {
+    const resolved = ThreadsLayouts.resolve(this.hiddenFeatures, this.layout);
+    if (resolved === this.layout) return;
+    this.layout = resolved;
+    this.onLayoutPicked?.(ThreadsLayouts.key(resolved));
   }
 
   projectFiltersChanged(): void {
@@ -549,7 +561,7 @@ export struct ThreadListView {
         .backgroundColor(this.pageBackground())
       } else {
         Row({ space: 12 }) {
-          ForEach(ThreadsLayouts.all(), (item: ThreadsLayout) => {
+          ForEach(this.shownLayouts(), (item: ThreadsLayout) => {
             Text(ThreadsLayouts.label(item))
               .fontSize(scaledFont(this.compactTitles ? 16 : 21))
               .fontWeight(item === this.layout ? FontWeight.Bold : FontWeight.Medium)

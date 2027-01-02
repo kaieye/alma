@@ -7,6 +7,7 @@ import { ScheduledSend } from '../chat/ScheduledSend';
 import { VoiceNote } from '../chat/VoiceNote';
 import { StreamTextPart } from '../chat/ChatTextStream';
 import { ActivityItem } from '../chat/ActivityFolding';
+import { McpResult } from '../chat/McpResult';
 import { ToolGroupSummaryBackend, ToolGroupSummaryResponse } from '../chat/ToolGroupSummaries';
 import { SideAgent, SideChat, SideChatCreated, SideChatRow, SideRecord } from '../chat/SideChat';
 import { util } from '@kit.ArkTS';
@@ -2802,6 +2803,8 @@ export function formatToolPayload(value: Object | undefined): string {
   if (typeof value === 'boolean') {
     return (value as boolean) ? 'true' : 'false';
   }
+  const mcp = McpResult.text(value);
+  if (mcp !== undefined) return mcp;
   try {
     return JSON.stringify(value, undefined, 2);
   } catch (e) {

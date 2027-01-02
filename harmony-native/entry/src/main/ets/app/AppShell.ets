@@ -1721,6 +1721,7 @@ export struct AppShell {
       rooms: this.rooms,
       botsClient: this.botsClient,
       showBots: Feature.shows(this.settings.hiddenFeatures, Feature.Bots.id),
+      hiddenFeatures: this.settings.hiddenFeatures,
       personalFace: this.regularWidth() && this.personalHome && this.personalAvailable,
       personalSelected: this.showPersonal || (this.openThread !== undefined && this.chatThread()!.id === this.personalThreadId),
       personalThreadId: this.personalThreadId,

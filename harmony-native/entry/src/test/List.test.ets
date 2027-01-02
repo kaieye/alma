@@ -56,6 +56,7 @@ import composerHistoryTest from './chat/ComposerHistoryTest';
 import quickPhrasesTest from './chat/QuickPhrasesTest';
 import mermaidStateTest from './chat/MermaidStateTest';
 import activityFoldingTest from './chat/ActivityFoldingTest';
+import mcpResultTest from './chat/McpResultTest';
 
 /**
  * Local unit test list (`*.ets` under `src/test`), run on the host target with
@@ -129,4 +130,5 @@ export default function testsuite() {
   workspacePageOriginTest();
   mermaidStateTest();
   activityFoldingTest();
+  mcpResultTest();
  }
