@@ -606,6 +606,16 @@ healthy ≥5s session.
         falls back to the existing `GET /api/agents` view (installed CLIs +
         subagent tasks + task detail/resume), which is still reachable; herdr
         offline shows the reason
+        New Terminal ports the latest phone baseline's `pane.split` flow:
+        Split Right and Split Down open a plain shell beside the current pane
+        with `target_pane_id`, `direction`, `focus:false` and the pane's folder;
+        plain terminals close alone through `/api/herdr/delete` with
+        `session_record:false`. The title menus in AgentChatView and the Agents
+        home offer the same actions, and old hosts get the phone clients'
+        update message. `AgentTerminalsTest.ets` covers the request shapes and
+        legacy-host cases. The signed HAP installed and launched on the API 24
+        emulator on 2026-01-03; a live paired split/close walkthrough remains a
+        host-device item.
       The latest phone baseline's arbitrary-depth agent tree is now ported:
       `core/herdr/AgentKidTree.ets` places every descendant exactly once,
       caps indentation at three phone steps, summarizes finished agents per

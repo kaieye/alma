@@ -29,6 +29,7 @@ import {
 import { HerdrFleet, HerdrFleetMember, HerdrScope } from '../../core/herdr/HerdrFleet';
 import { AgentLaunchHandoff } from '../../core/herdr/AgentLaunch';
 import { AgentSwarmTeam } from '../../core/herdr/SwarmModels';
+import { TerminalSide } from '../../core/herdr/AgentTerminals';
 import { AgentKidTree, AgentKidTreeLine } from '../../core/herdr/AgentKidTree';
 import { AgentGames } from '../../core/herdr/AgentGames';
 import { AgentAttention, AgentStatusView, HomeOrder, NeedsYouRow, WorkspaceGroup } from '../../core/herdr/HerdrModel';
@@ -1785,6 +1786,13 @@ export struct AgentsView {
         MenuItem({ content: $r('app.string.agent_done') }).onClick(() => { this.setDone(tab, true); })
       }
       if (this.clientForWorkspace(tab.workspaceID) !== undefined) {
+        MenuItem({ content: 'New Terminal' }) {
+          MenuItem({ content: 'Split Right' }).onClick(() => { this.splitTerminal(tab, TerminalSide.Right); })
+          MenuItem({ content: 'Split Down' }).onClick(() => { this.splitTerminal(tab, TerminalSide.Down); })
+        }
+        if (this.isPlainTab(tab)) {
+          MenuItem({ content: 'Close Terminal' }).onClick(() => { this.closeTerminalTab(tab); })
+        }
         MenuItem({ content: $r('app.string.agent_later_one_hour') })
           .onClick(() => { this.setLater(tab, Date.now() + 60 * 60 * 1000); })
         if (this.eveningLaterTime() !== undefined) {
@@ -2791,6 +2799,31 @@ export struct AgentsView {
   }
 
   /** Opens a tab: its lead pane when it has one, else the first pane. */
+  private isPlainTab(tab: HerdrTab): boolean {
+    const panes = this.snapshot.panesOf(tab);
+    return panes.length === 1 && panes[0].agent.length === 0;
+  }
+
+  private splitTerminal(tab: HerdrTab, side: TerminalSide): void {
+    const client = this.clientForWorkspace(tab.workspaceID);
+    const lead = this.snapshot.leadPane(tab) ?? this.snapshot.panesOf(tab)[0];
+    if (client === undefined || lead === undefined) return;
+    client.splitTerminal(lead.id, side).then((made: string | undefined) => {
+      if (made !== undefined && made.length > 0) this.setOpenPane(made);
+    }).catch((error: Error) => {
+      this.error = error.message.length > 0 ? error.message : 'Could not open a terminal.';
+    });
+  }
+
+  private closeTerminalTab(tab: HerdrTab): void {
+    const client = this.clientForWorkspace(tab.workspaceID);
+    const pane = this.snapshot.panesOf(tab)[0];
+    if (client === undefined || pane === undefined || pane.agent.length > 0) return;
+    client.closeTerminal(pane.id).catch((error: Error) => {
+      this.error = error.message.length > 0 ? error.message : 'Could not close the terminal.';
+    });
+  }
+
   private openTab(tab: HerdrTab): void {
     const lead = this.snapshot.leadPane(tab);
     if (lead !== undefined) {

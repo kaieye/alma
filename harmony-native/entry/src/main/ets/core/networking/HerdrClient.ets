@@ -1,3 +1,4 @@
+import { AgentTerminalActions, TerminalSide } from '../herdr/AgentTerminals';
 import { HostTransport, SocketLike } from './HostTransport';
 import { AlmaApi } from './AlmaApi';
 import { TunnelHttpResponse } from '../relay/RelayClient';
@@ -1223,6 +1224,45 @@ export class HerdrClient implements ToolGroupSummaryBackend {
         : `The computer answered with HTTP ${response.status}.`);
     }
     return archive;
+  }
+
+  /** Opens a plain shell beside this pane. The pane stays focused on the computer. */
+  async splitTerminal(beside: string, side: TerminalSide): Promise<string | undefined> {
+    const pane = this.snapshot.pane(beside);
+    const params = AgentTerminalActions.splitParams(beside, side, pane?.cwd);
+    let result: Object | undefined;
+    try {
+      result = await this.rpc('pane.split', params, false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.indexOf('unknown variant') >= 0 || message.indexOf('not available from the phone') >= 0) {
+        throw new Error(AgentTerminalActions.needsUpdate);
+      }
+      throw error instanceof Error ? error : new Error(String(error));
+    }
+    const raw = result === undefined ? undefined : result as Record<string, Object>;
+    const madeRaw = raw === undefined ? undefined : raw['pane_id'];
+    const made = typeof madeRaw === 'string' ? madeRaw as string : '';
+    if (made.length === 0) return undefined;
+    for (let i = 0; i < 60 && this.snapshot.pane(made) === undefined; i++) {
+      await HerdrClient.sleep(100);
+    }
+    return made;
+  }
+
+  /** Closes only this plain terminal pane, without recording an archived chat. */
+  async closeTerminal(paneID: string): Promise<void> {
+    const response = await this.request('POST', '/api/herdr/delete', JSON.stringify(AgentTerminalActions.closeBody(paneID)));
+    const raw = Wire.parseObject(HerdrClient.textOf(response));
+    const error = raw !== undefined ? Wire.obj(raw, 'error') : undefined;
+    if (error !== undefined) {
+      const message = Wire.str(error, 'message') ?? Wire.str(error, 'code') ?? '';
+      throw new Error(message.length > 0 ? message : AgentTerminalActions.needsUpdate);
+    }
+    if (response.status === 404) throw new Error(AgentTerminalActions.needsUpdate);
+    if (response.status < 200 || response.status > 299) {
+      throw new Error(`The computer answered with HTTP ${response.status}.`);
+    }
   }
 
   /** `POST /api/herdr/archive` — closes the tab and keeps the session to reopen. */

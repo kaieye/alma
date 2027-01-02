@@ -68,6 +68,7 @@ import { SideChatLaunch, SideChatReturn } from '../../core/chat/SideChatLaunch';
 import { AgentChatStepGroups } from '../../core/herdr/AgentChatStepGroups';
 import { HerdrSent, HerdrSentItem } from '../../core/herdr/AgentDockOutputs';
 import { ToolGroupSummaries, ToolGroupSummaryStore } from '../../core/chat/ToolGroupSummaries';
+import { TerminalSide } from '../../core/herdr/AgentTerminals';
 import { AgentShipActions } from './AgentShipActions';
 import { AgentGamesTip } from './AgentGamesTip';
 import { AgentGames, GamesHint } from '../../core/herdr/AgentGames';
@@ -2166,33 +2167,23 @@ export struct AgentChatView {
         onTap: () => { this.onBack?.(); }
       })
       Column({ space: 0 }) {
-        if (this.paneBoard !== undefined && this.onOpenPaneBoard !== undefined) {
-          Button() {
-            Row({ space: 4 }) {
-              Text(this.title.length > 0 ? this.title : 'Chat')
-                .fontSize(Tokens.textBody)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.fg())
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1)
-              Text('⌄').fontSize(Tokens.textCaption).fontColor(this.secondary())
-            }
-            .width('100%')
+        Button() {
+          Row({ space: 4 }) {
+            Text(this.title.length > 0 ? this.title : 'Chat')
+              .fontSize(Tokens.textBody)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.fg())
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1)
+            Text('⌄').fontSize(Tokens.textCaption).fontColor(this.secondary())
           }
-          .height(24)
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .bindMenu(this.paneBoardMenu())
-        } else {
-          Text(this.title.length > 0 ? this.title : 'Chat')
-            .fontSize(Tokens.textBody)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.fg())
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
+          .width('100%')
         }
+        .height(24)
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .bindMenu(this.paneBoard !== undefined ? this.paneBoardMenu() : this.terminalMenu())
         Text(this.statusLabel())
           .fontSize(Tokens.textCaption)
           .fontColor(this.secondary())
@@ -2243,6 +2234,46 @@ export struct AgentChatView {
     }
     .width('100%')
     .padding({ left: Tokens.spaceSm, right: Tokens.spaceMd, top: Tokens.spaceSm, bottom: Tokens.spaceSm })
+  }
+
+  @Builder
+  private terminalMenu() {
+    Menu() {
+      MenuItem({ content: 'New Terminal' }) {
+        MenuItem({ content: 'Split Right' }).onClick(() => { this.splitTerminal(TerminalSide.Right); })
+        MenuItem({ content: 'Split Down' }).onClick(() => { this.splitTerminal(TerminalSide.Down); })
+      }
+      if (this.isPlainTerminal()) {
+        MenuItem({ content: 'Close Terminal' }).onClick(() => { this.closeTerminal(); })
+      }
+    }
+  }
+
+  private isPlainTerminal(): boolean {
+    if (this.herdr === undefined) return false;
+    const pane = this.herdr.snapshot.pane(this.paneID);
+    return pane !== undefined && pane.agent.length === 0;
+  }
+
+  private splitTerminal(side: TerminalSide): void {
+    const client = this.herdr;
+    if (client === undefined || this.paneID.length === 0) return;
+    this.error = '';
+    client.splitTerminal(this.paneID, side).then((made: string | undefined) => {
+      if (made !== undefined && made.length > 0) this.onOpenPane?.(made);
+    }).catch((error: Error) => {
+      this.error = error.message.length > 0 ? error.message : 'Could not open a terminal.';
+    });
+  }
+
+  private closeTerminal(): void {
+    const client = this.herdr;
+    const pane = client?.snapshot.pane(this.paneID);
+    if (client === undefined || pane === undefined || pane.agent.length > 0) return;
+    this.error = '';
+    client.closeTerminal(this.paneID).then(() => { this.onBack?.(); }).catch((error: Error) => {
+      this.error = error.message.length > 0 ? error.message : 'Could not close the terminal.';
+    });
   }
 
   @Builder
