@@ -606,6 +606,15 @@ healthy ≥5s session.
         falls back to the existing `GET /api/agents` view (installed CLIs +
         subagent tasks + task detail/resume), which is still reachable; herdr
         offline shows the reason
+      The latest phone baseline's arbitrary-depth agent tree is now ported:
+      `core/herdr/AgentKidTree.ets` places every descendant exactly once,
+      caps indentation at three phone steps, summarizes finished agents per
+      level, keeps the open/needed descendants in sight, and provides folding
+      at every level. `AgentsView` renders the tree in the ordinary sections,
+      By Workspace, Pinned and Needs You surfaces. Four host cases cover a
+      five-deep chain, level folds, finished summaries and missing/cyclic/self
+      parents. The API 24 emulator accepted and launched the signed HAP on
+      2026-01-03; a live paired-tree walkthrough still needs a host session.
   - [x] Agent chat view (`features/agents/AgentChatView.ets`): one pane's
         messages via `/api/herdr/chat?pane=…&limit=…`, older pages via
         `before=`, a composer sending

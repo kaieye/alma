@@ -29,6 +29,7 @@ import {
 import { HerdrFleet, HerdrFleetMember, HerdrScope } from '../../core/herdr/HerdrFleet';
 import { AgentLaunchHandoff } from '../../core/herdr/AgentLaunch';
 import { AgentSwarmTeam } from '../../core/herdr/SwarmModels';
+import { AgentKidTree, AgentKidTreeLine } from '../../core/herdr/AgentKidTree';
 import { AgentGames } from '../../core/herdr/AgentGames';
 import { AgentAttention, AgentStatusView, HomeOrder, NeedsYouRow, WorkspaceGroup } from '../../core/herdr/HerdrModel';
 import { LocalHerdrLater } from '../../core/herdr/LocalHerdrLater';
@@ -243,6 +244,7 @@ export struct AgentsView {
   /** The two host-kept sections have independent fold state on this phone. */
   @State private laterFolded: boolean = false;
   @State private doneFolded: boolean = true;
+  @State private kidTreeFolded: string[] = [];
   @State private showBoards: boolean = false;
   /** Board selected from the current pane's title menu. */
   @State private boardInitialID: string = '';
@@ -1478,6 +1480,51 @@ export struct AgentsView {
     return this.snapshot.tabs.filter((tab: HerdrTab) => this.nestedParent(tab.id) === parentID);
   }
 
+  private kidsOf(home: HerdrTab): HerdrTab[] {
+    const out: HerdrTab[] = [];
+    for (const tab of this.snapshot.tabs) {
+      let parent = this.nestedParent(tab.id);
+      while (parent.length > 0 && parent !== home.id) parent = this.nestedParent(parent);
+      if (parent === home.id) out.push(tab);
+    }
+    return out;
+  }
+
+  private kidTree(parentID: string): AgentKidTree {
+    const home = this.snapshot.tab(parentID);
+    const kids = home === undefined ? [] : this.kidsOf(home);
+    const parents = new Map<string, string>();
+    for (const kid of kids) {
+      const parent = this.nestedParent(kid.id);
+      if (parent.length > 0) parents.set(kid.id, parent);
+    }
+    return new AgentKidTree(parentID, kids.map((kid: HerdrTab) => kid.id), parents,
+      (id: string) => {
+        const tab = this.snapshot.tab(id);
+        return tab !== undefined && !AgentAttention.isWorking(tab, this.snapshot, this.homeSwarmUnder);
+      }, (id: string) => id === this.openPane);
+  }
+
+  private nestedLines(parentID: string): AgentKidTreeLine[] {
+    return this.kidTree(parentID).lines(new Set<string>(this.kidTreeFolded), new Set<string>());
+  }
+
+  private hasKidFold(parentID: string): boolean {
+    return this.nestedChildren(parentID).length > 0;
+  }
+
+  private kidFoldLabel(parentID: string): string {
+    const folded = this.kidTreeFolded.indexOf(parentID) >= 0;
+    return folded ? `Show ${this.nestedChildren(parentID).length} agents` : 'Fold agents';
+  }
+
+  private toggleKidFold(parentID: string): void {
+    const index = this.kidTreeFolded.indexOf(parentID);
+    this.kidTreeFolded = index >= 0
+      ? this.kidTreeFolded.filter((id: string) => id !== parentID)
+      : this.kidTreeFolded.concat([parentID]);
+  }
+
   private tabWorking(tab: HerdrTab): boolean {
     return AgentAttention.isWorking(tab, this.snapshot, this.homeSwarmUnder);
   }
@@ -1559,6 +1606,17 @@ export struct AgentsView {
     .onClick(() => {
       this.setOpenPane(row.pane.id);
     })
+    if (this.hasKidFold(row.tab.id)) {
+      Button(this.kidFoldLabel(row.tab.id))
+        .fontSize(this.fs(Tokens.textCaption))
+        .fontColor(this.secondary())
+        .height(24)
+        .backgroundColor(Color.Transparent)
+        .onClick(() => { this.toggleKidFold(row.tab.id); })
+      ForEach(this.nestedLines(row.tab.id), (line: AgentKidTreeLine) => {
+        this.nestedTabRowLine(line)
+      }, (line: AgentKidTreeLine) => `needs-tree-${row.tab.id}-${line.id}`)
+    }
   }
 
   /** One chat row: its title, agent and status, and where it runs. */
@@ -1617,9 +1675,17 @@ export struct AgentsView {
       }
       .width('100%')
       this.landedMark(this.landedForTab(tab))
-      ForEach(this.nestedChildren(tab.id), (child: HerdrTab) => {
-        this.nestedTabRowView(child)
-      }, (child: HerdrTab) => `swarm-child-${child.id}`)
+      if (this.hasKidFold(tab.id)) {
+        Button(this.kidFoldLabel(tab.id))
+          .fontSize(this.fs(Tokens.textCaption))
+          .fontColor(this.secondary())
+          .height(24)
+          .backgroundColor(Color.Transparent)
+          .onClick(() => { this.toggleKidFold(tab.id); })
+      }
+      ForEach(this.nestedLines(tab.id), (line: AgentKidTreeLine) => {
+        this.nestedTabRowLine(line)
+      }, (line: AgentKidTreeLine) => `swarm-child-${line.id}`)
     }
     .alignItems(HorizontalAlign.Start)
     .width('100%')
@@ -1656,6 +1722,25 @@ export struct AgentsView {
     }
     .width('100%').height(30).backgroundColor(Color.Transparent)
     .onClick(() => { this.openTab(tab); })
+  }
+
+  private kidTreeTab(line: AgentKidTreeLine): HerdrTab | undefined {
+    return this.snapshot.tab(line.id);
+  }
+
+  @Builder
+  private nestedTabRowLine(line: AgentKidTreeLine) {
+    if (line.finished) {
+      Text(`+${line.total}`)
+        .fontSize(this.fs(Tokens.textCaption))
+        .fontColor(this.secondary())
+        .padding({ left: 22, top: 4, bottom: 4 })
+    } else if (this.kidTreeTab(line) !== undefined) {
+      Row() {
+        this.nestedTabRowView(this.kidTreeTab(line) as HerdrTab)
+      }
+      .padding({ left: Math.min(line.step - 1, AgentKidTree.maxStep - 1) * 14 })
+    }
   }
 
   private nestedStatusText(tab: HerdrTab): string {
